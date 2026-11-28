@@ -47,5 +47,30 @@ public sealed class TrainingObservationEntity
 
     public MovementKind MovementKind { get; set; }
 
+    public StudyCondition Condition { get; set; } = StudyConditions.Default;
+
+    public StudyPhase StudyPhase { get; set; } = StudyConditions.DefaultPhase;
+
+    public bool IsReturnToBaseline { get; set; }
+
+    public bool IsWarmUp { get; set; }
+
+    public int BlockIndex { get; set; }
+
+    public int TrialIndex { get; set; }
+
+    /// <summary>Serialized <see cref="LabGainSet"/>; null when not adjusted.</summary>
+    public string? AppliedGainsJson { get; set; }
+
+    public string? GainsHash { get; set; }
+
+    public long? RandomSeed { get; set; }
+
+    public int? LatinSquareRow { get; set; }
+
+    public double? TargetDistancePixels { get; set; }
+
+    public double? TargetDiameterPixels { get; set; }
+
     public TrainingSessionEntity? Session { get; set; }
 }

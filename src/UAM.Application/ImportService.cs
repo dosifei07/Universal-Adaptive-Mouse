@@ -113,6 +113,9 @@ public sealed class ImportService : IImportService
             throw new ProviderNotPermittedException(provider);
         }
 
+        var block = ImportBlock.From(document);
+        document = TrainingDocumentJson.Prepare(document);
+
         var now = DateTime.UtcNow;
 
         await using var store = await _storeFactory.CreateAsync(cancellationToken);
@@ -121,10 +124,12 @@ public sealed class ImportService : IImportService
                 provider.Id,
                 document.SourceSessionId,
                 contentHash,
+                block,
                 cancellationToken)
             ?? await store.FindImportRecordBySessionAsync(
                 provider.Id,
                 document.SourceSessionId,
+                block,
                 cancellationToken)
             ?? await store.FindImportRecordByHashAsync(
                 contentHash,
@@ -172,6 +177,10 @@ public sealed class ImportService : IImportService
                 Id = $"imp_{Guid.NewGuid():N}",
                 Provider = provider.Id,
                 SourceSessionId = document.SourceSessionId,
+                Condition = document.Condition,
+                StudyPhase = document.StudyPhase,
+                IsReturnToBaseline = document.IsReturnToBaseline,
+                BlockIndex = document.BlockIndex,
                 ContentHash = contentHash,
                 CaptureMethod = document.CaptureMethod,
                 ObservationCount = save.SavedCount,

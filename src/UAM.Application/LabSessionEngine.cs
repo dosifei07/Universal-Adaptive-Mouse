@@ -28,6 +28,26 @@ public sealed record LabTrial
     public required double EndMilliseconds { get; init; }
 
     public required bool Hit { get; init; }
+
+    /// <summary>
+    /// Block metadata. When null the capture-level value is used, and when
+    /// that is null the legacy default (condition A, calibration) applies.
+    /// A document represents one block, so every trial in a block must carry
+    /// the same condition, phase, return flag and gains.
+    /// </summary>
+    public StudyCondition? Condition { get; init; }
+
+    public StudyPhase? StudyPhase { get; init; }
+
+    public bool? IsReturnToBaseline { get; init; }
+
+    public bool IsWarmUp { get; init; }
+
+    public int? BlockIndex { get; init; }
+
+    public int? TrialIndex { get; init; }
+
+    public LabGainSet? AppliedGains { get; init; }
 }
 
 /// <summary>
@@ -44,14 +64,43 @@ public sealed record LabSessionCapture
 
     public DateTime StartedUtc { get; init; } = DateTime.UtcNow;
 
+    /// <summary>Document-level block metadata used when a trial omits it.</summary>
+    public StudyCondition? Condition { get; init; }
+
+    public StudyPhase? StudyPhase { get; init; }
+
+    public bool? IsReturnToBaseline { get; init; }
+
+    public int? BlockIndex { get; init; }
+
+    public LabGainSet? AppliedGains { get; init; }
+
+    public long? RandomSeed { get; init; }
+
+    public int? LatinSquareRow { get; init; }
+
+    public HardwareMetadata? Hardware { get; init; }
+
+    public DisplayMetadata? Display { get; init; }
+
     public required IReadOnlyList<LabTrial> Trials { get; init; }
 }
 
 public sealed record LabSessionResult
 {
+    /// <summary>
+    /// The first document produced by the capture. A capture that contains
+    /// more than one block produces one document per block; see
+    /// <see cref="Documents"/>.
+    /// </summary>
     public required TrainingDocument Document { get; init; }
 
+    /// <summary>The import result for <see cref="Document"/>.</summary>
     public required ImportResult Import { get; init; }
+
+    public IReadOnlyList<TrainingDocument> Documents { get; init; } = [];
+
+    public IReadOnlyList<ImportResult> Imports { get; init; } = [];
 
     public int TrialCount { get; init; }
 
@@ -60,11 +109,17 @@ public sealed record LabSessionResult
     public double HitRate => TrialCount == 0
         ? 0
         : (double)HitCount / TrialCount;
+
+    public bool IsMultiBlock => Documents.Count > 1;
 }
 
 /// <summary>
 /// Converts a first-party 2D pointer session into canonical observations.
 /// This engine has no UI dependency; the Avalonia canvas only feeds it points.
+///
+/// A canonical document represents one block. A capture that spans several
+/// conditions, phases or repeated baseline blocks therefore becomes several
+/// documents that share the source session id and differ by block metadata.
 /// </summary>
 public sealed class LabSessionEngine
 {
@@ -83,6 +138,20 @@ public sealed class LabSessionEngine
         "treated as game sensitivity measurements.";
 
     public TrainingDocument BuildDocument(LabSessionCapture capture)
+    {
+        var documents = BuildDocuments(capture);
+
+        if (documents.Count != 1)
+        {
+            throw new InvalidOperationException(
+                "This capture contains more than one block. Use BuildDocuments " +
+                "so each block becomes its own canonical document.");
+        }
+
+        return documents[0];
+    }
+
+    public IReadOnlyList<TrainingDocument> BuildDocuments(LabSessionCapture capture)
     {
         ArgumentNullException.ThrowIfNull(capture);
 
@@ -107,9 +176,56 @@ public sealed class LabSessionEngine
                 nameof(capture));
         }
 
-        var observations = capture.Trials
-            .Select(trial => ToObservation(capture, trial))
+        var blocks = capture.Trials
+            .Select(trial => Resolve(capture, trial))
+            .GroupBy(x => new LabBlockKey(
+                x.Condition,
+                x.StudyPhase,
+                x.IsReturnToBaseline,
+                x.BlockIndex))
+            .OrderBy(x => x.Key.BlockIndex)
+            .ThenBy(x => x.Key.IsReturnToBaseline)
+            .ThenBy(x => x.Key.Condition)
             .ToList();
+
+        var gainHashes = new Dictionary<LabBlockKey, string?>();
+
+        foreach (var block in blocks)
+        {
+            var hashes = block
+                .Select(x => x.AppliedGains?.ComputeHash())
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+            if (hashes.Count > 1)
+            {
+                throw new InvalidOperationException(
+                    $"Block {block.Key.BlockIndex} declares more than one gain set.");
+            }
+
+            gainHashes[block.Key] = hashes.Count == 1 ? hashes[0] : null;
+        }
+
+        return blocks
+            .Select(block => ToDocument(capture, block.Key, block.ToList(), gainHashes[block.Key]))
+            .ToList();
+    }
+
+    private static TrainingDocument ToDocument(
+        LabSessionCapture capture,
+        LabBlockKey key,
+        IReadOnlyList<ResolvedTrial> trials,
+        string? gainsHash)
+    {
+        var gains = trials[0].AppliedGains;
+
+        if (StudyConditions.IsAdjusted(key.Condition) && gains is null)
+        {
+            throw new InvalidOperationException(
+                $"Block {key.BlockIndex} claims adjusted condition " +
+                $"{StudyConditions.Label(key.Condition, key.IsReturnToBaseline)} " +
+                "without a recorded gain set.");
+        }
 
         return new TrainingDocument
         {
@@ -117,16 +233,42 @@ public sealed class LabSessionEngine
             Provider = ProviderId,
             CaptureMethod = CaptureMethod,
             SourceSessionId = capture.SessionId,
-            Observations = observations
+            Condition = key.Condition,
+            StudyPhase = key.StudyPhase,
+            IsReturnToBaseline = key.IsReturnToBaseline,
+            BlockIndex = key.BlockIndex,
+            AppliedGains = gains,
+            GainsHash = gainsHash,
+            RandomSeed = capture.RandomSeed,
+            LatinSquareRow = capture.LatinSquareRow,
+            Hardware = capture.Hardware,
+            Display = capture.Display,
+            Observations = trials
+                .Select(x => ToObservation(capture, x))
+                .ToList()
         };
     }
 
-    private static TrainingObservation ToObservation(
+    private static ResolvedTrial Resolve(
         LabSessionCapture capture,
         LabTrial trial)
     {
         ArgumentNullException.ThrowIfNull(trial);
 
+        return new ResolvedTrial(
+            trial,
+            trial.Condition ?? capture.Condition ?? StudyConditions.Default,
+            trial.StudyPhase ?? capture.StudyPhase ?? StudyConditions.DefaultPhase,
+            trial.IsReturnToBaseline ?? capture.IsReturnToBaseline ?? false,
+            trial.BlockIndex ?? capture.BlockIndex ?? 0,
+            trial.AppliedGains ?? capture.AppliedGains);
+    }
+
+    private static TrainingObservation ToObservation(
+        LabSessionCapture capture,
+        ResolvedTrial resolved)
+    {
+        var trial = resolved.Trial;
         var start = trial.Start;
         var target = trial.Target;
         var end = trial.End;
@@ -180,7 +322,19 @@ public sealed class LabSessionEngine
             SignedErrorRatio = errorRatio,
             AcquisitionTimeMs = Math.Min(durationMs, 60_000),
             Hit = trial.Hit,
-            MovementKind = Classify(trial, targetDistance, durationMs)
+            MovementKind = Classify(trial, targetDistance, durationMs),
+            Condition = resolved.Condition,
+            StudyPhase = resolved.StudyPhase,
+            IsReturnToBaseline = resolved.IsReturnToBaseline,
+            IsWarmUp = trial.IsWarmUp,
+            BlockIndex = resolved.BlockIndex,
+            TrialIndex = trial.TrialIndex ?? trial.Target.Index,
+            AppliedGains = resolved.AppliedGains,
+            GainsHash = resolved.AppliedGains?.ComputeHash(),
+            RandomSeed = capture.RandomSeed,
+            LatinSquareRow = capture.LatinSquareRow,
+            TargetDistancePixels = targetDistance,
+            TargetDiameterPixels = target.Radius * 2.0
         };
     }
 
@@ -213,4 +367,18 @@ public sealed class LabSessionEngine
 
         return normalized;
     }
+
+    private readonly record struct LabBlockKey(
+        StudyCondition Condition,
+        StudyPhase StudyPhase,
+        bool IsReturnToBaseline,
+        int BlockIndex);
+
+    private sealed record ResolvedTrial(
+        LabTrial Trial,
+        StudyCondition Condition,
+        StudyPhase StudyPhase,
+        bool IsReturnToBaseline,
+        int BlockIndex,
+        LabGainSet? AppliedGains);
 }

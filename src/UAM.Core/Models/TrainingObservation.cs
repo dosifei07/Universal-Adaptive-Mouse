@@ -49,4 +49,36 @@ public sealed record TrainingObservation
     public bool Hit { get; init; }
 
     public MovementKind MovementKind { get; init; }
+
+    /// <summary>
+    /// Experimental condition. Legacy documents and rows are treated as the
+    /// baseline condition A.
+    /// </summary>
+    public StudyCondition Condition { get; init; } = StudyConditions.Default;
+
+    public StudyPhase StudyPhase { get; init; } = StudyConditions.DefaultPhase;
+
+    /// <summary>True for the final A block of a session (written A').</summary>
+    public bool IsReturnToBaseline { get; init; }
+
+    /// <summary>Warm-up trials are recorded but never scored.</summary>
+    public bool IsWarmUp { get; init; }
+
+    public int BlockIndex { get; init; }
+
+    public int TrialIndex { get; init; }
+
+    public LabGainSet? AppliedGains { get; init; }
+
+    public string? GainsHash { get; init; }
+
+    public long? RandomSeed { get; init; }
+
+    public int? LatinSquareRow { get; init; }
+
+    /// <summary>Distance from the trial start to the target centre.</summary>
+    public double? TargetDistancePixels { get; init; }
+
+    /// <summary>Target diameter in the same logical units as the canvas.</summary>
+    public double? TargetDiameterPixels { get; init; }
 }

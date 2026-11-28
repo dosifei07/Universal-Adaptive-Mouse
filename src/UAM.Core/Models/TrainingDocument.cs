@@ -9,9 +9,11 @@ namespace UAM.Core.Models;
 /// </summary>
 public static class TrainingDocumentFormat
 {
-    public const string CurrentSchemaVersion = "1.0";
+    public const string CurrentSchemaVersion = "1.1";
 
     public const int SupportedMajorVersion = 1;
+
+    public const int CurrentMinorVersion = 1;
 }
 
 /// <summary>
@@ -33,6 +35,31 @@ public sealed record TrainingDocument
 
     /// <summary>The provider's session identifier. Part of the import identity.</summary>
     public required string SourceSessionId { get; init; }
+
+    /// <summary>
+    /// Condition for this document. A document represents one block, so mixed
+    /// conditions in a session are imported as separate block-aware documents
+    /// that share the same source session id.
+    /// </summary>
+    public StudyCondition Condition { get; init; } = StudyConditions.Default;
+
+    public StudyPhase StudyPhase { get; init; } = StudyConditions.DefaultPhase;
+
+    public bool IsReturnToBaseline { get; init; }
+
+    public int BlockIndex { get; init; }
+
+    public LabGainSet? AppliedGains { get; init; }
+
+    public string? GainsHash { get; init; }
+
+    public long? RandomSeed { get; init; }
+
+    public int? LatinSquareRow { get; init; }
+
+    public HardwareMetadata? Hardware { get; init; }
+
+    public DisplayMetadata? Display { get; init; }
 
     public required IReadOnlyList<TrainingObservation> Observations { get; init; }
 

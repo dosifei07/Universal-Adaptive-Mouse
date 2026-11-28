@@ -36,19 +36,25 @@ public sealed class LabSessionService : ILabSessionService
         LabSessionCapture capture,
         CancellationToken cancellationToken = default)
     {
-        var document = _engine.BuildDocument(capture);
-        var content = TrainingDocumentJson.Serialize(document);
-        var hash = TrainingDocumentJson.ComputeContentHash(content);
+        var documents = _engine.BuildDocuments(capture);
+        var imports = new List<ImportResult>(documents.Count);
 
-        var import = await _importService.ImportDocumentAsync(
-            document,
-            hash,
-            cancellationToken);
+        foreach (var document in documents)
+        {
+            var content = TrainingDocumentJson.Serialize(document);
+            var hash = TrainingDocumentJson.ComputeContentHash(content);
+            imports.Add(await _importService.ImportDocumentAsync(
+                document,
+                hash,
+                cancellationToken));
+        }
 
         return new LabSessionResult
         {
-            Document = document,
-            Import = import,
+            Document = documents[0],
+            Import = imports[0],
+            Documents = documents,
+            Imports = imports,
             TrialCount = capture.Trials.Count,
             HitCount = capture.Trials.Count(x => x.Hit)
         };
