@@ -18,15 +18,24 @@ Format (see `v0.4-registration.example.json`):
 {
   "studyId": "uam-v0.4",
   "registeredAtUtc": "2026-12-01T00:00:00Z",
-  "registrationCommit": "<commit that registers the protocol>"
+  "registrationCommit": "<commit that registers the protocol>",
+  "protocolSha256": "<sha256 of docs/research/v0.4-protocol.md>",
+  "thresholdsSha256": "<sha256 of the capture-gate thresholds file>",
+  "analysisScriptSha256": "<sha256 of research/analysis/analyze.py>",
+  "analysisConfigSha256": "<sha256 of research/analysis/config.example.json>",
+  "fixturesSha256": {
+    "research/analysis/fixtures/known_effect.json": "<sha256>"
+  }
 }
 ```
 
-`registeredAtUtc` must carry an explicit UTC offset. Without the marker,
-`LabGainFreezer` refuses to freeze. With it, calibration rows dated before
-`registeredAtUtc` are excluded, and the marker's SHA-256 and registration
-instant are recorded in the frozen inputs. The example file is not picked up;
-create `v0.4-registration.json` only when registration actually happens.
+`registeredAtUtc` must carry an explicit UTC offset and every hash must be 64
+hexadecimal characters. Without the marker, `LabGainFreezer` refuses to freeze.
+With it, calibration rows dated before `registeredAtUtc` are excluded, the
+marker's SHA-256 and registration instant are recorded in the frozen inputs,
+and the protocol file beside the marker is re-hashed: any mismatch refuses the
+freeze (protocol 14.10 and 16.1). The example file is not picked up; create
+`v0.4-registration.json` only when registration actually happens.
 
 ## Export research data
 

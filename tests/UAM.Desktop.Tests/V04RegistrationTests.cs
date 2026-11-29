@@ -31,13 +31,29 @@ public sealed class V04RegistrationTests : IDisposable
         Directory.CreateDirectory(_directory);
     }
 
+    private static string Hash(string path) =>
+        Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
+
     private string WriteMarker(
         string studyId = StudyIds.UamV04,
-        string registeredAt = "2026-11-01T00:00:00Z")
+        string registeredAt = "2026-11-01T00:00:00Z",
+        string protocol = "# v0.4 protocol\n",
+        string? protocolHash = null,
+        bool omitProtocolHash = false,
+        string analysisScriptHash = "0123456789abcdef0123456789abcdef" +
+            "0123456789abcdef0123456789abcdef")
     {
         var path = Path.Combine(
             _directory,
             $"v0.4-registration-{Guid.NewGuid():N}.json");
+        var protocolPath = Path.Combine(_directory, "v0.4-protocol.md");
+
+        File.WriteAllText(protocolPath, protocol);
+
+        var hash = protocolHash ?? Hash(protocolPath);
+        var protocolField = omitProtocolHash
+            ? string.Empty
+            : $"\"protocolSha256\": \"{hash}\",";
 
         File.WriteAllText(
             path,
@@ -45,7 +61,14 @@ public sealed class V04RegistrationTests : IDisposable
             {
               "studyId": "{{studyId}}",
               "registeredAtUtc": "{{registeredAt}}",
-              "registrationCommit": "abc123"
+              "registrationCommit": "abc123",
+              {{protocolField}}
+              "thresholdsSha256": "{{analysisScriptHash}}",
+              "analysisScriptSha256": "{{analysisScriptHash}}",
+              "analysisConfigSha256": "{{analysisScriptHash}}",
+              "fixturesSha256": {
+                "research/analysis/fixtures/known_effect.json": "{{analysisScriptHash}}"
+              }
             }
             """);
 
@@ -97,6 +120,7 @@ public sealed class V04RegistrationTests : IDisposable
     {
         var path = WriteMarker();
         var registration = StudyRegistrationFile.Load(path);
+        var hash = Hash(Path.Combine(_directory, "v0.4-protocol.md"));
 
         Assert.Equal(StudyIds.UamV04, registration.StudyId);
         Assert.Equal(RegisteredAt, registration.RegisteredAtUtc);
@@ -106,6 +130,12 @@ public sealed class V04RegistrationTests : IDisposable
                 SHA256.HashData(File.ReadAllBytes(path))),
             registration.FileHash);
         Assert.Equal(Path.GetFullPath(path), registration.SourcePath);
+        Assert.Equal(hash, registration.ProtocolSha256);
+        Assert.Equal(64, registration.AnalysisScriptSha256.Length);
+        Assert.Single(registration.FixturesSha256);
+        Assert.Equal(
+            Path.Combine(_directory, "v0.4-protocol.md"),
+            registration.ProtocolPath);
     }
 
     [Fact]
@@ -132,6 +162,60 @@ public sealed class V04RegistrationTests : IDisposable
         Assert.Throws<FileNotFoundException>(() =>
             StudyRegistrationFile.Load(
                 Path.Combine(_directory, "missing.json")));
+    }
+
+    [Fact]
+    public void Load_RequiresEveryHashedFile()
+    {
+        var path = WriteMarker(omitProtocolHash: true);
+
+        Assert.Throws<JsonException>(
+            () => StudyRegistrationFile.Load(path));
+    }
+
+    [Fact]
+    public void Load_RejectsAMalformedHash()
+    {
+        var path = WriteMarker(analysisScriptHash: "not-a-sha256");
+
+        Assert.Throws<JsonException>(
+            () => StudyRegistrationFile.Load(path));
+    }
+
+    [Fact]
+    public void Freeze_VerifiesTheProtocolHash()
+    {
+        var registration = StudyRegistrationFile.Load(WriteMarker());
+        var frozen = LabGainFreezer.Freeze(TwoSessions(), registration);
+
+        Assert.True(frozen.Inputs.ProtocolHashVerified);
+        Assert.Equal(
+            registration.ProtocolSha256,
+            frozen.Inputs.ProtocolSha256);
+    }
+
+    [Fact]
+    public void Freeze_RefusesAChangedProtocol()
+    {
+        var registration = StudyRegistrationFile.Load(WriteMarker());
+
+        File.WriteAllText(
+            Path.Combine(_directory, "v0.4-protocol.md"),
+            "# edited after registration\n");
+
+        Assert.Throws<InvalidOperationException>(
+            () => LabGainFreezer.Freeze(TwoSessions(), registration));
+    }
+
+    [Fact]
+    public void Freeze_RequiresTheProtocolFile()
+    {
+        var registration = StudyRegistrationFile.Load(WriteMarker());
+
+        File.Delete(Path.Combine(_directory, "v0.4-protocol.md"));
+
+        Assert.Throws<FileNotFoundException>(
+            () => LabGainFreezer.Freeze(TwoSessions(), registration));
     }
 
     [Fact]

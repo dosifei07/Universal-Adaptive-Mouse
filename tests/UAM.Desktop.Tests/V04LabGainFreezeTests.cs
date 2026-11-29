@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Security.Cryptography;
 using UAM.Application;
 using UAM.Core.Models;
 
@@ -23,15 +24,27 @@ public sealed class V04LabGainFreezeTests
 
         Directory.CreateDirectory(directory);
 
+        var protocol = Path.Combine(directory, "v0.4-protocol.md");
+
+        File.WriteAllText(protocol, "# test protocol\n");
+
+        var protocolHash = Convert.ToHexStringLower(
+            SHA256.HashData(File.ReadAllBytes(protocol)));
+        var dummy = new string('a', 64);
         var path = Path.Combine(directory, "v0.4-registration.json");
 
         File.WriteAllText(
             path,
-            """
+            $$"""
             {
               "studyId": "uam-v0.4",
               "registeredAtUtc": "2026-11-01T00:00:00Z",
-              "registrationCommit": "test"
+              "registrationCommit": "test",
+              "protocolSha256": "{{protocolHash}}",
+              "thresholdsSha256": "{{dummy}}",
+              "analysisScriptSha256": "{{dummy}}",
+              "analysisConfigSha256": "{{dummy}}",
+              "fixturesSha256": { "fixtures/a.json": "{{dummy}}" }
             }
             """);
 

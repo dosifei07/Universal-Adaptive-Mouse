@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using UAM.AdaptiveEngine;
 using UAM.Analytics;
 using UAM.Core.Models;
@@ -26,6 +27,11 @@ public sealed record LabGainFreezeInputs
 
     /// <summary>Lower-case SHA-256 of the registration marker file.</summary>
     public string? RegistrationFileHash { get; init; }
+
+    /// <summary>True once the protocol file matched the marker's hash.</summary>
+    public bool ProtocolHashVerified { get; init; }
+
+    public string? ProtocolSha256 { get; init; }
 }
 
 public sealed record FrozenLabGains
@@ -79,6 +85,8 @@ public static class LabGainFreezer
                 $"'{registration.StudyId}'.");
         }
 
+        VerifyProtocol(registration);
+
         var candidates = observations
             .Where(IsEligibleCalibrationObservation)
             .ToList();
@@ -126,9 +134,41 @@ public static class LabGainFreezer
                 PreRegistrationExcludedCount =
                     candidates.Count - eligible.Count,
                 RegisteredAtUtc = registration.RegisteredAtUtc,
-                RegistrationFileHash = registration.FileHash
+                RegistrationFileHash = registration.FileHash,
+                ProtocolHashVerified = true,
+                ProtocolSha256 = registration.ProtocolSha256
             }
         };
+    }
+
+    /// <summary>
+    /// Protocol 14.10 / 16.1: the registered protocol must still be the file
+    /// the marker names. Any post-registration edit refuses the freeze.
+    /// </summary>
+    private static void VerifyProtocol(StudyRegistration registration)
+    {
+        var path = registration.ProtocolPath;
+
+        if (!File.Exists(path))
+        {
+            throw new FileNotFoundException(
+                $"The registered protocol file was not found at '{path}'.",
+                path);
+        }
+
+        var actual = Convert.ToHexStringLower(
+            SHA256.HashData(File.ReadAllBytes(path)));
+
+        if (!string.Equals(
+                actual,
+                registration.ProtocolSha256,
+                StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                "The protocol file no longer matches the registration marker " +
+                $"(sha256 {actual} != recorded {registration.ProtocolSha256}). " +
+                "Post-registration changes go through the amendment log.");
+        }
     }
 
     private static DateTime AsUtc(DateTime value)
