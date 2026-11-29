@@ -60,3 +60,32 @@ python3 research/analysis/fixtures/generate_fixtures.py
 
 `tests/UAM.Research.Tests/AnalysisScriptTests.cs` runs the script against all
 three fixtures, so the analysis code is exercised before real data exists.
+
+## Pre-registration simulation
+
+Section 15 requires a simulation over many seeds before registration. It uses
+the committed 9.2 analysis itself:
+
+```bash
+python3 research/analysis/simulate.py \
+  --config research/analysis/config.example.json \
+  --participants 3,6,9 \
+  --trials-per-block 48,96 \
+  --seeds 100 \
+  --bootstrap-iterations 500 \
+  --output /tmp/v0.4-simulation.json
+```
+
+For every participant count and trials-per-block value the JSON report gives:
+
+- `zeroEffectFalsePositiveRate`: share of zero-effect runs whose 95% interval
+excludes zero.
+- `powerAtSmallestEffect`: share where the relative effect is at least the
+smallest effect of interest and the 95% lower bound is above zero.
+- `zeroEffectEquivalenceRate`: share of zero-effect runs whose 90% interval is
+entirely within +/- the smallest effect of interest.
+
+`--smallest-effect` defaults to the config value. Seeds are `bootstrapSeedBase
++ index`, so a run is reproducible; `--bootstrap-iterations` and `--seeds`
+trade runtime for precision. The fixture tests run a small version of this
+command.
