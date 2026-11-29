@@ -107,4 +107,6 @@ Each cell reports `byEffectMultiple`, one entry per planted effect with:
   smallest effect of interest.
 
 `--smallest-effect` defaults to the config value. Seeds are `bootstrapSeedBase
-+ index`, so a run is reproducible.
++ index`, so a run is reproducible. `--jobs N` spreads the seeds over N
+stdlib worker processes; results are merged in seed order, so the report is
+identical for any N (only wall time changes).

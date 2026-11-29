@@ -32,6 +32,7 @@ import argparse
 import datetime as dt
 import json
 import math
+import multiprocessing
 import os
 import random
 import statistics
@@ -194,61 +195,56 @@ def is_equivalent(run, smallest):
     )
 
 
-def simulate_cell(
-    participant_count,
-    trials_per_block,
-    seeds,
-    iterations,
-    base_seed,
-    smallest,
-    warm_up,
-    noise,
-):
-    by_effect = []
+def run_task(task):
+    """One seed and planted effect. Top-level so multiprocessing can pickle it."""
+    (
+        participant_count,
+        trials_per_block,
+        planted,
+        warm_up,
+        noise,
+        iterations,
+        seed,
+    ) = task
 
-    for multiplier in EFFECT_MULTIPLIERS:
-        planted = smallest * multiplier
-        runs = []
+    raw = generate(
+        seed,
+        participant_count,
+        trials_per_block,
+        planted,
+        warm_up,
+        noise,
+    )
 
-        for index in range(seeds):
-            seed = base_seed + index
-            raw = generate(
-                seed,
-                participant_count,
-                trials_per_block,
-                planted,
-                warm_up,
-                noise,
-            )
-            runs.append(run_once(raw, warm_up, iterations, seed))
+    return run_once(raw, warm_up, iterations, seed)
 
-        by_effect.append(
-            {
-                "effectMultiple": multiplier,
-                "plantedEffect": planted,
-                "runs": len(runs),
-                "p95ExcludesZero": mean(
-                    [1.0 if excludes_zero(run) else 0.0 for run in runs]
-                ),
-                "pPositive": mean(
-                    [1.0 if is_positive(run, smallest) else 0.0 for run in runs]
-                ),
-                "pEquivalence": mean(
-                    [1.0 if is_equivalent(run, smallest) else 0.0 for run in runs]
-                ),
-                "meanRelativeChange": mean(
-                    [run["relative"] for run in runs]
-                ),
-                "meanCi95Low": mean([run["ci95"][0] for run in runs]),
-            }
-        )
 
+def summarize(multiplier, planted, runs, smallest):
     return {
-        "participantCount": participant_count,
-        "trialsPerBlock": trials_per_block,
-        "seedCount": seeds,
-        "byEffectMultiple": by_effect,
+        "effectMultiple": multiplier,
+        "plantedEffect": planted,
+        "runs": len(runs),
+        "p95ExcludesZero": mean(
+            [1.0 if excludes_zero(run) else 0.0 for run in runs]
+        ),
+        "pPositive": mean(
+            [1.0 if is_positive(run, smallest) else 0.0 for run in runs]
+        ),
+        "pEquivalence": mean(
+            [1.0 if is_equivalent(run, smallest) else 0.0 for run in runs]
+        ),
+        "meanRelativeChange": mean([run["relative"] for run in runs]),
+        "meanCi95Low": mean([run["ci95"][0] for run in runs]),
     }
+
+
+def run_tasks(tasks, jobs):
+    """Run tasks in canonical order; imap preserves it for any job count."""
+    if jobs <= 1:
+        return [run_task(task) for task in tasks]
+
+    with multiprocessing.Pool(processes=jobs) as pool:
+        return list(pool.imap(run_task, tasks))
 
 
 def read_noise(config):
@@ -282,6 +278,12 @@ def main(argv=None):
     parser.add_argument("--seeds", type=int, default=200)
     parser.add_argument("--bootstrap-iterations", type=int, default=500)
     parser.add_argument(
+        "--jobs",
+        type=int,
+        default=1,
+        help="Worker processes; results are merged in seed order.",
+    )
+    parser.add_argument(
         "--bootstrap-seed",
         type=int,
         default=None,
@@ -296,8 +298,10 @@ def main(argv=None):
 
     args = parser.parse_args(argv)
 
-    if args.seeds <= 0 or args.bootstrap_iterations <= 0:
-        raise SystemExit("--seeds and --bootstrap-iterations must be positive")
+    if args.seeds <= 0 or args.bootstrap_iterations <= 0 or args.jobs <= 0:
+        raise SystemExit(
+            "--seeds, --bootstrap-iterations and --jobs must be positive"
+        )
 
     with open(args.config, "r", encoding="utf-8") as handle:
         config = json.load(handle)
@@ -322,22 +326,55 @@ def main(argv=None):
     if not math.isfinite(smallest) or smallest <= 0:
         raise SystemExit("the smallest effect of interest must be positive")
 
+    participant_counts = parse_counts(args.participants, "--participants")
+    trial_counts = parse_counts(
+        args.trials_per_block, "--trials-per-block"
+    )
+
+    tasks = []
+
+    for participant_count in participant_counts:
+        for trials_per_block in trial_counts:
+            for multiplier in EFFECT_MULTIPLIERS:
+                for index in range(args.seeds):
+                    tasks.append(
+                        (
+                            participant_count,
+                            trials_per_block,
+                            smallest * multiplier,
+                            warm_up,
+                            noise,
+                            args.bootstrap_iterations,
+                            base_seed + index,
+                        )
+                    )
+
+    runs = run_tasks(tasks, args.jobs)
+    position = 0
     results = []
 
-    for participant_count in parse_counts(args.participants, "--participants"):
-        for trials_per_block in parse_counts(
-            args.trials_per_block, "--trials-per-block"
-        ):
-            cell = simulate_cell(
-                participant_count,
-                trials_per_block,
-                args.seeds,
-                args.bootstrap_iterations,
-                base_seed,
-                smallest,
-                warm_up,
-                noise,
-            )
+    for participant_count in participant_counts:
+        for trials_per_block in trial_counts:
+            by_effect = []
+
+            for multiplier in EFFECT_MULTIPLIERS:
+                seed_runs = runs[position : position + args.seeds]
+                position += args.seeds
+                by_effect.append(
+                    summarize(
+                        multiplier,
+                        smallest * multiplier,
+                        seed_runs,
+                        smallest,
+                    )
+                )
+
+            cell = {
+                "participantCount": participant_count,
+                "trialsPerBlock": trials_per_block,
+                "seedCount": args.seeds,
+                "byEffectMultiple": by_effect,
+            }
             results.append(cell)
 
             summary = " ".join(

@@ -181,6 +181,48 @@ public sealed class SimulationTests : IDisposable
     }
 
     [Fact]
+    public void Simulation_IsIdenticalForAnyJobCount()
+    {
+        var output = Path.Combine(_directory, "jobs.json");
+        var config = Path.Combine(
+            RepositoryRoot(),
+            "research",
+            "analysis",
+            "config.example.json");
+        var common = new[]
+        {
+            "--participants", "1,3",
+            "--trials-per-block", "16",
+            "--seeds", "2",
+            "--bootstrap-iterations", "50"
+        };
+
+        var single = string.Join(
+            "|",
+            common.Concat(new[] { "--jobs", "1" }));
+        var parallel = string.Join(
+            "|",
+            common.Concat(new[] { "--jobs", "3" }));
+
+        var first = Path.Combine(_directory, "jobs-1.json");
+        var second = Path.Combine(_directory, "jobs-3.json");
+
+        Assert.Equal(
+            0,
+            Run(first, config, single.Split('|')).ExitCode);
+        Assert.Equal(
+            0,
+            Run(second, config, parallel.Split('|')).ExitCode);
+
+        using var a = JsonDocument.Parse(File.ReadAllText(first));
+        using var b = JsonDocument.Parse(File.ReadAllText(second));
+
+        Assert.Equal(
+            a.RootElement.GetProperty("results").GetRawText(),
+            b.RootElement.GetProperty("results").GetRawText());
+    }
+
+    [Fact]
     public void Simulation_IsDeterministicForTheSameSeeds()
     {
         using var first = JsonDocument.Parse(Simulate());
