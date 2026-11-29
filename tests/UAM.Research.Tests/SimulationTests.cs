@@ -234,6 +234,28 @@ public sealed class SimulationTests : IDisposable
     }
 
     [Fact]
+    public void Config_MarksTheNoiseValuesAsPlaceholders()
+    {
+        using var config = JsonDocument.Parse(File.ReadAllText(Path.Combine(
+            RepositoryRoot(),
+            "research",
+            "analysis",
+            "config.example.json")));
+
+        Assert.True(
+            config.RootElement
+                .GetProperty("simulationNoisePlaceholders")
+                .GetBoolean());
+
+        var note = config.RootElement
+            .GetProperty("simulationNoiseNote")
+            .GetString()!;
+
+        Assert.Contains("placeholder", note, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("not measured", note, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void Documentation_GivesTheFinalRunCommand()
     {
         var text = File.ReadAllText(Path.Combine(

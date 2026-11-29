@@ -13,5 +13,7 @@
   "bootstrapSeed": 20261128,
   "simulationParticipantNoiseSd": 0.05,
   "simulationSessionNoiseSd": 0.03,
-  "simulationTrialNoiseSd": 0.10
+  "simulationTrialNoiseSd": 0.10,
+  "simulationNoisePlaceholders": true,
+  "simulationNoiseNote": "Placeholder values only. The participant, session and trial noise SDs are not measured and must be replaced with measured values before a final simulation."
 }
