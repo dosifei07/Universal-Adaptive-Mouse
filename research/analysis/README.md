@@ -88,9 +88,10 @@ python3 research/analysis/simulate.py \
 This is the final pre-registration run: 15 N x trials cells, five planted
 effects each, 1000 seeds and 2000 bootstrap iterations. Measured on the
 development machine at 2000 iterations with all three methods, one seed over
-the whole grid takes about 45 seconds, so the full run takes roughly **12.5
+the whole grid takes about 24 seconds, so the full run takes roughly **6.7
 hours** (runtime scales linearly with `--seeds` and
-`--bootstrap-iterations`). Use fewer seeds while developing; the fixture tests
+`--bootstrap-iterations`; the permutation test enumerates signs and adds no
+iteration cost). Use fewer seeds while developing; the fixture tests
 run a small version of the command.
 
 The simulation terms are required config values with no defaults, and a missing
@@ -123,15 +124,36 @@ on the same runs:
 
 - `bootstrap`: the registered hierarchical participant-then-session percentile
   bootstrap (the top-level rates duplicate this method).
-- `permutation`: two-sided sign-flip randomization of the session-level paired
-  differences; 95% and 90% intervals are shift intervals built from the null
-  distribution.
+- `permutation`: the exact two-sided sign-flip test over participant means
+  (sessions for N-of-1), enumerating every sign pattern; 95% and 90% intervals
+  are shift intervals from that enumerated null.
 - `tInterval`: hierarchical t interval on the participant means (session-level
   t for one participant), using Student t critical values with a normal
   approximation above 30 degrees of freedom.
 
 All three use the same paired differences and the same smallest effect of
 interest, so power and false-positive rates are directly comparable per cell.
+Every rate has a `<rate>StandardError` beside it, the binomial Monte Carlo
+standard error over runs (or over eligible participants for the per-participant
+rate).
+
+N-of-1 cells add `nOfOne`, scoring each run against that participant's own
+true effect rather than the planted population mean:
+
+- `trueEffectMean` / `trueEffectSd`: distribution of the scored true effects.
+- `byMethod.<method>.coverage`: share of 95% intervals containing the
+  participant's own true effect.
+- `byMethod.<method>.correctSign`: share whose 95% interval excludes zero in
+  the direction of that participant's true effect. A true effect of exactly
+  zero cannot be detected in the correct direction and counts as a miss.
+
+Cells with more than one participant add `participantCorrectSign`, which
+computes each participant's own 95% interval (session bootstrap, exact session
+sign flips, or session t interval) and reports `byMethod.<method>.rate`: the
+fraction of eligible participants whose interval excludes zero in the correct
+direction, with `eligibleParticipants` as the denominator. Participants whose
+true effect is exactly zero are ineligible. The hierarchical `methods` rates
+remain the cell-level comparison.
 
 `--smallest-effect` defaults to the config value. Seeds are `bootstrapSeedBase
 + index`, so a run is reproducible. `--jobs N` spreads the seeds over N

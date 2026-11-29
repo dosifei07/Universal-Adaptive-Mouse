@@ -210,6 +210,181 @@ public sealed class SimulationTests : IDisposable
         }
     }
 
+    private string SimulateWith(Action<JsonObject> mutate, params string[] extra)
+    {
+        var config = WriteConfig(mutate);
+        var output = Path.Combine(
+            _directory,
+            $"custom-{Guid.NewGuid():N}.json");
+
+        var (exitCode, stdout, stderr) = Run(output, config, extra);
+
+        Assert.True(exitCode == 0, $"simulate.py failed: {stderr}{stdout}");
+
+        return File.ReadAllText(output);
+    }
+
+    [Fact]
+    public void NOfOne_IsScoredAgainstItsOwnTrueEffect()
+    {
+        using var report = JsonDocument.Parse(SimulateWith(
+            config =>
+            {
+                config["participantEffectSd"] = 0.2;
+                config["sessionConditionNoiseSd"] = 0.0;
+                config["blockNoiseSd"] = 0.0;
+                config["driftAprimeRelativeChange"] = 0.0;
+            },
+            "--participants", "1",
+            "--trials-per-block", "48",
+            "--seeds", "10",
+            "--bootstrap-iterations", "200",
+            "--jobs", "1"));
+
+        var effects = report.RootElement.GetProperty("results")[0]
+            .GetProperty("byEffectMultiple")
+            .EnumerateArray()
+            .ToList();
+
+        Assert.All(effects, effect =>
+        {
+            var nOfOne = effect.GetProperty("nOfOne");
+
+            Assert.NotEqual(JsonValueKind.Null, nOfOne.ValueKind);
+            Assert.True(nOfOne.GetProperty("trueEffectSd").GetDouble() > 0);
+
+            foreach (var name in new[]
+                     {
+                         "bootstrap",
+                         "permutation",
+                         "tInterval"
+                     })
+            {
+                var method = nOfOne.GetProperty("byMethod")
+                    .GetProperty(name);
+
+                Assert.InRange(
+                    method.GetProperty("coverage").GetDouble(), 0, 1);
+                Assert.InRange(
+                    method.GetProperty("coverageStandardError").GetDouble(),
+                    0,
+                    0.5);
+                Assert.InRange(
+                    method.GetProperty("correctSign").GetDouble(), 0, 1);
+                Assert.InRange(
+                    method.GetProperty("correctSignStandardError").GetDouble(),
+                    0,
+                    0.5);
+            }
+        });
+    }
+
+    [Fact]
+    public void NGreaterThanOne_ReportsPerParticipantCorrectSign()
+    {
+        using var report = JsonDocument.Parse(SimulateWith(
+            config =>
+            {
+                config["participantEffectSd"] = 0.2;
+                config["sessionConditionNoiseSd"] = 0.0;
+                config["blockNoiseSd"] = 0.0;
+                config["driftAprimeRelativeChange"] = 0.0;
+            },
+            "--participants", "3,12",
+            "--trials-per-block", "48",
+            "--seeds", "6",
+            "--bootstrap-iterations", "100",
+            "--jobs", "1"));
+
+        foreach (var effect in report.RootElement.GetProperty("results")
+                     .EnumerateArray()
+                     .SelectMany(cell => cell
+                         .GetProperty("byEffectMultiple")
+                         .EnumerateArray()))
+        {
+            var signal = effect.GetProperty("participantCorrectSign");
+
+            Assert.True(
+                signal.GetProperty("eligibleParticipants").GetInt32() > 0);
+
+            foreach (var name in new[]
+                     {
+                         "bootstrap",
+                         "permutation",
+                         "tInterval"
+                     })
+            {
+                var method = signal.GetProperty("byMethod").GetProperty(name);
+
+                Assert.InRange(method.GetProperty("rate").GetDouble(), 0, 1);
+                Assert.InRange(
+                    method.GetProperty("standardError").GetDouble(),
+                    0,
+                    0.5);
+            }
+        }
+    }
+
+    [Fact]
+    public void EveryRate_HasAMonteCarloStandardError()
+    {
+        using var report = JsonDocument.Parse(Simulate());
+
+        foreach (var effect in report.RootElement.GetProperty("results")
+                     .EnumerateArray()
+                     .SelectMany(cell => cell
+                         .GetProperty("byEffectMultiple")
+                         .EnumerateArray()))
+        {
+            foreach (var name in new[]
+                     {
+                         "bootstrap",
+                         "permutation",
+                         "tInterval"
+                     })
+            {
+                var method = effect.GetProperty("methods").GetProperty(name);
+
+                foreach (var key in new[]
+                         {
+                             "p95ExcludesZero",
+                             "pPositive",
+                             "pEquivalence"
+                         })
+                {
+                    Assert.True(method.TryGetProperty(
+                        key + "StandardError", out var error));
+                    Assert.InRange(error.GetDouble(), 0, 0.5);
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void DefaultGrid_KeepsTheTrialCounts()
+    {
+        using var report = JsonDocument.Parse(SimulateWith(
+            _ => { },
+            "--seeds", "1",
+            "--bootstrap-iterations", "10",
+            "--jobs", "1"));
+
+        var cells = report.RootElement.GetProperty("results")
+            .EnumerateArray()
+            .ToList();
+
+        Assert.Equal(
+            [1, 3, 6, 9, 12],
+            cells.Select(x => x.GetProperty("participantCount").GetInt32())
+                .Distinct()
+                .Order());
+        Assert.Equal(
+            [48, 96, 192],
+            cells.Select(x => x.GetProperty("trialsPerBlock").GetInt32())
+                .Distinct()
+                .Order());
+    }
+
     [Fact]
     public void Simulation_RequiresTheNoiseConfigValues()
     {

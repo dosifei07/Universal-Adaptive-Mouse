@@ -187,6 +187,7 @@ def generate(
                     row = {
                         "sessionId": session,
                         "participantId": participant,
+                        "simulatedTrueEffect": true_effect,
                         "gameId": "uam-lab",
                         "scenarioId": "2d-flick-grid",
                         "timestampUtc": timestamp.isoformat().replace(
@@ -296,24 +297,45 @@ def t_intervals(pairs):
     return mean(values), t_interval(values, 0.95), t_interval(values, 0.90)
 
 
-def permutation_intervals(pairs, iterations, seed):
-    """Sign-flip randomization: 95% and 90% shift intervals from the null."""
-    differences = [pair["difference"] for pair in pairs]
-    observed = mean(differences)
-    rng = random.Random(seed)
+def comparison_units(pairs):
+    """Participant means for N>1, session differences for N-of-1."""
+    grouped = {}
+
+    for pair in pairs:
+        grouped.setdefault(pair["participantId"], []).append(
+            pair["difference"]
+        )
+
+    if len(grouped) >= 2:
+        return [mean(differences) for differences in grouped.values()]
+
+    return [pair["difference"] for pair in pairs]
+
+
+def exact_sign_flip(values):
+    """Exact two-sided sign-flip test and shift intervals from the null."""
+    values = list(values)
+
+    if not values:
+        return 0.0, 1.0, [0.0, 0.0], [0.0, 0.0]
+
+    observed = mean(values)
     null = []
 
-    for _ in range(iterations):
+    for mask in range(1 << len(values)):
         null.append(
             mean(
                 [
-                    value if rng.random() < 0.5 else -value
-                    for value in differences
+                    value if (mask >> index) & 1 else -value
+                    for index, value in enumerate(values)
                 ]
             )
         )
 
     null.sort()
+    extreme = sum(
+        1 for value in null if abs(value) >= abs(observed) - 1e-15
+    )
 
     def interval(alpha):
         return [
@@ -321,7 +343,74 @@ def permutation_intervals(pairs, iterations, seed):
             observed - quantile(null, alpha / 2.0),
         ]
 
-    return observed, interval(0.05), interval(0.10)
+    return observed, extreme / len(null), interval(0.05), interval(0.10)
+
+
+def bootstrap_session_interval(values, iterations, seed):
+    rng = random.Random(seed)
+    estimates = []
+
+    for _ in range(iterations):
+        sample = [
+            values[rng.randrange(len(values))] for _ in range(len(values))
+        ]
+        estimates.append(mean(sample))
+
+    estimates.sort()
+
+    return [
+        quantile(estimates, 0.025),
+        quantile(estimates, 0.975),
+    ]
+
+
+def participant_session_intervals(pairs, iterations, seed):
+    """95% intervals from each participant's own sessions."""
+    grouped = {}
+
+    for pair in pairs:
+        grouped.setdefault(pair["participantId"], []).append(
+            pair["difference"]
+        )
+
+    intervals = {}
+
+    for index, (participant, differences) in enumerate(sorted(grouped.items())):
+        _observed, _p, permutation95, _permutation90 = exact_sign_flip(
+            differences
+        )
+        _t_observed, t95, _t90 = (
+            mean(differences),
+            t_interval(differences, 0.95),
+            None,
+        )
+        intervals[participant] = {
+            "bootstrap": bootstrap_session_interval(
+                differences, iterations, seed + index
+            ),
+            "permutation": permutation95,
+            "tInterval": t95,
+        }
+
+    return intervals
+
+
+def detects_effect(interval, true_effect):
+    if true_effect > 0:
+        return interval[0] > 0
+
+    if true_effect < 0:
+        return interval[1] < 0
+
+    return False
+
+
+def proportion(flags):
+    if not flags:
+        return None, None
+
+    rate = sum(1.0 if flag else 0.0 for flag in flags) / len(flags)
+    return rate, math.sqrt(rate * (1.0 - rate) / len(flags))
 
 
 def relative_interval(interval, scale):
@@ -332,6 +421,13 @@ def relative_interval(interval, scale):
 
 
 def run_once(raw, warm_up, iterations, seed):
+    true_effects = {}
+
+    for row in raw:
+        true_effects.setdefault(
+            row["participantId"], row.get("simulatedTrueEffect", 0.0)
+        )
+
     rows, _excluded = analyze.normalise(raw, warm_up)
     metrics = analyze.block_metrics(rows)
     pairs = analyze.condition_effect(metrics, "a", "d")
@@ -342,12 +438,12 @@ def run_once(raw, warm_up, iterations, seed):
     primary = analyze.describe_effect(pairs, iterations, seed)
     scale = baseline_scale(pairs)
 
-    permutation_effect, permutation95, permutation90 = permutation_intervals(
-        pairs, iterations, seed
+    permutation_effect, permutation_p, permutation95, permutation90 = (
+        exact_sign_flip(comparison_units(pairs))
     )
     t_effect, t95, t90 = t_intervals(pairs)
 
-    return {
+    methods = {
         "bootstrap": {
             "relative": primary["meanRelativeChange"],
             "ci95": primary["relativeConfidenceInterval95"],
@@ -357,12 +453,67 @@ def run_once(raw, warm_up, iterations, seed):
             "relative": permutation_effect / scale if scale else 0.0,
             "ci95": relative_interval(permutation95, scale),
             "ci90": relative_interval(permutation90, scale),
+            "pValue": permutation_p,
         },
         "tInterval": {
             "relative": t_effect / scale if scale else 0.0,
             "ci95": relative_interval(t95, scale),
             "ci90": relative_interval(t90, scale),
         },
+    }
+
+    participants = sorted({pair["participantId"] for pair in pairs})
+    n_of_one = None
+    participant_signal = None
+
+    if len(participants) == 1:
+        true_effect = true_effects.get(participants[0], 0.0)
+        n_of_one = {
+            "trueEffect": true_effect,
+            "byMethod": {
+                name: {
+                    "coverage": (
+                        values["ci95"][0]
+                        <= true_effect
+                        <= values["ci95"][1]
+                    ),
+                    "correctSign": detects_effect(
+                        values["ci95"], true_effect
+                    ),
+                }
+                for name, values in methods.items()
+            },
+        }
+    else:
+        intervals = participant_session_intervals(
+            pairs, iterations, seed
+        )
+        eligible = [
+            participant
+            for participant in participants
+            if abs(true_effects.get(participant, 0.0)) > 1e-12
+        ]
+        participant_signal = {
+            "eligible": len(eligible),
+            "byMethod": {
+                name: {
+                    "correct": sum(
+                        1
+                        for participant in eligible
+                        if detects_effect(
+                            intervals[participant][name],
+                            true_effects[participant],
+                        )
+                    )
+                }
+                for name in METHODS
+            },
+        }
+
+    return {
+        **methods,
+        "nOfOne": n_of_one,
+        "participantCorrectSign": participant_signal,
     }
 
 
@@ -418,32 +569,102 @@ def summarize(multiplier, planted, runs, smallest):
 
     for name in METHODS:
         selected = [run[name] for run in runs]
+        p95, p95_se = proportion(
+            [excludes_zero(run) for run in selected]
+        )
+        positive, positive_se = proportion(
+            [is_positive(run, smallest) for run in selected]
+        )
+        equivalence, equivalence_se = proportion(
+            [is_equivalent(run, smallest) for run in selected]
+        )
         methods[name] = {
-            "p95ExcludesZero": mean(
-                [1.0 if excludes_zero(run) else 0.0 for run in selected]
-            ),
-            "pPositive": mean(
-                [1.0 if is_positive(run, smallest) else 0.0 for run in selected]
-            ),
-            "pEquivalence": mean(
-                [1.0 if is_equivalent(run, smallest) else 0.0 for run in selected]
-            ),
+            "p95ExcludesZero": p95,
+            "p95ExcludesZeroStandardError": p95_se,
+            "pPositive": positive,
+            "pPositiveStandardError": positive_se,
+            "pEquivalence": equivalence,
+            "pEquivalenceStandardError": equivalence_se,
             "meanRelativeChange": mean([run["relative"] for run in selected]),
             "meanCi95Low": mean([run["ci95"][0] for run in selected]),
         }
 
     bootstrap = methods["bootstrap"]
+    n_of_one = None
+    participant_signal = None
+
+    if runs and runs[0]["nOfOne"] is not None:
+        true_effects = [run["nOfOne"]["trueEffect"] for run in runs]
+        n_of_one = {
+            "trueEffectMean": mean(true_effects),
+            "trueEffectSd": (
+                statistics.stdev(true_effects) if len(true_effects) > 1 else 0.0
+            ),
+            "byMethod": {},
+        }
+
+        for name in METHODS:
+            coverage, coverage_se = proportion(
+                [run["nOfOne"]["byMethod"][name]["coverage"] for run in runs]
+            )
+            correct, correct_se = proportion(
+                [run["nOfOne"]["byMethod"][name]["correctSign"] for run in runs]
+            )
+            n_of_one["byMethod"][name] = {
+                "coverage": coverage,
+                "coverageStandardError": coverage_se,
+                "correctSign": correct,
+                "correctSignStandardError": correct_se,
+            }
+
+    eligible = sum(
+        run["participantCorrectSign"]["eligible"]
+        for run in runs
+        if run["participantCorrectSign"] is not None
+    )
+
+    if any(run["participantCorrectSign"] is not None for run in runs):
+        participant_signal = {
+            "eligibleParticipants": eligible,
+            "byMethod": {},
+        }
+
+        for name in METHODS:
+            correct = sum(
+                run["participantCorrectSign"]["byMethod"][name]["correct"]
+                for run in runs
+                if run["participantCorrectSign"] is not None
+            )
+            rate = correct / eligible if eligible else None
+            standard_error = (
+                math.sqrt(rate * (1.0 - rate) / eligible)
+                if eligible and rate is not None
+                else None
+            )
+            participant_signal["byMethod"][name] = {
+                "rate": rate,
+                "standardError": standard_error,
+            }
 
     return {
         "effectMultiple": multiplier,
         "plantedEffect": planted,
         "runs": len(runs),
         "p95ExcludesZero": bootstrap["p95ExcludesZero"],
+        "p95ExcludesZeroStandardError": bootstrap[
+            "p95ExcludesZeroStandardError"
+        ],
         "pPositive": bootstrap["pPositive"],
+        "pPositiveStandardError": bootstrap["pPositiveStandardError"],
         "pEquivalence": bootstrap["pEquivalence"],
+        "pEquivalenceStandardError": bootstrap[
+            "pEquivalenceStandardError"
+        ],
         "meanRelativeChange": bootstrap["meanRelativeChange"],
         "meanCi95Low": bootstrap["meanCi95Low"],
         "methods": methods,
+        "nOfOne": n_of_one,
+        "participantCorrectSign": participant_signal,
     }
 
 
@@ -643,8 +864,9 @@ def main(argv=None):
             "smallest effect of interest",
             "bootstrap": "registered hierarchical participant-then-session "
             "percentile bootstrap",
-            "permutation": "two-sided sign-flip randomization of session "
-            "differences; 95% and 90% shift intervals from the null",
+            "permutation": "exact two-sided sign-flip test over participant "
+            "means (sessions for N-of-1); 95% and 90% shift intervals from "
+            "the enumerated null",
             "tInterval": "hierarchical t interval on participant means "
             "(session-level t for N-of-1)",
         },
