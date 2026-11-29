@@ -143,6 +143,15 @@ public sealed class LabSessionGenerator
 {
     public const int DirectionSectors = 8;
 
+    /// <summary>Protocol section 3.2: two calibration sessions.</summary>
+    public const int CalibrationSessionCount = 2;
+
+    /// <summary>
+    /// Salt for the calibration-session seed stream, so the two sessions get
+    /// independent seeds without touching the experimental target streams.
+    /// </summary>
+    private const long CalibrationStreamSalt = 0x43414C4942520003L;
+
     /// <summary>
     /// Salt for the negative-control stream. Keeping N on a separate seeded
     /// stream means the target sequences are identical with and without N.
@@ -285,6 +294,38 @@ public sealed class LabSessionGenerator
     }
 
     /// <summary>
+    /// The calibration phase: two seeded sessions with condition A only, in the
+    /// calibration phase, with neutral gains and the v0.4 study id. Only this
+    /// data is eligible for the frozen study gains (protocol section 3.2).
+    /// </summary>
+    public IReadOnlyList<LabSessionPlan> GenerateCalibration(
+        string participantId,
+        long seed,
+        LabSessionGeneratorOptions? options = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(participantId);
+
+        options ??= new LabSessionGeneratorOptions();
+
+        var seeds = new SeededRandom(
+            unchecked(seed ^ CalibrationStreamSalt));
+
+        var plans = new List<LabSessionPlan>(CalibrationSessionCount);
+
+        for (var index = 0; index < CalibrationSessionCount; index++)
+        {
+            var sessionSeed = unchecked((long)seeds.NextUInt64());
+
+            plans.Add(GenerateCalibrationSession(
+                $"{participantId}-calibration-{index + 1}",
+                sessionSeed,
+                options));
+        }
+
+        return plans;
+    }
+
+    /// <summary>
     /// One instrument-check session: a uniform global gain of 0.90 followed by
     /// 1.10. The mean signed error ratio should shift in the predictable
     /// direction if the capture can detect an effect (protocol section 3.5).
@@ -401,6 +442,59 @@ public sealed class LabSessionGenerator
             Display = display,
             IsPlannedTemplate = true,
             Trials = trials
+        };
+    }
+
+    private LabSessionPlan GenerateCalibrationSession(
+        string sessionId,
+        long seed,
+        LabSessionGeneratorOptions options)
+    {
+        var sessionOptions = options with
+        {
+            Seed = seed,
+            LatinSquareRow = 0,
+            IncludeNegativeControl = false,
+            CalibrationGains = null
+        };
+
+        Validate(sessionOptions);
+
+        var random = new SeededRandom(seed);
+
+        var blocks = new List<LabPlannedBlock>
+        {
+            CreateBlock(
+                0,
+                StudyCondition.A,
+                StudyPhase.Calibration,
+                isReturnToBaseline: false,
+                isWarmUp: true,
+                sessionOptions.WarmUpTrials,
+                LabGainSet.Neutral(),
+                sessionOptions,
+                random),
+            CreateBlock(
+                1,
+                StudyCondition.A,
+                StudyPhase.Calibration,
+                isReturnToBaseline: false,
+                isWarmUp: false,
+                sessionOptions.TrialsPerBlock,
+                LabGainSet.Neutral(),
+                sessionOptions,
+                random)
+        };
+
+        return new LabSessionPlan
+        {
+            SessionId = sessionId,
+            Seed = seed,
+            LatinSquareRow = 0,
+            StudyId = StudyIds.UamV04,
+            GainWindowMilliseconds =
+                MotionGainTransform.DefaultWindowMilliseconds,
+            Blocks = blocks
         };
     }
 
