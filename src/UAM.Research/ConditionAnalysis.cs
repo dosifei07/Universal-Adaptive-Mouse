@@ -1,7 +1,8 @@
+using UAM.Analytics;
 using UAM.Core.Models;
 using UAM.Core.Validation;
 
-namespace UAM.Analytics;
+namespace UAM.Research;
 
 /// <summary>
 /// Options for the research condition analysis. These are protocol parameters,
