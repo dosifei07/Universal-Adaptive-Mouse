@@ -53,6 +53,7 @@ public static class ResearchApplication
         "thresholds",
         "latency-ms",
         "latency-method",
+        "marker",
         "out"
     ];
 
@@ -274,7 +275,35 @@ public static class ResearchApplication
             ? null
             : CaptureValidation.LoadThresholds(thresholdsPath);
 
-        var report = CaptureValidation.Evaluate(sample, thresholds);
+        var markerOption = options.GetValueOrDefault("marker");
+        var registrationMarker = markerOption is null
+            ? FindRegistrationMarker()
+            : Path.GetFullPath(markerOption);
+        var verification = "UNVERIFIED";
+
+        if (thresholds is not null && registrationMarker is not null)
+        {
+            var expected = ReadThresholdsHash(registrationMarker);
+
+            if (!string.Equals(
+                    expected,
+                    thresholds.FileHash,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ResearchUsageException(
+                    $"Thresholds file '{thresholds.SourcePath}' does not " +
+                    $"match the registration marker '{registrationMarker}' " +
+                    $"(sha256 {thresholds.FileHash} != {expected}).");
+            }
+
+            verification = "verified";
+        }
+
+        var report = CaptureValidation.Evaluate(sample, thresholds) with
+        {
+            Verification = verification,
+            VerificationMarkerPath = registrationMarker
+        };
 
         PrintValidation(report);
 
@@ -329,7 +358,66 @@ public static class ResearchApplication
                 $"{(gate.Passed ? "PASS" : "FAIL")}");
         }
 
+        Console.WriteLine(
+            report.Verification == "verified"
+                ? $"Thresholds hash: verified ({report.VerificationMarkerPath})"
+                : "Thresholds hash: UNVERIFIED (no registration marker)");
         Console.WriteLine($"Limitation: {report.Limitation}");
+    }
+
+    /// <summary>
+    /// Protocol 16.1: the capture-gate thresholds file named in the marker
+    /// must still hash to the recorded value.
+    /// </summary>
+    private static string ReadThresholdsHash(string markerPath)
+    {
+        using var document = JsonDocument.Parse(
+            File.ReadAllText(markerPath));
+
+        if (!document.RootElement.TryGetProperty(
+                "thresholdsSha256",
+                out var element) ||
+            element.ValueKind != JsonValueKind.String ||
+            string.IsNullOrWhiteSpace(element.GetString()))
+        {
+            throw new ResearchUsageException(
+                $"The registration marker '{markerPath}' has no " +
+                "thresholdsSha256.");
+        }
+
+        return element.GetString()!;
+    }
+
+    private static string? FindRegistrationMarker()
+    {
+        var starts = new[]
+        {
+            AppContext.BaseDirectory,
+            Directory.GetCurrentDirectory()
+        };
+
+        foreach (var start in starts)
+        {
+            var directory = new DirectoryInfo(start);
+
+            while (directory is not null)
+            {
+                var candidate = Path.Combine(
+                    directory.FullName,
+                    "docs",
+                    "research",
+                    "v0.4-registration.json");
+
+                if (File.Exists(candidate))
+                {
+                    return candidate;
+                }
+
+                directory = directory.Parent;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -543,8 +631,9 @@ public static class ResearchApplication
               UAM.Research export-blocks --db <path> --out <directory>
               UAM.Research validate-capture (--document <json> |
                   --timestamps <txt>) --nominal-hz <rate>
-                  [--thresholds <json>] [--latency-ms <ms>
-                  --latency-method <name>] [--out <json>]
+                  [--thresholds <json>] [--marker <json>]
+                  [--latency-ms <ms> --latency-method <name>]
+                  [--out <json>]
               UAM.Research --help
 
             export-blocks writes one canonical training document and the

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace UAM.Research.Tests;
@@ -51,7 +52,10 @@ public sealed class AnalysisScriptTests : IDisposable
             Path.GetFileNameWithoutExtension(fixtureName) + "-report.json");
     }
 
-    private JsonDocument AnalyzeFile(string input, string outputName)
+    private JsonDocument AnalyzeFile(
+        string input,
+        string outputName,
+        params string[] extra)
     {
         var root = RepositoryRoot();
         var output = Path.Combine(_directory, outputName);
@@ -73,6 +77,11 @@ public sealed class AnalysisScriptTests : IDisposable
         start.ArgumentList.Add("--output");
         start.ArgumentList.Add(output);
 
+        foreach (var argument in extra)
+        {
+            start.ArgumentList.Add(argument);
+        }
+
         using var process = Process.Start(start)
             ?? throw new InvalidOperationException("python3 did not start.");
 
@@ -88,6 +97,178 @@ public sealed class AnalysisScriptTests : IDisposable
         Assert.True(File.Exists(output), "analyze.py wrote no report.");
 
         return JsonDocument.Parse(File.ReadAllText(output));
+    }
+
+    private static string Sha256(string path) =>
+        Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
+
+    private string WriteMarker(
+        string analysisScriptHash,
+        string configHash,
+        Dictionary<string, string> fixtures,
+        string? protocolHash = null)
+    {
+        var marker = Path.Combine(_directory, "v0.4-registration.json");
+        var dummy = new string('a', 64);
+
+        File.WriteAllText(
+            marker,
+            JsonSerializer.Serialize(new
+            {
+                studyId = "uam-v0.4",
+                registeredAtUtc = "2026-11-01T00:00:00Z",
+                protocolSha256 = protocolHash ?? dummy,
+                thresholdsSha256 = dummy,
+                analysisScriptSha256 = analysisScriptHash,
+                analysisConfigSha256 = configHash,
+                fixturesSha256 = fixtures
+            }));
+
+        return marker;
+    }
+
+    [Fact]
+    public void FixturesWithoutAMarker_AreReportedUnverified()
+    {
+        using var report = Analyze("known_effect.json");
+
+        Assert.Equal(
+            "UNVERIFIED",
+            report.RootElement
+                .GetProperty("verification")
+                .GetProperty("status")
+                .GetString());
+    }
+
+    [Fact]
+    public void MatchingMarker_VerifiesScriptConfigAndFixtures()
+    {
+        var root = RepositoryRoot();
+        var script = Path.Combine(root, "research", "analysis", "analyze.py");
+        var config = Path.Combine(
+            root, "research", "analysis", "config.example.json");
+        var fixtures = Path.Combine(root, "research", "analysis", "fixtures");
+        var hashes = new Dictionary<string, string>();
+
+        foreach (var name in new[]
+                 {
+                     "known_effect.json",
+                     "zero_effect.json",
+                     "negative_control.json"
+                 })
+        {
+            var path = Path.Combine(fixtures, name);
+            hashes[path] = Sha256(path);
+        }
+
+        var marker = WriteMarker(Sha256(script), Sha256(config), hashes);
+        var input = Path.Combine(fixtures, "known_effect.json");
+
+        using var report = AnalyzeFile(
+            input,
+            "verified.json",
+            "--marker",
+            marker);
+
+        var verification = report.RootElement.GetProperty("verification");
+
+        Assert.Equal("verified", verification.GetProperty("status").GetString());
+        Assert.True(
+            verification.GetProperty("checks")
+                .EnumerateArray()
+                .All(x => x.GetProperty("ok").GetBoolean()));
+        Assert.Equal(
+            5,
+            verification.GetProperty("checks").GetArrayLength());
+    }
+
+    [Fact]
+    public void ChangedFixtureHash_IsRefused()
+    {
+        var root = RepositoryRoot();
+        var script = Path.Combine(root, "research", "analysis", "analyze.py");
+        var config = Path.Combine(
+            root, "research", "analysis", "config.example.json");
+        var fixture = Path.Combine(
+            root, "research", "analysis", "fixtures", "known_effect.json");
+        var marker = WriteMarker(
+            Sha256(script),
+            Sha256(config),
+            new Dictionary<string, string>
+            {
+                [fixture] = new string('0', 64)
+            });
+        var output = Path.Combine(_directory, "refused.json");
+
+        var (exitCode, _, stderr) = RunAnalyze(
+            fixture,
+            output,
+            "--marker",
+            marker);
+
+        Assert.NotEqual(0, exitCode);
+        Assert.Contains("fixture", stderr);
+        Assert.False(File.Exists(output));
+    }
+
+    [Fact]
+    public void ChangedConfigHash_IsRefused()
+    {
+        var root = RepositoryRoot();
+        var script = Path.Combine(root, "research", "analysis", "analyze.py");
+        var fixture = Path.Combine(
+            root, "research", "analysis", "fixtures", "known_effect.json");
+        var marker = WriteMarker(
+            Sha256(script),
+            new string('0', 64),
+            new Dictionary<string, string> { [fixture] = Sha256(fixture) });
+        var output = Path.Combine(_directory, "config-refused.json");
+
+        var (exitCode, _, stderr) = RunAnalyze(
+            fixture,
+            output,
+            "--marker",
+            marker);
+
+        Assert.NotEqual(0, exitCode);
+        Assert.Contains("config", stderr);
+        Assert.False(File.Exists(output));
+    }
+
+    private (int ExitCode, string Stdout, string Stderr) RunAnalyze(
+        string input,
+        string output,
+        params string[] extra)
+    {
+        var start = new ProcessStartInfo("python3")
+        {
+            WorkingDirectory = RepositoryRoot(),
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false
+        };
+
+        start.ArgumentList.Add("research/analysis/analyze.py");
+        start.ArgumentList.Add("--input");
+        start.ArgumentList.Add(input);
+        start.ArgumentList.Add("--config");
+        start.ArgumentList.Add(
+            Path.Combine("research", "analysis", "config.example.json"));
+        start.ArgumentList.Add("--output");
+        start.ArgumentList.Add(output);
+
+        foreach (var argument in extra)
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        using var process = Process.Start(start)!;
+        process.WaitForExit(120_000);
+
+        return (
+            process.ExitCode,
+            process.StandardOutput.ReadToEnd(),
+            process.StandardError.ReadToEnd());
     }
 
     private static double RelativeChange(JsonDocument report)

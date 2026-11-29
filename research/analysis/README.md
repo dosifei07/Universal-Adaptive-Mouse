@@ -17,6 +17,12 @@ be repeated. The config file is required and must contain every protocol
 `[DECISION]`: `config.example.json` carries the proposed defaults. There are no
 built-in thresholds.
 
+When `docs/research/v0.4-registration.json` exists (or `--marker` names one),
+the script hashes itself, the config file and every fixture listed in the
+marker and refuses to run on a mismatch. Without a marker the report records
+`"verification": {"status": "UNVERIFIED"}`; that is what synthetic fixture
+runs show.
+
 The script prints `conclusion=... effect=...` and writes a JSON report with:
 
 - `section8`: directional consistency (8.1), variance components (8.2) and
@@ -64,28 +70,39 @@ three fixtures, so the analysis code is exercised before real data exists.
 ## Pre-registration simulation
 
 Section 15 requires a simulation over many seeds before registration. It uses
-the committed 9.2 analysis itself:
+the committed 9.2 analysis itself. Planted effects are 0, 0.5, 1, 1.5 and 2
+times the smallest effect of interest in the config.
 
 ```bash
 python3 research/analysis/simulate.py \
   --config research/analysis/config.example.json \
-  --participants 3,6,9 \
-  --trials-per-block 48,96 \
-  --seeds 100 \
-  --bootstrap-iterations 500 \
+  --participants 1,3,6,9,12 \
+  --trials-per-block 48,96,192 \
+  --seeds 1000 \
+  --bootstrap-iterations 2000 \
   --output /tmp/v0.4-simulation.json
 ```
 
-For every participant count and trials-per-block value the JSON report gives:
+This is the final pre-registration run: 15 N x trials cells, five planted
+effects each, 1000 seeds and 2000 bootstrap iterations. Measured on the
+development machine at 2000 iterations, one seed over the whole grid takes
+about 26 seconds, so the full run takes roughly **7 hours** (runtime scales
+linearly with `--seeds` and `--bootstrap-iterations`). Use fewer seeds while
+developing; the fixture tests run a small version of the command.
 
-- `zeroEffectFalsePositiveRate`: share of zero-effect runs whose 95% interval
-excludes zero.
-- `powerAtSmallestEffect`: share where the relative effect is at least the
-smallest effect of interest and the 95% lower bound is above zero.
-- `zeroEffectEquivalenceRate`: share of zero-effect runs whose 90% interval is
-entirely within +/- the smallest effect of interest.
+The participant, session and trial noise standard deviations are required
+config values with no defaults: `simulationParticipantNoiseSd`,
+`simulationSessionNoiseSd`, `simulationTrialNoiseSd` (multiplicative SDs for
+the log-normal factors). A missing value stops the run.
+
+Each cell reports `byEffectMultiple`, one entry per planted effect with:
+
+- `p95ExcludesZero`: share whose 95% interval excludes zero.
+- `pPositive`: share meeting the 9.5 positive primary criterion (effect at
+  least the smallest effect and the 95% lower bound above zero). Instrument
+  and negative-control behaviour is not simulated.
+- `pEquivalence`: share whose 90% interval lies entirely within +/- the
+  smallest effect of interest.
 
 `--smallest-effect` defaults to the config value. Seeds are `bootstrapSeedBase
-+ index`, so a run is reproducible; `--bootstrap-iterations` and `--seeds`
-trade runtime for precision. The fixture tests run a small version of this
-command.
++ index`, so a run is reproducible.

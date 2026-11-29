@@ -10,5 +10,8 @@
   "slowSpeedUpperBound": 300,
   "fastSpeedLowerBound": 900,
   "bootstrapIterations": 2000,
-  "bootstrapSeed": 20261128
+  "bootstrapSeed": 20261128,
+  "simulationParticipantNoiseSd": 0.05,
+  "simulationSessionNoiseSd": 0.03,
+  "simulationTrialNoiseSd": 0.10
 }

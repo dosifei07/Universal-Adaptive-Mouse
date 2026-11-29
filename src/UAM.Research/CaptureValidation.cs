@@ -100,6 +100,11 @@ public sealed record CaptureValidationReport
 
     public string? ThresholdsSourcePath { get; init; }
 
+    /// <summary>"verified" when the thresholds hash matched the marker.</summary>
+    public string Verification { get; init; } = "UNVERIFIED";
+
+    public string? VerificationMarkerPath { get; init; }
+
     public required IReadOnlyList<CaptureGateResult> Gates { get; init; }
 
     public bool Passed => !IsGated || Gates.All(x => x.Passed);

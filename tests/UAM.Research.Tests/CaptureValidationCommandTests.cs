@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using UAM.Application;
 using UAM.Core.Serialization;
@@ -189,9 +190,13 @@ public sealed class CaptureValidationCommandTests : IDisposable
 
         using var report = JsonDocument.Parse(File.ReadAllText(output));
 
-        Assert.False(report.RootElement.GetProperty("isGated").GetBoolean());
+                Assert.False(
+            report.RootElement.GetProperty("isGated").GetBoolean());
         Assert.Empty(
             report.RootElement.GetProperty("gates").EnumerateArray());
+        Assert.Equal(
+            "UNVERIFIED",
+            report.RootElement.GetProperty("verification").GetString());
         Assert.Equal(
             JsonValueKind.Null,
             report.RootElement.GetProperty("thresholdsFileHash").ValueKind);
@@ -284,6 +289,93 @@ public sealed class CaptureValidationCommandTests : IDisposable
         Assert.Contains("validate-capture", text);
         Assert.Contains("--thresholds", text);
         Assert.Contains("v0.4-registration.json", text);
+    }
+
+    [Fact]
+    public async Task ValidateCommand_VerifiesTheThresholdsHash()
+    {
+        var document = WriteLabDocument(0, 10, 20, 30, 40);
+        var thresholds = WriteThresholds();
+        var marker = WriteMarker(Sha256(thresholds));
+        var output = Path.Combine(_directory, "verified.json");
+
+        var exitCode = await ResearchApplication.RunAsync(
+        [
+            "validate-capture",
+            "--document", document,
+            "--nominal-hz", "100",
+            "--thresholds", thresholds,
+            "--marker", marker,
+            "--latency-ms", "1.5",
+            "--latency-method", "external camera",
+            "--out", output
+        ]);
+
+        Assert.Equal(0, exitCode);
+
+        using var report = JsonDocument.Parse(File.ReadAllText(output));
+
+        Assert.Equal(
+            "verified",
+            report.RootElement.GetProperty("verification").GetString());
+        Assert.Equal(
+            Path.GetFullPath(marker),
+            report.RootElement.GetProperty("verificationMarkerPath").GetString());
+    }
+
+    [Fact]
+    public async Task ValidateCommand_RefusesAChangedThresholdsFile()
+    {
+        var document = WriteLabDocument(0, 10, 20, 30, 40);
+        var thresholds = WriteThresholds();
+        var marker = WriteMarker(Sha256(thresholds));
+        var output = Path.Combine(_directory, "changed.json");
+
+        await File.AppendAllTextAsync(thresholds, "\n");
+
+        var exitCode = await ResearchApplication.RunAsync(
+        [
+            "validate-capture",
+            "--document", document,
+            "--nominal-hz", "100",
+            "--thresholds", thresholds,
+            "--marker", marker,
+            "--latency-ms", "1.5",
+            "--latency-method", "external camera",
+            "--out", output
+        ]);
+
+        Assert.Equal(1, exitCode);
+        Assert.False(File.Exists(output));
+    }
+
+    private static string Sha256(string path) =>
+        Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
+
+    private string WriteMarker(string thresholdsHash)
+    {
+        var path = Path.Combine(
+            _directory,
+            $"marker-{Guid.NewGuid():N}.json");
+        var dummy = new string('a', 64);
+
+        File.WriteAllText(
+            path,
+            JsonSerializer.Serialize(new
+            {
+                studyId = "uam-v0.4",
+                registeredAtUtc = "2026-11-01T00:00:00Z",
+                protocolSha256 = dummy,
+                thresholdsSha256 = thresholdsHash,
+                analysisScriptSha256 = dummy,
+                analysisConfigSha256 = dummy,
+                fixturesSha256 = new Dictionary<string, string>
+                {
+                    ["fixtures/a.json"] = dummy
+                }
+            }));
+
+        return path;
     }
 
     private static string RepositoryRoot()

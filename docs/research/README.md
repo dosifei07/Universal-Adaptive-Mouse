@@ -66,8 +66,11 @@ dotnet run --project src/UAM.Research -- \
 millisecond timestamp per line. Exactly one source is required.
 
 Thresholds come only from the `--thresholds` file
-(`capture-thresholds.example.json` shows the keys). Omit it and the report is
-explicitly ungated: it reports measurements and makes no pass/fail claim.
+(`capture-thresholds.example.json` shows the keys). When a registration marker
+exists (or `--marker` names one), the thresholds file's SHA-256 must match the
+marker's `thresholdsSha256`; a mismatch aborts the run. The report records
+`verified` or `UNVERIFIED`. Omit `--thresholds` and the report is explicitly
+ungated: it reports measurements and makes no pass/fail claim.
 `--latency-ms` requires `--latency-method`; the report always states the
 measurement's limitation.
 

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import math
 import os
@@ -29,6 +30,9 @@ import sys
 
 SECTORS = 8
 CONDITIONS = {"a", "b", "c", "d", "n"}
+REGISTRATION_MARKER = os.path.join(
+    "docs", "research", "v0.4-registration.json"
+)
 
 
 # ---------------------------------------------------------------- loading
@@ -69,6 +73,124 @@ def load_observations(paths):
 
 def _enum(value, default):
     return (value or default).lower()
+
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(65536), b""):
+            digest.update(chunk)
+
+    return digest.hexdigest()
+
+
+def find_registration_marker(script_path):
+    directory = os.path.dirname(os.path.abspath(script_path))
+
+    while True:
+        candidate = os.path.join(directory, REGISTRATION_MARKER)
+
+        if os.path.isfile(candidate):
+            return candidate
+
+        parent = os.path.dirname(directory)
+
+        if parent == directory:
+            return None
+
+        directory = parent
+
+
+def resolve_fixture_path(marker_path, fixture_path):
+    if os.path.isabs(fixture_path):
+        return fixture_path
+
+    marker_dir = os.path.dirname(os.path.abspath(marker_path))
+    repo_root = os.path.dirname(os.path.dirname(marker_dir))
+
+    return os.path.join(repo_root, fixture_path)
+
+
+def verify_registration(marker_path, script_path, config_path):
+    """Verify the script, config and fixtures against the marker, if present."""
+    if marker_path is None:
+        return {
+            "status": "UNVERIFIED",
+            "reason": (
+                "No registration marker found; the analysis is running on "
+                "synthetic or unregistered data."
+            ),
+            "checks": [],
+        }
+
+    if not os.path.isfile(marker_path):
+        raise SystemExit(
+            f"registration marker not found: {marker_path}"
+        )
+
+    with open(marker_path, "r", encoding="utf-8") as handle:
+        marker = json.load(handle)
+
+    checks = []
+
+    def check(label, expected, path):
+        if not os.path.isfile(path):
+            raise SystemExit(f"registered file not found: {path}")
+
+        actual = sha256_file(path)
+        ok = (
+            isinstance(expected, str)
+            and len(expected) == 64
+            and actual == expected.lower()
+        )
+        checks.append(
+            {
+                "name": label,
+                "path": os.path.abspath(path),
+                "expectedSha256": expected,
+                "actualSha256": actual,
+                "ok": ok,
+            }
+        )
+        return ok
+
+    ok = check(
+        "analysis script",
+        marker.get("analysisScriptSha256"),
+        script_path,
+    )
+    ok = check(
+        "analysis config",
+        marker.get("analysisConfigSha256"),
+        config_path,
+    ) and ok
+
+    fixtures = marker.get("fixturesSha256")
+
+    if not isinstance(fixtures, dict) or not fixtures:
+        raise SystemExit(
+            "the registration marker has no fixturesSha256 entries"
+        )
+
+    for fixture_path, expected in fixtures.items():
+        ok = check(
+            f"fixture {fixture_path}",
+            expected,
+            resolve_fixture_path(marker_path, fixture_path),
+        ) and ok
+
+    if not ok:
+        failed = [item["name"] for item in checks if not item["ok"]]
+        raise SystemExit(
+            "registration marker mismatch: " + ", ".join(failed)
+        )
+
+    return {
+        "status": "verified",
+        "markerPath": os.path.abspath(marker_path),
+        "checks": checks,
+    }
 
 
 def normalise(observations, warm_up_trials):
@@ -764,7 +886,7 @@ def conclusion(primary, regression_result, negative_control, config):
 # ----------------------------------------------------------------- report
 
 
-def build_report(paths, config):
+def build_report(paths, config, verification):
     documents, raw = load_observations(paths)
     rows, excluded = normalise(raw, int(config["warmUpTrialsPerBlock"]))
     metrics = block_metrics(rows)
@@ -828,6 +950,7 @@ def build_report(paths, config):
         .replace(microsecond=0)
         .isoformat()
         .replace("+00:00", "Z"),
+        "verification": verification,
         "sections": [8, 9, 15],
         "section8": section8,
         "section9": section9,
@@ -852,6 +975,15 @@ def main(argv=None):
         "--output",
         required=True,
         help="Path for the JSON report.",
+    )
+    parser.add_argument(
+        "--marker",
+        default=None,
+        help=(
+            "Registration marker JSON. Defaults to docs/research/"
+            "v0.4-registration.json found above the script; without one the "
+            "report is marked UNVERIFIED."
+        ),
     )
 
     args = parser.parse_args(argv)
@@ -878,7 +1010,14 @@ def main(argv=None):
     if missing:
         raise SystemExit("config is missing: " + ", ".join(missing))
 
-    report = build_report(args.input, config)
+    marker_path = args.marker or find_registration_marker(__file__)
+    verification = verify_registration(
+        marker_path,
+        os.path.abspath(__file__),
+        os.path.abspath(args.config),
+    )
+
+    report = build_report(args.input, config, verification)
 
     directory = os.path.dirname(os.path.abspath(args.output))
     os.makedirs(directory, exist_ok=True)
