@@ -43,7 +43,8 @@ public static class ResearchApplication
 
     private static readonly HashSet<string> ExportValues = ["db", "out"];
 
-    private static readonly HashSet<string> ValidateFlags = ["help"];
+    private static readonly HashSet<string> ValidateFlags =
+        ["help", "allow-unverified"];
 
     private static readonly HashSet<string> ValidateValues =
     [
@@ -280,6 +281,14 @@ public static class ResearchApplication
             ? FindRegistrationMarker()
             : Path.GetFullPath(markerOption);
         var verification = "UNVERIFIED";
+
+        if (registrationMarker is null &&
+            !options.ContainsKey("allow-unverified"))
+        {
+            throw new ResearchUsageException(
+                "No registration marker found. Pass --allow-unverified to " +
+                "validate unregistered or synthetic capture data.");
+        }
 
         if (thresholds is not null && registrationMarker is not null)
         {
@@ -632,6 +641,7 @@ public static class ResearchApplication
               UAM.Research validate-capture (--document <json> |
                   --timestamps <txt>) --nominal-hz <rate>
                   [--thresholds <json>] [--marker <json>]
+                  [--allow-unverified]
                   [--latency-ms <ms> --latency-method <name>]
                   [--out <json>]
               UAM.Research --help

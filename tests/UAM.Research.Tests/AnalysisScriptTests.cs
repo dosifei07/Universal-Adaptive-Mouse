@@ -76,6 +76,7 @@ public sealed class AnalysisScriptTests : IDisposable
             Path.Combine("research", "analysis", "config.example.json"));
         start.ArgumentList.Add("--output");
         start.ArgumentList.Add(output);
+        start.ArgumentList.Add("--allow-unverified");
 
         foreach (var argument in extra)
         {
@@ -138,6 +139,30 @@ public sealed class AnalysisScriptTests : IDisposable
                 .GetProperty("verification")
                 .GetProperty("status")
                 .GetString());
+        Assert.Equal(
+            "UNVERIFIED",
+            report.RootElement.GetProperty("verificationStatus").GetString());
+    }
+
+    [Fact]
+    public void WithoutMarkerOrAllowUnverified_IsRefused()
+    {
+        var fixture = Path.Combine(
+            RepositoryRoot(),
+            "research",
+            "analysis",
+            "fixtures",
+            "known_effect.json");
+        var output = Path.Combine(_directory, "unverified-refused.json");
+
+        var (exitCode, _, stderr) = RunAnalyze(
+            fixture,
+            output,
+            allowUnverified: false);
+
+        Assert.NotEqual(0, exitCode);
+        Assert.Contains("allow-unverified", stderr);
+        Assert.False(File.Exists(output));
     }
 
     [Fact]
@@ -173,6 +198,9 @@ public sealed class AnalysisScriptTests : IDisposable
         var verification = report.RootElement.GetProperty("verification");
 
         Assert.Equal("verified", verification.GetProperty("status").GetString());
+        Assert.Equal(
+            "verified",
+            report.RootElement.GetProperty("verificationStatus").GetString());
         Assert.True(
             verification.GetProperty("checks")
                 .EnumerateArray()
@@ -203,6 +231,7 @@ public sealed class AnalysisScriptTests : IDisposable
         var (exitCode, _, stderr) = RunAnalyze(
             fixture,
             output,
+            allowUnverified: true,
             "--marker",
             marker);
 
@@ -227,6 +256,7 @@ public sealed class AnalysisScriptTests : IDisposable
         var (exitCode, _, stderr) = RunAnalyze(
             fixture,
             output,
+            allowUnverified: true,
             "--marker",
             marker);
 
@@ -238,6 +268,7 @@ public sealed class AnalysisScriptTests : IDisposable
     private (int ExitCode, string Stdout, string Stderr) RunAnalyze(
         string input,
         string output,
+        bool allowUnverified = true,
         params string[] extra)
     {
         var start = new ProcessStartInfo("python3")
@@ -256,6 +287,11 @@ public sealed class AnalysisScriptTests : IDisposable
             Path.Combine("research", "analysis", "config.example.json"));
         start.ArgumentList.Add("--output");
         start.ArgumentList.Add(output);
+
+        if (allowUnverified)
+        {
+            start.ArgumentList.Add("--allow-unverified");
+        }
 
         foreach (var argument in extra)
         {

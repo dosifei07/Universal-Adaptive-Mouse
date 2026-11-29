@@ -9,6 +9,7 @@ sections 8, 9 and 15. It is not referenced by any production assembly.
 python3 research/analysis/analyze.py \
   --input research/analysis/fixtures/known_effect.json \
   --config research/analysis/config.example.json \
+  --allow-unverified \
   --output /tmp/v0.4-report.json
 ```
 
@@ -19,9 +20,10 @@ built-in thresholds.
 
 When `docs/research/v0.4-registration.json` exists (or `--marker` names one),
 the script hashes itself, the config file and every fixture listed in the
-marker and refuses to run on a mismatch. Without a marker the report records
-`"verification": {"status": "UNVERIFIED"}`; that is what synthetic fixture
-runs show.
+marker and refuses to run on a mismatch. Without a marker it refuses to run
+unless `--allow-unverified` is passed; that run records
+`"verificationStatus": "UNVERIFIED"` at the top of the report (and in the
+`verification` details). Synthetic fixture runs must pass the flag explicitly.
 
 The script prints `conclusion=... effect=...` and writes a JSON report with:
 

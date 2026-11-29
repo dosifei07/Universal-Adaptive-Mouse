@@ -55,11 +55,16 @@ dotnet run --project src/UAM.Research -- \
   validate-capture \
   --document research/export/session-block-2-Experimental-N.json \
   --nominal-hz 240 \
+  --allow-unverified \
   --thresholds docs/research/capture-thresholds.example.json \
   --latency-ms 4.2 \
   --latency-method "external high-speed camera" \
   --out research/export/capture-validation.json
 ```
+
+Without a registration marker the command refuses to run unless
+`--allow-unverified` is passed, and the report then records `UNVERIFIED`.
+With a marker, the thresholds hash must match before any report is written.
 
 `--document` reads the timestamps the Lab stored in
 `capture.trajectories[].points[][2]`; `--timestamps` instead reads one

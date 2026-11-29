@@ -951,6 +951,7 @@ def build_report(paths, config, verification):
         .isoformat()
         .replace("+00:00", "Z"),
         "verification": verification,
+        "verificationStatus": verification["status"],
         "sections": [8, 9, 15],
         "section8": section8,
         "section9": section9,
@@ -981,8 +982,15 @@ def main(argv=None):
         default=None,
         help=(
             "Registration marker JSON. Defaults to docs/research/"
-            "v0.4-registration.json found above the script; without one the "
-            "report is marked UNVERIFIED."
+            "v0.4-registration.json found above the script."
+        ),
+    )
+    parser.add_argument(
+        "--allow-unverified",
+        action="store_true",
+        help=(
+            "Run without a registration marker, for synthetic fixtures or "
+            "unregistered data. The report is then marked UNVERIFIED."
         ),
     )
 
@@ -1011,6 +1019,13 @@ def main(argv=None):
         raise SystemExit("config is missing: " + ", ".join(missing))
 
     marker_path = args.marker or find_registration_marker(__file__)
+
+    if marker_path is None and not args.allow_unverified:
+        raise SystemExit(
+            "no registration marker found; pass --allow-unverified to run on "
+            "synthetic or unregistered data"
+        )
+
     verification = verify_registration(
         marker_path,
         os.path.abspath(__file__),

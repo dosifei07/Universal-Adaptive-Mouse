@@ -145,6 +145,7 @@ public sealed class CaptureValidationCommandTests : IDisposable
         var exitCode = await ResearchApplication.RunAsync(
         [
             "validate-capture",
+            "--allow-unverified",
             "--document", document,
             "--nominal-hz", "100",
             "--thresholds", WriteThresholds(),
@@ -181,6 +182,7 @@ public sealed class CaptureValidationCommandTests : IDisposable
         var exitCode = await ResearchApplication.RunAsync(
         [
             "validate-capture",
+            "--allow-unverified",
             "--document", document,
             "--nominal-hz", "100",
             "--out", output
@@ -212,6 +214,7 @@ public sealed class CaptureValidationCommandTests : IDisposable
         var exitCode = await ResearchApplication.RunAsync(
         [
             "validate-capture",
+            "--allow-unverified",
             "--document", document,
             "--nominal-hz", "100",
             "--thresholds", WriteThresholds(),
@@ -236,6 +239,7 @@ public sealed class CaptureValidationCommandTests : IDisposable
         var exitCode = await ResearchApplication.RunAsync(
         [
             "validate-capture",
+            "--allow-unverified",
             "--timestamps", timestamps,
             "--nominal-hz", "100",
             "--thresholds", WriteThresholds(),
@@ -288,7 +292,29 @@ public sealed class CaptureValidationCommandTests : IDisposable
 
         Assert.Contains("validate-capture", text);
         Assert.Contains("--thresholds", text);
+        Assert.Contains("--allow-unverified", text);
         Assert.Contains("v0.4-registration.json", text);
+    }
+
+    [Fact]
+    public async Task ValidateCommand_RequiresAllowUnverifiedWithoutAMarker()
+    {
+        var document = WriteLabDocument(0, 10, 20, 30);
+        var output = Path.Combine(_directory, "refused.json");
+
+        var exitCode = await ResearchApplication.RunAsync(
+        [
+            "validate-capture",
+            "--document", document,
+            "--nominal-hz", "100",
+            "--thresholds", WriteThresholds(),
+            "--latency-ms", "1.5",
+            "--latency-method", "external camera",
+            "--out", output
+        ]);
+
+        Assert.Equal(1, exitCode);
+        Assert.False(File.Exists(output));
     }
 
     [Fact]
