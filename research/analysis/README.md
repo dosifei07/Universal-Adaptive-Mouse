@@ -27,9 +27,19 @@ The script prints `conclusion=... effect=...` and writes a JSON report with:
 - `section15`: counts, participants, conditions, the pre-registered analyses
   and limitations.
 
-Bootstrap intervals use the configured seed and iteration count, so a report is
-reproducible. The planned mixed-effects model is replaced by paired bootstrap
-intervals in this offline script; that is stated in the report limitations.
+Section 9.2 is implemented exactly as registered: one paired session-level
+difference per session with scored A and D blocks, participants resampled then
+sessions within the sampled participant, `bootstrapIterations` draws from the
+fixed `bootstrapSeed`, and 95% and 90% percentile intervals from the same
+distribution. `meanRelativeChange` is the hierarchical absolute effect divided
+by the participant-weighted mean baseline throughput. The report also carries
+the per-participant distribution and the resampling parameters.
+
+With one participant the script reports `nOfOne`: sessions are resampled, then
+trials within each sampled block, and the interval is labelled descriptive and
+anti-conservative rather than extended to other people. A linear mixed-effects
+model is not part of this stdlib-only script; if one is run it is a sensitivity
+analysis beside the registered primary result.
 
 ## Synthetic fixtures
 

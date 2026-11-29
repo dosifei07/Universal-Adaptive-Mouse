@@ -377,51 +377,264 @@ def speed_dependence(rows, config):
 
 
 def condition_effect(metrics, from_condition, to_condition):
-    """Paired per participant/session throughput difference."""
-    baseline = {
-        (participant, session): item["throughput"]
-        for (participant, session, _block, condition, _return), item in metrics.items()
-        if condition == from_condition and not _return
-    }
+    """9.2 step 1: one paired difference per session containing both blocks.
+
+    A session with more than one scored block of a condition averages its block
+    throughputs; the scored A block excludes A′ (the return-to-baseline flag).
+    The block rows are kept for the N-of-1 trial-level resampling.
+    """
+    sessions = {}
+
+    for (participant, session, _block, condition, _return), item in metrics.items():
+        if _return or condition not in (from_condition, to_condition):
+            continue
+
+        entry = sessions.setdefault(
+            (participant, session),
+            {"baseline": [], "value": [], "baselineBlocks": [], "valueBlocks": []},
+        )
+
+        if condition == from_condition:
+            entry["baseline"].append(item["throughput"])
+            entry["baselineBlocks"].append(item["rows"])
+        else:
+            entry["value"].append(item["throughput"])
+            entry["valueBlocks"].append(item["rows"])
 
     pairs = []
-    for (participant, session, _block, condition, _return), item in metrics.items():
-        if condition != to_condition or _return:
+
+    for (participant, session), entry in sorted(sessions.items()):
+        if not entry["baseline"] or not entry["value"]:
             continue
-        key = (participant, session)
-        if key in baseline and baseline[key] > 0:
-            pairs.append(
-                {
-                    "participantId": participant,
-                    "sessionId": session,
-                    "baseline": baseline[key],
-                    "value": item["throughput"],
-                    "difference": item["throughput"] - baseline[key],
-                    "relative": (item["throughput"] - baseline[key]) / baseline[key],
-                }
-            )
+
+        baseline = mean(entry["baseline"])
+        value = mean(entry["value"])
+
+        if baseline <= 0:
+            continue
+
+        pairs.append(
+            {
+                "participantId": participant,
+                "sessionId": session,
+                "baseline": baseline,
+                "value": value,
+                "difference": value - baseline,
+                "relative": (value - baseline) / baseline,
+                "baselineBlocks": entry["baselineBlocks"],
+                "valueBlocks": entry["valueBlocks"],
+            }
+        )
 
     return pairs
 
 
-def describe_effect(pairs, iterations, seed, alpha=0.05):
-    differences = [pair["difference"] for pair in pairs]
-    relatives = [pair["relative"] for pair in pairs]
-    interval = bootstrap_interval(differences, seed, iterations, alpha)
-    relative_mean = mean(relatives)
-    absolute_mean = mean(differences)
-    scale = mean([pair["baseline"] for pair in pairs])
+def percentile_interval(values, alpha):
+    """Percentile interval from an already sorted bootstrap distribution."""
+    if not values:
+        return [0.0, 0.0]
+
+    low = values[int((alpha / 2) * (len(values) - 1))]
+    high = values[int((1 - alpha / 2) * (len(values) - 1))]
+    return [low, high]
+
+
+def participant_means(pairs):
+    grouped = {}
+    for pair in pairs:
+        grouped.setdefault(pair["participantId"], []).append(pair["difference"])
+
+    return {
+        participant: mean(differences)
+        for participant, differences in grouped.items()
+    }
+
+
+def hierarchical_effect(pairs):
+    """Mean of participant means; each participant contributes equally."""
+    per_participant = participant_means(pairs)
+    return mean(list(per_participant.values()))
+
+
+def hierarchical_bootstrap(pairs, iterations, seed):
+    """9.2: resample participants, then that participant's sessions."""
+    grouped = {}
+    for pair in pairs:
+        grouped.setdefault(pair["participantId"], []).append(pair)
+
+    participants = sorted(grouped)
+
+    if not participants:
+        return []
+
+    rng = random.Random(seed)
+    effects = []
+
+    for _ in range(iterations):
+        participants_sample = [
+            participants[rng.randrange(len(participants))]
+            for _ in range(len(participants))
+        ]
+        participant_effects = []
+
+        for participant in participants_sample:
+            sessions = grouped[participant]
+            session_sample = [
+                sessions[rng.randrange(len(sessions))]
+                for _ in range(len(sessions))
+            ]
+            participant_effects.append(
+                mean([session["difference"] for session in session_sample])
+            )
+
+        effects.append(mean(participant_effects))
+
+    effects.sort()
+    return effects
+
+
+def resample_trials(blocks, rng):
+    """Resample trials within each block, preserving the block structure."""
+    sampled = []
+
+    for block in blocks:
+        if not block:
+            continue
+
+        sampled.extend(
+            block[rng.randrange(len(block))] for _ in range(len(block))
+        )
+
+    return sampled
+
+
+def n_of_one_bootstrap(pairs, iterations, seed):
+    """9.2 N-of-1: resample sessions, then trials within their blocks."""
+    if not pairs:
+        return []
+
+    rng = random.Random(seed)
+    effects = []
+
+    for _ in range(iterations):
+        sessions = [
+            pairs[rng.randrange(len(pairs))] for _ in range(len(pairs))
+        ]
+        differences = []
+
+        for session in sessions:
+            baseline = resample_trials(
+                session["baselineBlocks"], rng
+            )
+            adjusted = resample_trials(session["valueBlocks"], rng)
+            differences.append(
+                block_throughput(adjusted) - block_throughput(baseline)
+            )
+
+        effects.append(mean(differences))
+
+    effects.sort()
+    return effects
+
+
+def describe_effect(pairs, iterations, seed):
+    """9.2 primary comparison: paired sessions, hierarchical bootstrap."""
+    absolute_mean = hierarchical_effect(pairs)
+    per_participant = participant_means(pairs)
+    baseline_mean = mean(
+        [
+            mean(
+                [
+                    pair["baseline"]
+                    for pair in pairs
+                    if pair["participantId"] == participant
+                ]
+            )
+            for participant in per_participant
+        ]
+    )
+
+    effects = hierarchical_bootstrap(pairs, iterations, seed)
+    interval95 = percentile_interval(effects, 0.05)
+    interval90 = percentile_interval(effects, 0.10)
+    relative_mean = absolute_mean / baseline_mean if baseline_mean else 0.0
+
+    participants = sorted(per_participant)
+    n_of_one = len(participants) == 1
+    n_of_one_effects = (
+        n_of_one_bootstrap(pairs, iterations, seed) if n_of_one else []
+    )
 
     return {
         "pairCount": len(pairs),
+        "sessionCount": len(pairs),
+        "participantCount": len(participants),
         "meanThroughputDelta": absolute_mean,
         "meanRelativeChange": relative_mean,
-        "confidenceInterval": interval,
+        "confidenceInterval": interval95,
+        "confidenceInterval95": interval95,
+        "confidenceInterval90": interval90,
         "relativeConfidenceInterval": [
-            interval[0] / scale if scale else 0.0,
-            interval[1] / scale if scale else 0.0,
+            interval95[0] / baseline_mean if baseline_mean else 0.0,
+            interval95[1] / baseline_mean if baseline_mean else 0.0,
         ],
-        "pairs": pairs,
+        "relativeConfidenceInterval95": [
+            interval95[0] / baseline_mean if baseline_mean else 0.0,
+            interval95[1] / baseline_mean if baseline_mean else 0.0,
+        ],
+        "relativeConfidenceInterval90": [
+            interval90[0] / baseline_mean if baseline_mean else 0.0,
+            interval90[1] / baseline_mean if baseline_mean else 0.0,
+        ],
+        "participantEffects": [
+            {
+                "participantId": participant,
+                "meanThroughputDelta": per_participant[participant],
+                "sessionCount": sum(
+                    1
+                    for pair in pairs
+                    if pair["participantId"] == participant
+                ),
+            }
+            for participant in participants
+        ],
+        "resampling": {
+            "method": "participants then sessions within participant",
+            "participantCount": len(participants),
+            "iterations": iterations,
+            "seed": seed,
+            "intervalLevels": [0.95, 0.90],
+        },
+        "nOfOne": (
+            {
+                "method": "sessions then trials within blocks",
+                "iterations": iterations,
+                "seed": seed,
+                "confidenceInterval95": percentile_interval(
+                    n_of_one_effects, 0.05
+                ),
+                "confidenceInterval90": percentile_interval(
+                    n_of_one_effects, 0.10
+                ),
+                "descriptiveOnly": True,
+                "note": (
+                    "Describes this individual on these days; with few "
+                    "sessions the interval is anti-conservative."
+                ),
+            }
+            if n_of_one
+            else None
+        ),
+        "pairs": [public_pair(pair) for pair in pairs],
+    }
+
+
+def public_pair(pair):
+    """The report keeps session summaries, not trial rows."""
+    return {
+        key: value
+        for key, value in pair.items()
+        if not key.endswith("Blocks")
     }
 
 
@@ -535,7 +748,7 @@ def conclusion(primary, regression_result, negative_control, config):
     ):
         return "positive"
 
-    relative_low, relative_high = primary["relativeConfidenceInterval"]
+    relative_low, relative_high = primary["relativeConfidenceInterval90"]
 
     if (
         abs(relative_low) <= smallest
@@ -602,8 +815,9 @@ def build_report(paths, config):
             "2D pointer task only; no first-person or 3D claim.",
             "Speed gains are fitted on trial-mean speed and applied to "
             "windowed instantaneous speed.",
-            "Bootstrap intervals replace the planned mixed-effects model in "
-            "this offline script.",
+            "The 9.2 interval resamples participants then sessions; with few "
+            "participants or sessions it is anti-conservative, and an N-of-1 "
+            "interval is descriptive only.",
             "Results depend on the recorded mouse, DPI and surface.",
         ],
     }

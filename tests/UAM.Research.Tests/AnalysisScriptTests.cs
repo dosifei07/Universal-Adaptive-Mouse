@@ -41,10 +41,20 @@ public sealed class AnalysisScriptTests : IDisposable
 
     private JsonDocument Analyze(string fixtureName)
     {
-        var root = RepositoryRoot();
-        var output = Path.Combine(
-            _directory,
+        return AnalyzeFile(
+            Path.Combine(
+                RepositoryRoot(),
+                "research",
+                "analysis",
+                "fixtures",
+                fixtureName),
             Path.GetFileNameWithoutExtension(fixtureName) + "-report.json");
+    }
+
+    private JsonDocument AnalyzeFile(string input, string outputName)
+    {
+        var root = RepositoryRoot();
+        var output = Path.Combine(_directory, outputName);
 
         var start = new ProcessStartInfo("python3")
         {
@@ -56,8 +66,7 @@ public sealed class AnalysisScriptTests : IDisposable
 
         start.ArgumentList.Add("research/analysis/analyze.py");
         start.ArgumentList.Add("--input");
-        start.ArgumentList.Add(
-            Path.Combine("research", "analysis", "fixtures", fixtureName));
+        start.ArgumentList.Add(input);
         start.ArgumentList.Add("--config");
         start.ArgumentList.Add(
             Path.Combine("research", "analysis", "config.example.json"));
@@ -120,6 +129,98 @@ public sealed class AnalysisScriptTests : IDisposable
             root.GetProperty("section15")
                 .GetProperty("participants")
                 .GetArrayLength());
+    }
+
+    [Fact]
+    public void PrimaryComparison_UsesTheRegisteredHierarchicalBootstrap()
+    {
+        using var report = Analyze("known_effect.json");
+        var primary = report.RootElement
+            .GetProperty("section9")
+            .GetProperty("primaryComparison");
+
+        var effects = primary.GetProperty("participantEffects")
+            .EnumerateArray()
+            .Select(x => x.GetProperty("meanThroughputDelta").GetDouble())
+            .ToArray();
+
+        Assert.Equal(3, effects.Length);
+        Assert.Equal(
+            effects.Average(),
+            primary.GetProperty("meanThroughputDelta").GetDouble(),
+            9);
+
+        var resampling = primary.GetProperty("resampling");
+
+        Assert.Equal(3, resampling.GetProperty("participantCount").GetInt32());
+        Assert.Equal(2000, resampling.GetProperty("iterations").GetInt32());
+        Assert.Equal(20261128, resampling.GetProperty("seed").GetInt32());
+        Assert.Equal(
+            "participants then sessions within participant",
+            resampling.GetProperty("method").GetString());
+
+        var low95 = primary
+            .GetProperty("relativeConfidenceInterval95")[0]
+            .GetDouble();
+        var high95 = primary
+            .GetProperty("relativeConfidenceInterval95")[1]
+            .GetDouble();
+        var low90 = primary
+            .GetProperty("relativeConfidenceInterval90")[0]
+            .GetDouble();
+        var high90 = primary
+            .GetProperty("relativeConfidenceInterval90")[1]
+            .GetDouble();
+
+        Assert.True(low95 <= low90);
+        Assert.True(high90 <= high95);
+        Assert.Equal(
+            JsonValueKind.Null,
+            primary.GetProperty("nOfOne").ValueKind);
+    }
+
+    [Fact]
+    public void SingleParticipant_IsReportedAsDescriptiveNOfOne()
+    {
+        var root = RepositoryRoot();
+        using var fixture = JsonDocument.Parse(File.ReadAllText(Path.Combine(
+            root,
+            "research",
+            "analysis",
+            "fixtures",
+            "known_effect.json")));
+
+        var observations = fixture.RootElement
+            .GetProperty("observations")
+            .EnumerateArray()
+            .Where(x => x.GetProperty("participantId").GetString() == "p1")
+            .Select(x => x.Clone())
+            .ToArray();
+
+        var input = Path.Combine(_directory, "n-of-one.json");
+        File.WriteAllText(
+            input,
+            JsonSerializer.Serialize(new { observations }));
+
+        using var report = AnalyzeFile(input, "n-of-one-report.json");
+        var primary = report.RootElement
+            .GetProperty("section9")
+            .GetProperty("primaryComparison");
+
+        Assert.Equal(1, primary.GetProperty("participantCount").GetInt32());
+
+        var nOfOne = primary.GetProperty("nOfOne");
+
+        Assert.Equal(
+            "sessions then trials within blocks",
+            nOfOne.GetProperty("method").GetString());
+        Assert.True(nOfOne.GetProperty("descriptiveOnly").GetBoolean());
+        Assert.Equal(
+            2,
+            nOfOne.GetProperty("confidenceInterval95").GetArrayLength());
+        Assert.Equal(
+            2,
+            nOfOne.GetProperty("confidenceInterval90").GetArrayLength());
     }
 
     [Fact]
