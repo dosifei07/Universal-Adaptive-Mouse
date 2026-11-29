@@ -151,6 +151,7 @@ public static class ResearchApplication
             var rows = block
                 .OrderBy(x => x.TrialIndex)
                 .ThenBy(x => x.TimestampUtc)
+                .Select(WithUtcTimestamp)
                 .ToList();
 
             var first = rows[0];
@@ -191,6 +192,27 @@ public static class ResearchApplication
             Files = files,
             ObservationCount = observations.Count
         };
+    }
+
+    /// <summary>
+    /// SQLite stores a DateTime without its kind, so rows read back are
+    /// unspecified. UAM writes UTC, so an unspecified timestamp is
+    /// reinterpreted as UTC rather than silently shifting it; a local value is
+    /// converted. The canonical JSON then writes an explicit trailing Z.
+    /// </summary>
+    private static TrainingObservation WithUtcTimestamp(
+        TrainingObservation observation)
+    {
+        var timestamp = observation.TimestampUtc;
+
+        var utc = timestamp.Kind switch
+        {
+            DateTimeKind.Utc => timestamp,
+            DateTimeKind.Local => timestamp.ToUniversalTime(),
+            _ => DateTime.SpecifyKind(timestamp, DateTimeKind.Utc)
+        };
+
+        return observation with { TimestampUtc = utc };
     }
 
     private static string FileNameFor(BlockKey key)

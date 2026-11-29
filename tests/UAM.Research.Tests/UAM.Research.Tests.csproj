@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\UAM.Research\UAM.Research.csproj" />
+    <ProjectReference Include="..\..\src\UAM.Application\UAM.Application.csproj" />
     <ProjectReference Include="..\..\src\UAM.Core\UAM.Core.csproj" />
     <ProjectReference Include="..\..\src\UAM.Analytics\UAM.Analytics.csproj" />
     <ProjectReference Include="..\..\src\UAM.Data\UAM.Data.csproj" />
