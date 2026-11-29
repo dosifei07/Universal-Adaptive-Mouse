@@ -124,6 +124,45 @@ public sealed class LabSessionGenerator
 {
     public const int DirectionSectors = 8;
 
+    /// <summary>
+    /// Salt for the negative-control stream. Keeping N on a separate seeded
+    /// stream means the target sequences are identical with and without N.
+    /// </summary>
+    private const long NegativeControlStreamSalt = 0x4E434E54524C0001L;
+
+    /// <summary>
+    /// Draws the single block that condition N replaces from its own seeded
+    /// stream. Only a B or C slot is eligible, so the baseline (A) and primary
+    /// condition (D) are present in every session (protocol section 3.3).
+    /// </summary>
+    public static int ChooseNegativeControlBlock(
+        IReadOnlyList<StudyCondition> row,
+        long seed)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+
+        var eligible = new List<int>();
+
+        for (var slot = 0; slot < row.Count; slot++)
+        {
+            if (row[slot] is StudyCondition.B or StudyCondition.C)
+            {
+                eligible.Add(slot + 1);
+            }
+        }
+
+        if (eligible.Count == 0)
+        {
+            throw new InvalidOperationException(
+                "The session row has no B or C block for the negative control.");
+        }
+
+        var stream = new SeededRandom(
+            unchecked(seed ^ NegativeControlStreamSalt));
+
+        return eligible[stream.NextInt(eligible.Count)];
+    }
+
     public LabSessionPlan Generate(
         string sessionId,
         LabSessionGeneratorOptions options)
@@ -135,8 +174,11 @@ public sealed class LabSessionGenerator
         var random = new SeededRandom(options.Seed);
         var row = LabLatinSquare.GetRow(options.LatinSquareRow);
 
+        // The N assignment comes from its own stream and only ever replaces a
+        // B or C block. Consuming it here must not advance the target-order
+        // stream, so including N cannot change any target sequence.
         int? negativeBlock = options.IncludeNegativeControl
-            ? 1 + random.NextInt(4)
+            ? ChooseNegativeControlBlock(row, options.Seed)
             : null;
 
         var blocks = new List<LabPlannedBlock>
