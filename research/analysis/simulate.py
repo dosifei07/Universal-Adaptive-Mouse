@@ -44,6 +44,29 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import analyze  # noqa: E402
 
 EFFECT_MULTIPLIERS = (0.0, 0.5, 1.0, 1.5, 2.0)
+METHODS = ("bootstrap", "permutation", "tInterval")
+
+# Two-sided Student t critical values for the plotted grid's degrees of
+# freedom (participant count - 1, or sessions - 1 for N-of-1). Larger df uses
+# the normal quantile as an approximation.
+T_CRITICAL = {
+    0.95: {
+        1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571,
+        6: 2.447, 7: 2.365, 8: 2.306, 9: 2.262, 10: 2.228,
+        11: 2.201, 12: 2.179, 13: 2.160, 14: 2.145, 15: 2.131,
+        16: 2.120, 17: 2.110, 18: 2.101, 19: 2.093, 20: 2.086,
+        21: 2.080, 22: 2.074, 23: 2.069, 24: 2.064, 25: 2.060,
+        26: 2.056, 27: 2.052, 28: 2.048, 29: 2.045, 30: 2.042,
+    },
+    0.90: {
+        1: 6.314, 2: 2.920, 3: 2.353, 4: 2.132, 5: 2.015,
+        6: 1.943, 7: 1.895, 8: 1.860, 9: 1.833, 10: 1.812,
+        11: 1.796, 12: 1.782, 13: 1.771, 14: 1.761, 15: 1.753,
+        16: 1.746, 17: 1.740, 18: 1.734, 19: 1.729, 20: 1.725,
+        21: 1.721, 22: 1.717, 23: 1.714, 24: 1.711, 25: 1.708,
+        26: 1.706, 27: 1.703, 28: 1.701, 29: 1.699, 30: 1.697,
+    },
+}
 
 NOISE_KEYS = (
     "simulationParticipantNoiseSd",
@@ -219,6 +242,95 @@ def analyze_gains(condition):
     }
 
 
+def quantile(sorted_values, fraction):
+    index = int(fraction * (len(sorted_values) - 1))
+    return sorted_values[max(0, min(index, len(sorted_values) - 1))]
+
+
+def baseline_scale(pairs):
+    """Participant-weighted mean A throughput, matching analyze.describe_effect."""
+    grouped = {}
+
+    for pair in pairs:
+        grouped.setdefault(pair["participantId"], []).append(pair["baseline"])
+
+    return mean([mean(values) for values in grouped.values()])
+
+
+def t_critical(degrees_of_freedom, confidence):
+    table = T_CRITICAL[confidence]
+
+    if degrees_of_freedom in table:
+        return table[degrees_of_freedom]
+
+    return statistics.NormalDist().inv_cdf(
+        1.0 - (1.0 - confidence) / 2.0
+    )
+
+
+def t_interval(values, confidence):
+    if len(values) < 2:
+        return [values[0], values[0]] if values else [0.0, 0.0]
+
+    centre = mean(values)
+    standard_error = statistics.stdev(values) / math.sqrt(len(values))
+    half = t_critical(len(values) - 1, confidence) * standard_error
+    return [centre - half, centre + half]
+
+
+def t_intervals(pairs):
+    """Hierarchical t interval: participant means, sessions for N-of-1."""
+    grouped = {}
+
+    for pair in pairs:
+        grouped.setdefault(pair["participantId"], []).append(
+            pair["difference"]
+        )
+
+    values = (
+        [mean(differences) for differences in grouped.values()]
+        if len(grouped) >= 2
+        else [pair["difference"] for pair in pairs]
+    )
+
+    return mean(values), t_interval(values, 0.95), t_interval(values, 0.90)
+
+
+def permutation_intervals(pairs, iterations, seed):
+    """Sign-flip randomization: 95% and 90% shift intervals from the null."""
+    differences = [pair["difference"] for pair in pairs]
+    observed = mean(differences)
+    rng = random.Random(seed)
+    null = []
+
+    for _ in range(iterations):
+        null.append(
+            mean(
+                [
+                    value if rng.random() < 0.5 else -value
+                    for value in differences
+                ]
+            )
+        )
+
+    null.sort()
+
+    def interval(alpha):
+        return [
+            observed - quantile(null, 1.0 - alpha / 2.0),
+            observed - quantile(null, alpha / 2.0),
+        ]
+
+    return observed, interval(0.05), interval(0.10)
+
+
+def relative_interval(interval, scale):
+    return [
+        value / scale if scale else 0.0
+        for value in interval
+    ]
+
+
 def run_once(raw, warm_up, iterations, seed):
     rows, _excluded = analyze.normalise(raw, warm_up)
     metrics = analyze.block_metrics(rows)
@@ -228,11 +340,29 @@ def run_once(raw, warm_up, iterations, seed):
         raise SystemExit("simulation produced no paired A/D sessions")
 
     primary = analyze.describe_effect(pairs, iterations, seed)
+    scale = baseline_scale(pairs)
+
+    permutation_effect, permutation95, permutation90 = permutation_intervals(
+        pairs, iterations, seed
+    )
+    t_effect, t95, t90 = t_intervals(pairs)
 
     return {
-        "relative": primary["meanRelativeChange"],
-        "ci95": primary["relativeConfidenceInterval95"],
-        "ci90": primary["relativeConfidenceInterval90"],
+        "bootstrap": {
+            "relative": primary["meanRelativeChange"],
+            "ci95": primary["relativeConfidenceInterval95"],
+            "ci90": primary["relativeConfidenceInterval90"],
+        },
+        "permutation": {
+            "relative": permutation_effect / scale if scale else 0.0,
+            "ci95": relative_interval(permutation95, scale),
+            "ci90": relative_interval(permutation90, scale),
+        },
+        "tInterval": {
+            "relative": t_effect / scale if scale else 0.0,
+            "ci95": relative_interval(t95, scale),
+            "ci90": relative_interval(t90, scale),
+        },
     }
 
 
@@ -284,21 +414,36 @@ def run_task(task):
 
 
 def summarize(multiplier, planted, runs, smallest):
+    methods = {}
+
+    for name in METHODS:
+        selected = [run[name] for run in runs]
+        methods[name] = {
+            "p95ExcludesZero": mean(
+                [1.0 if excludes_zero(run) else 0.0 for run in selected]
+            ),
+            "pPositive": mean(
+                [1.0 if is_positive(run, smallest) else 0.0 for run in selected]
+            ),
+            "pEquivalence": mean(
+                [1.0 if is_equivalent(run, smallest) else 0.0 for run in selected]
+            ),
+            "meanRelativeChange": mean([run["relative"] for run in selected]),
+            "meanCi95Low": mean([run["ci95"][0] for run in selected]),
+        }
+
+    bootstrap = methods["bootstrap"]
+
     return {
         "effectMultiple": multiplier,
         "plantedEffect": planted,
         "runs": len(runs),
-        "p95ExcludesZero": mean(
-            [1.0 if excludes_zero(run) else 0.0 for run in runs]
-        ),
-        "pPositive": mean(
-            [1.0 if is_positive(run, smallest) else 0.0 for run in runs]
-        ),
-        "pEquivalence": mean(
-            [1.0 if is_equivalent(run, smallest) else 0.0 for run in runs]
-        ),
-        "meanRelativeChange": mean([run["relative"] for run in runs]),
-        "meanCi95Low": mean([run["ci95"][0] for run in runs]),
+        "p95ExcludesZero": bootstrap["p95ExcludesZero"],
+        "pPositive": bootstrap["pPositive"],
+        "pEquivalence": bootstrap["pEquivalence"],
+        "meanRelativeChange": bootstrap["meanRelativeChange"],
+        "meanCi95Low": bootstrap["meanCi95Low"],
+        "methods": methods,
     }
 
 
@@ -489,13 +634,19 @@ def main(argv=None):
             "block": noise[5],
         },
         "driftAprimeRelativeChange": drift,
+        "methods": list(METHODS),
         "criteria": {
-            "p95ExcludesZero": "95% interval of the hierarchical bootstrap "
-            "excludes zero",
+            "p95ExcludesZero": "95% interval excludes zero",
             "pPositive": "relative effect at least the smallest effect and "
             "the 95% interval's lower bound above zero",
             "pEquivalence": "the 90% interval lies entirely within +/- the "
             "smallest effect of interest",
+            "bootstrap": "registered hierarchical participant-then-session "
+            "percentile bootstrap",
+            "permutation": "two-sided sign-flip randomization of session "
+            "differences; 95% and 90% shift intervals from the null",
+            "tInterval": "hierarchical t interval on participant means "
+            "(session-level t for N-of-1)",
         },
         "results": results,
     }

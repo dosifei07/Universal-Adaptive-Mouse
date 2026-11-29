@@ -87,10 +87,11 @@ python3 research/analysis/simulate.py \
 
 This is the final pre-registration run: 15 N x trials cells, five planted
 effects each, 1000 seeds and 2000 bootstrap iterations. Measured on the
-development machine at 2000 iterations, one seed over the whole grid takes
-about 26 seconds, so the full run takes roughly **7 hours** (runtime scales
-linearly with `--seeds` and `--bootstrap-iterations`). Use fewer seeds while
-developing; the fixture tests run a small version of the command.
+development machine at 2000 iterations with all three methods, one seed over
+the whole grid takes about 45 seconds, so the full run takes roughly **12.5
+hours** (runtime scales linearly with `--seeds` and
+`--bootstrap-iterations`). Use fewer seeds while developing; the fixture tests
+run a small version of the command.
 
 The simulation terms are required config values with no defaults, and a missing
 value stops the run:
@@ -116,6 +117,21 @@ Each cell reports `byEffectMultiple`, one entry per planted effect with:
   and negative-control behaviour is not simulated.
 - `pEquivalence`: share whose 90% interval lies entirely within +/- the
   smallest effect of interest.
+
+Each cell also carries `methods` with the same three rates computed three ways
+on the same runs:
+
+- `bootstrap`: the registered hierarchical participant-then-session percentile
+  bootstrap (the top-level rates duplicate this method).
+- `permutation`: two-sided sign-flip randomization of the session-level paired
+  differences; 95% and 90% intervals are shift intervals built from the null
+  distribution.
+- `tInterval`: hierarchical t interval on the participant means (session-level
+  t for one participant), using Student t critical values with a normal
+  approximation above 30 degrees of freedom.
+
+All three use the same paired differences and the same smallest effect of
+interest, so power and false-positive rates are directly comparable per cell.
 
 `--smallest-effect` defaults to the config value. Seeds are `bootstrapSeedBase
 + index`, so a run is reproducible. `--jobs N` spreads the seeds over N

@@ -148,9 +148,66 @@ public sealed class SimulationTests : IDisposable
             }
         }
 
-        Assert.Equal(
-            3,
-            root.GetProperty("criteria").EnumerateObject().Count());
+        var criteria = root.GetProperty("criteria");
+
+        foreach (var key in new[]
+                 {
+                     "p95ExcludesZero",
+                     "pPositive",
+                     "pEquivalence"
+                 })
+        {
+            Assert.True(criteria.TryGetProperty(key, out _));
+        }
+    }
+
+    [Fact]
+    public void Simulation_ReportsAllThreeMethodsOnTheSameGrid()
+    {
+        using var report = JsonDocument.Parse(Simulate());
+
+        foreach (var cell in report.RootElement
+                     .GetProperty("results")
+                     .EnumerateArray())
+        {
+            foreach (var effect in cell.GetProperty("byEffectMultiple")
+                         .EnumerateArray())
+            {
+                var methods = effect.GetProperty("methods");
+
+                Assert.Equal(3, methods.EnumerateObject().Count());
+
+                foreach (var name in new[]
+                         {
+                             "bootstrap",
+                             "permutation",
+                             "tInterval"
+                         })
+                {
+                    var method = methods.GetProperty(name);
+
+                    foreach (var key in new[]
+                             {
+                                 "p95ExcludesZero",
+                                 "pPositive",
+                                 "pEquivalence"
+                             })
+                    {
+                        Assert.InRange(
+                            method.GetProperty(key).GetDouble(),
+                            0,
+                            1);
+                    }
+                }
+
+                Assert.Equal(
+                    effect.GetProperty("p95ExcludesZero").GetDouble(),
+                    methods.GetProperty("bootstrap")
+                        .GetProperty("p95ExcludesZero")
+                        .GetDouble(),
+                    12);
+            }
+        }
     }
 
     [Fact]
