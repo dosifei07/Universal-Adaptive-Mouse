@@ -668,6 +668,48 @@ def summarize(multiplier, planted, runs, smallest):
     }
 
 
+def format_rate(rate, standard_error):
+    if rate is None:
+        return "n/a"
+
+    return f"{rate:.3f}+/-{standard_error:.3f}"
+
+
+def method_summary_lines(cell):
+    by_multiplier = {
+        entry["effectMultiple"]: entry
+        for entry in cell["byEffectMultiple"]
+    }
+    zero = by_multiplier[0.0]
+    one = by_multiplier[1.0]
+    lines = []
+
+    for name in METHODS:
+        zero_method = zero["methods"][name]
+        one_method = one["methods"][name]
+        line = (
+            f"participants={cell['participantCount']} "
+            f"trials={cell['trialsPerBlock']} {name} "
+            f"p95_0x={format_rate(zero_method['p95ExcludesZero'], zero_method['p95ExcludesZeroStandardError'])} "
+            f"p95_1x={format_rate(one_method['p95ExcludesZero'], one_method['p95ExcludesZeroStandardError'])}"
+        )
+
+        zero_signal = zero["participantCorrectSign"]
+        one_signal = one["participantCorrectSign"]
+
+        if zero_signal is not None:
+            for label, signal in (("0x", zero_signal), ("1x", one_signal)):
+                method = signal["byMethod"][name]
+                line += (
+                    f" participantCorrectSign_{label}="
+                    f"{format_rate(method['rate'], method['standardError'])}"
+                )
+
+        lines.append(line)
+
+    return lines
+
+
 def run_tasks(tasks, jobs):
     """Run tasks in canonical order; imap preserves it for any job count."""
     if jobs <= 1:
@@ -822,17 +864,8 @@ def main(argv=None):
             }
             results.append(cell)
 
-            summary = " ".join(
-                f"{entry['effectMultiple']}x:"
-                f"p95={entry['p95ExcludesZero']:.3f}"
-                f"/pos={entry['pPositive']:.3f}"
-                f"/eq={entry['pEquivalence']:.3f}"
-                for entry in cell["byEffectMultiple"]
-            )
-            print(
-                f"participants={participant_count} "
-                f"trials={trials_per_block} {summary}"
-            )
+            for line in method_summary_lines(cell):
+                print(line)
 
     report = {
         "command": "simulate",

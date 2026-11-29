@@ -210,7 +210,9 @@ public sealed class SimulationTests : IDisposable
         }
     }
 
-    private string SimulateWith(Action<JsonObject> mutate, params string[] extra)
+    private (string Report, string Stdout) SimulateWithOutput(
+        Action<JsonObject> mutate,
+        params string[] extra)
     {
         var config = WriteConfig(mutate);
         var output = Path.Combine(
@@ -221,7 +223,63 @@ public sealed class SimulationTests : IDisposable
 
         Assert.True(exitCode == 0, $"simulate.py failed: {stderr}{stdout}");
 
-        return File.ReadAllText(output);
+        return (File.ReadAllText(output), stdout);
+    }
+
+    private string SimulateWith(Action<JsonObject> mutate, params string[] extra)
+    {
+        return SimulateWithOutput(mutate, extra).Report;
+    }
+
+    [Fact]
+    public void Console_PrintsOneLinePerMethodAndCell()
+    {
+        var (_, stdout) = SimulateWithOutput(
+            config =>
+            {
+                config["participantEffectSd"] = 0.2;
+                config["sessionConditionNoiseSd"] = 0.0;
+                config["blockNoiseSd"] = 0.0;
+                config["driftAprimeRelativeChange"] = 0.0;
+            },
+            "--participants", "1,3",
+            "--trials-per-block", "16",
+            "--seeds", "2",
+            "--bootstrap-iterations", "20",
+            "--jobs", "1");
+
+        var lines = stdout.Split(
+            '\n',
+            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        Assert.Equal(6, lines.Length);
+
+        foreach (var line in lines)
+        {
+            Assert.Matches(
+                @"^participants=\d+ trials=16 (bootstrap|permutation|tInterval) "
+                + @"p95_0x=\d\.\d{3}\+/-0\.\d{3} "
+                + @"p95_1x=\d\.\d{3}\+/-0\.\d{3}",
+                line);
+        }
+
+        var nOfOneLines = lines
+            .Where(line => line.StartsWith("participants=1 "))
+            .ToList();
+        var groupLines = lines
+            .Where(line => line.StartsWith("participants=3 "))
+            .ToList();
+
+        Assert.Equal(3, nOfOneLines.Count);
+        Assert.Equal(3, groupLines.Count);
+        Assert.All(
+            nOfOneLines,
+            line => Assert.DoesNotContain("participantCorrectSign", line));
+        Assert.All(groupLines, line =>
+        {
+            Assert.Contains("participantCorrectSign_0x=", line);
+            Assert.Contains("participantCorrectSign_1x=", line);
+        });
     }
 
     [Fact]
