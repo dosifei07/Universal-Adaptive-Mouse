@@ -199,13 +199,42 @@ public sealed class LabSessionEngine
                 "first so each one has recorded timing and an endpoint.");
         }
 
-        if (capture.Hardware?.PointerAccelerationEnabled == true ||
-            capture.Hardware?.PointerAcceleration ==
-            PointerAccelerationState.Enabled)
+        if (capture.Hardware is { } hardware)
         {
-            throw new InvalidOperationException(
-                "Sessions with OS pointer acceleration enabled are excluded " +
-                "by protocol section 5.");
+            if (!string.Equals(
+                    hardware.InputSource,
+                    InputSources.UiPointerPosition,
+                    StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    $"Lab capture records input source " +
+                    $"'{hardware.InputSource}'; protocol section 5 requires " +
+                    $"'{InputSources.UiPointerPosition}'.");
+            }
+
+            if (hardware.PointerAccelerationEnabled ||
+                hardware.PointerAcceleration ==
+                PointerAccelerationState.Enabled)
+            {
+                throw new InvalidOperationException(
+                    "Sessions with OS pointer acceleration enabled are " +
+                    "excluded by protocol section 5.");
+            }
+
+            if (hardware.AccelerationAttestation is { } attestation)
+            {
+                ValidateAttestation(attestation);
+            }
+
+            if (hardware.PointerAcceleration ==
+                    PointerAccelerationState.Unknown &&
+                hardware.AccelerationAttestation is null)
+            {
+                throw new InvalidOperationException(
+                    "OS pointer acceleration state is Unknown. Protocol " +
+                    "section 5 admits the session only with a recorded " +
+                    "participant attestation that acceleration is off.");
+            }
         }
 
         if (capture.StartedUtc.Kind == DateTimeKind.Unspecified)
@@ -436,6 +465,23 @@ public sealed class LabSessionEngine
 
         using var parsed = JsonDocument.Parse(buffer.ToArray());
         return parsed.RootElement.Clone();
+    }
+
+    private static void ValidateAttestation(AccelerationAttestation attestation)
+    {
+        if (string.IsNullOrWhiteSpace(attestation.Wording))
+        {
+            throw new InvalidOperationException(
+                "The acceleration attestation needs the recorded participant " +
+                "wording.");
+        }
+
+        if (attestation.AttestedAtUtc.Kind == DateTimeKind.Unspecified)
+        {
+            throw new ArgumentException(
+                "The acceleration attestation time must include a UTC kind.",
+                nameof(attestation));
+        }
     }
 
     private static MovementKind Classify(

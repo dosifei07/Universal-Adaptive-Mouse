@@ -179,6 +179,30 @@ public enum PointerAccelerationState
     Enabled
 }
 
+/// <summary>
+/// How Lab pointer deltas were obtained. Protocol section 5 records
+/// ui-pointer-position: positions delivered by the UI toolkit, not raw device
+/// counts.
+/// </summary>
+public static class InputSources
+{
+    public const string UiPointerPosition = "ui-pointer-position";
+}
+
+/// <summary>
+/// The participant's recorded confirmation that OS pointer acceleration is
+/// off, required when the probe cannot determine the state. The wording and
+/// time are stored so the exception to the session exclusion is auditable.
+/// </summary>
+public sealed record AccelerationAttestation
+{
+    public required string Wording { get; init; }
+
+    public required DateTime AttestedAtUtc { get; init; }
+
+    public string? ParticipantId { get; init; }
+}
+
 /// <summary>Per-session hardware metadata required by protocol section 5.</summary>
 public sealed record HardwareMetadata
 {
@@ -207,6 +231,12 @@ public sealed record HardwareMetadata
 
     /// <summary>The state reported by the platform probe, recorded per session.</summary>
     public PointerAccelerationState? PointerAcceleration { get; init; }
+
+    /// <summary>Required when <see cref="PointerAcceleration"/> is Unknown.</summary>
+    public AccelerationAttestation? AccelerationAttestation { get; init; }
+
+    /// <summary>The recorded input stream (protocol section 5).</summary>
+    public string InputSource { get; init; } = InputSources.UiPointerPosition;
 
     public string? Handedness { get; init; }
 

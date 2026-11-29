@@ -44,6 +44,10 @@ public sealed class V04LabUiTests : IDisposable
         }
     };
 
+    private LabViewModel CreateViewModel() => new(
+        new LabSessionService(_importService),
+        new DisabledAccelerationProbe());
+
     private static void ClickAll(LabViewModel vm)
     {
         var total = vm.TargetCount;
@@ -60,7 +64,7 @@ public sealed class V04LabUiTests : IDisposable
         var plan = new LabSessionGenerator()
             .GenerateCalibration("participant-1", 42)[0];
 
-        var vm = new LabViewModel(new LabSessionService(_importService));
+        var vm = CreateViewModel();
         vm.StartPlannedSession(plan, "participant-1", participantConsented: true);
 
         Assert.True(vm.IsProtocolSession);
@@ -78,7 +82,7 @@ public sealed class V04LabUiTests : IDisposable
         var plan = new LabSessionGenerator()
             .GenerateCalibration("participant-1", 42)[0];
 
-        var vm = new LabViewModel(new LabSessionService(_importService));
+        var vm = CreateViewModel();
         vm.StartPlannedSession(plan, "participant-1", participantConsented: true);
 
         Assert.True(vm.IsConditionVisible);
@@ -92,7 +96,7 @@ public sealed class V04LabUiTests : IDisposable
             "experimental-1",
             Options(row: 0) with { IncludeNegativeControl = true });
 
-        var vm = new LabViewModel(new LabSessionService(_importService));
+        var vm = CreateViewModel();
         vm.StartPlannedSession(plan, "participant-1", participantConsented: true);
 
         Assert.True(vm.IsProtocolSession);
@@ -109,7 +113,7 @@ public sealed class V04LabUiTests : IDisposable
             "experimental-1",
             Options(row: 0));
 
-        var vm = new LabViewModel(new LabSessionService(_importService));
+        var vm = CreateViewModel();
 
         Assert.Throws<InvalidOperationException>(() =>
             vm.StartPlannedSession(
@@ -126,7 +130,7 @@ public sealed class V04LabUiTests : IDisposable
         var plan = new LabSessionGenerator()
             .GenerateCalibration("participant-1", 42)[0];
 
-        var vm = new LabViewModel(new LabSessionService(_importService));
+        var vm = CreateViewModel();
         vm.StartPlannedSession(plan, "participant-1", participantConsented: true);
 
         ClickAll(vm);
@@ -155,7 +159,7 @@ public sealed class V04LabUiTests : IDisposable
             "experimental-1",
             Options(row: 0) with { IncludeNegativeControl = true });
 
-        var vm = new LabViewModel(new LabSessionService(_importService));
+        var vm = CreateViewModel();
         vm.StartPlannedSession(plan, "participant-1", participantConsented: true);
 
         ClickAll(vm);
@@ -191,6 +195,13 @@ public sealed class V04LabUiTests : IDisposable
         await store.InitializeAsync();
         var session = Assert.Single(await store.GetSessionsAsync());
         Assert.Equal(StudyIds.UamV04, session.StudyId);
+    }
+
+    private sealed class DisabledAccelerationProbe
+        : IPointerAccelerationProbe
+    {
+        public PointerAccelerationState Read() =>
+            PointerAccelerationState.Disabled;
     }
 
     public void Dispose()

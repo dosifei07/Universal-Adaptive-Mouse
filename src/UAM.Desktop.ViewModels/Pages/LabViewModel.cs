@@ -273,7 +273,8 @@ public sealed class LabViewModel : ObservableObject
     public void StartPlannedSession(
         LabSessionPlan plan,
         string participantId,
-        bool participantConsented)
+        bool participantConsented,
+        AccelerationAttestation? accelerationAttestation = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentException.ThrowIfNullOrWhiteSpace(participantId);
@@ -290,6 +291,15 @@ public sealed class LabViewModel : ObservableObject
             throw new InvalidOperationException(
                 "OS pointer acceleration is on. Protocol section 5 excludes " +
                 "every session captured with acceleration enabled.");
+        }
+
+        if (acceleration == PointerAccelerationState.Unknown &&
+            accelerationAttestation is null)
+        {
+            throw new InvalidOperationException(
+                "OS pointer acceleration state is unknown. Protocol section 5 " +
+                "requires a recorded participant attestation before the " +
+                "session starts.");
         }
 
         var blocks = plan.Blocks.ToList();
@@ -323,7 +333,9 @@ public sealed class LabViewModel : ObservableObject
             {
                 PointerAcceleration = acceleration,
                 PointerAccelerationEnabled =
-                    acceleration == PointerAccelerationState.Enabled
+                    acceleration == PointerAccelerationState.Enabled,
+                AccelerationAttestation = accelerationAttestation,
+                InputSource = InputSources.UiPointerPosition
             });
 
         _participantId = participantId;
