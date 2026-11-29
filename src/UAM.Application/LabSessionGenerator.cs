@@ -240,11 +240,13 @@ public sealed class LabSessionGenerator
     }
 
     /// <summary>
-    /// Turns a plan into a capture with explicit block metadata. Trials have
-    /// no timing or endpoint yet; the Lab UI supplies those as the participant
+    /// Turns a plan into a planned template with explicit block metadata.
+    /// Trials have no timing or endpoint yet, so the result is marked
+    /// <see cref="LabSessionCapture.IsPlannedTemplate"/> and is rejected by the
+    /// import path. The Lab UI supplies timing and endpoints as the participant
     /// completes each target.
     /// </summary>
-    public LabSessionCapture ToCapture(
+    public LabSessionCapture ToPlannedTemplate(
         LabSessionPlan plan,
         DateTime startedUtc,
         HardwareMetadata? hardware = null,
@@ -296,6 +298,7 @@ public sealed class LabSessionGenerator
             LatinSquareRow = plan.LatinSquareRow,
             Hardware = hardware,
             Display = display,
+            IsPlannedTemplate = true,
             Trials = trials
         };
     }

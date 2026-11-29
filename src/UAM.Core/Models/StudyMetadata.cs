@@ -98,6 +98,19 @@ public sealed record LabGainSet
     };
 
     /// <summary>
+    /// True when every recorded gain is exactly the neutral 1.0. Baseline
+    /// calibration blocks must satisfy this; an adjusted value there would
+    /// mean the model was fitted from data the participant did not produce
+    /// under their original sensitivity.
+    /// </summary>
+    public bool IsNeutral()
+    {
+        return GlobalGain == 1.0
+            && DirectionalGains.Values.All(x => x == 1.0)
+            && SpeedGains.Values.All(x => x == 1.0);
+    }
+
+    /// <summary>
     /// Reverses the sign of every gain deviation from neutral while preserving
     /// its magnitude. This is condition N.
     /// </summary>

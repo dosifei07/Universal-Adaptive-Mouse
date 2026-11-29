@@ -212,6 +212,12 @@ public static class TrainingDocumentJson
                 "The document claims an adjusted condition without recorded gains.");
         }
 
+        ValidateStudyBlock(
+            document.Condition,
+            document.StudyPhase,
+            document.AppliedGains,
+            "The document");
+
         foreach (var observation in document.Observations)
         {
             if (!Enum.IsDefined(observation.Condition))
@@ -235,6 +241,42 @@ public static class TrainingDocumentJson
                     $"Observation '{observation.SessionId}' claims condition " +
                     $"{observation.Condition} without recorded gains.");
             }
+
+            ValidateStudyBlock(
+                observation.Condition,
+                observation.StudyPhase,
+                observation.AppliedGains,
+                $"Observation '{observation.SessionId}'");
+        }
+    }
+
+    /// <summary>
+    /// Protocol section 13.1: adjusted conditions only exist in the
+    /// experimental phase, and a baseline calibration block must record
+    /// neutral gains (or none at all).
+    /// </summary>
+    private static void ValidateStudyBlock(
+        StudyCondition condition,
+        StudyPhase phase,
+        LabGainSet? gains,
+        string label)
+    {
+        if (StudyConditions.IsAdjusted(condition) &&
+            phase != StudyPhase.Experimental)
+        {
+            throw new JsonException(
+                $"{label} claims adjusted condition {condition} outside the " +
+                "experimental phase.");
+        }
+
+        if (condition == StudyCondition.A &&
+            phase == StudyPhase.Calibration &&
+            gains is not null &&
+            !gains.IsNeutral())
+        {
+            throw new JsonException(
+                $"{label} records non-neutral gains for a baseline " +
+                "calibration block.");
         }
     }
 

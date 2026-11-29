@@ -83,6 +83,13 @@ public sealed record LabSessionCapture
 
     public DisplayMetadata? Display { get; init; }
 
+    /// <summary>
+    /// True for a planned template produced by the generator, not for a
+    /// completed run. Planned trials have no recorded timing or endpoint, so
+    /// they must never be imported as study data (protocol section 14.9).
+    /// </summary>
+    public bool IsPlannedTemplate { get; init; }
+
     public required IReadOnlyList<LabTrial> Trials { get; init; }
 }
 
@@ -167,6 +174,13 @@ public sealed class LabSessionEngine
             throw new ArgumentException(
                 "A lab session needs at least one completed trial.",
                 nameof(capture));
+        }
+
+        if (capture.IsPlannedTemplate)
+        {
+            throw new InvalidOperationException(
+                "A planned session template is not data. Complete the trials " +
+                "first so each one has recorded timing and an endpoint.");
         }
 
         if (capture.StartedUtc.Kind == DateTimeKind.Unspecified)
