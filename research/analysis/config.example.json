@@ -1,0 +1,14 @@
+{
+  "warmUpTrialsPerBlock": 16,
+  "smallestEffectOfInterestThroughput": 0.03,
+  "regressionAbsoluteError": 0.05,
+  "maximumRegressedSectors": 1,
+  "maximumSingleSectorRegression": 0.10,
+  "maximumHitRateDropPercentagePoints": 2,
+  "stabilitySignSessionsRequired": 3,
+  "stabilityMinimumIcc": 0.5,
+  "slowSpeedUpperBound": 300,
+  "fastSpeedLowerBound": 900,
+  "bootstrapIterations": 2000,
+  "bootstrapSeed": 20261128
+}

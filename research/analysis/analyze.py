@@ -1,0 +1,686 @@
+#!/usr/bin/env python3
+"""Offline analysis for the UAM v0.4 protocol (sections 8, 9 and 15).
+
+Standard library only. Reads canonical training data (one or more JSON files, a
+directory, or a bare observation array), applies the protocol's warm-up
+exclusion, and writes a JSON report.
+
+Usage:
+    python3 research/analysis/analyze.py \\
+        --input research/analysis/fixtures/known_effect.json \\
+        --config research/analysis/config.example.json \\
+        --output /tmp/report.json
+
+The config file is mandatory: it holds the protocol's [DECISION] values, so no
+effect size, regression limit or stability threshold is hard-coded here. See
+README.md in this directory.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import math
+import os
+import random
+import statistics
+import sys
+
+SECTORS = 8
+CONDITIONS = {"a", "b", "c", "d", "n"}
+
+
+# ---------------------------------------------------------------- loading
+
+
+def _iter_json(paths):
+    for path in paths:
+        if os.path.isdir(path):
+            for root, _dirs, files in os.walk(path):
+                for name in sorted(files):
+                    if name.endswith(".json"):
+                        yield os.path.join(root, name)
+        else:
+            yield path
+
+
+def load_observations(paths):
+    documents = 0
+    observations = []
+
+    for path in _iter_json(paths):
+        with open(path, "r", encoding="utf-8") as handle:
+            payload = json.load(handle)
+
+        documents += 1
+
+        if isinstance(payload, list):
+            observations.extend(payload)
+        elif isinstance(payload, dict) and isinstance(
+            payload.get("observations"), list
+        ):
+            observations.extend(payload["observations"])
+        else:
+            raise SystemExit(f"no observations found in {path}")
+
+    return documents, observations
+
+
+def _enum(value, default):
+    return (value or default).lower()
+
+
+def normalise(observations, warm_up_trials):
+    """Adds participant/condition keys, drops warm-ups and the first N trials."""
+    rows = []
+
+    for observation in observations:
+        condition = _enum(observation.get("condition"), "a")
+        phase = _enum(observation.get("studyPhase"), "calibration")
+
+        if condition not in CONDITIONS:
+            raise SystemExit(f"unknown condition: {condition}")
+
+        row = dict(observation)
+        row["condition"] = condition
+        row["studyPhase"] = phase
+        row["participantId"] = (
+            observation.get("participantId") or "unknown"
+        )
+        row["isWarmUp"] = bool(observation.get("isWarmUp", False))
+        row["isReturnToBaseline"] = bool(
+            observation.get("isReturnToBaseline", False)
+        )
+        row["blockIndex"] = int(observation.get("blockIndex") or 0)
+        row["trialIndex"] = int(observation.get("trialIndex") or 0)
+        rows.append(row)
+
+    scored = []
+    excluded = 0
+
+    blocks = {}
+    for row in rows:
+        key = (
+            row["participantId"],
+            row.get("sessionId", ""),
+            row["blockIndex"],
+            row["condition"],
+            row["isReturnToBaseline"],
+        )
+        blocks.setdefault(key, []).append(row)
+
+    for key, block_rows in blocks.items():
+        block_rows.sort(key=lambda x: (x["trialIndex"], x.get("timestampUtc", "")))
+        candidates = [x for x in block_rows if not x["isWarmUp"]]
+        skipped = candidates[:warm_up_trials]
+        excluded += len(block_rows) - (len(candidates) - len(skipped))
+        scored.extend(candidates[len(skipped) :])
+
+    return scored, excluded
+
+
+# ------------------------------------------------------------- statistics
+
+
+def mean(values):
+    return statistics.fmean(values) if values else 0.0
+
+
+def variability(values):
+    return statistics.pvariance(values) if len(values) > 1 else 0.0
+
+
+def icc_one_way(groups):
+    groups = [group for group in groups if len(group) > 1]
+
+    if len(groups) < 2:
+        return 0.0
+
+    grand = mean([value for group in groups for value in group])
+    k = len(groups)
+    n = sum(len(group) for group in groups)
+    between = sum(
+        len(group) * (mean(group) - grand) ** 2 for group in groups
+    ) / (k - 1)
+    within = (
+        sum(
+            sum((value - mean(group)) ** 2 for value in group)
+            for group in groups
+        )
+        / (n - k)
+        if n > k
+        else 0.0
+    )
+    size = n / k
+    denominator = between + (size - 1) * within
+
+    if denominator <= 0:
+        return 0.0
+
+    return max(0.0, min(1.0, (between - within) / denominator))
+
+
+def bootstrap_interval(values, seed, iterations, alpha=0.05):
+    """Percentile bootstrap interval of the mean."""
+    if not values:
+        return [0.0, 0.0]
+
+    rng = random.Random(seed)
+    means = []
+    size = len(values)
+
+    for _ in range(iterations):
+        sample = [values[rng.randrange(size)] for _ in range(size)]
+        means.append(statistics.fmean(sample))
+
+    means.sort()
+    low = means[int((alpha / 2) * (len(means) - 1))]
+    high = means[int((1 - alpha / 2) * (len(means) - 1))]
+    return [low, high]
+
+
+def trial_throughput(observation):
+    distance = observation.get("targetDistancePixels")
+    movement = observation.get("acquisitionTimeMs") or 0
+    diameter = observation.get("targetDiameterPixels") or 1
+
+    if not distance or distance <= 0 or movement <= 0:
+        return None
+
+    error = (observation.get("signedErrorRatio") or 0.0) * distance
+    return {
+        "distance": distance,
+        "movement": movement,
+        "error": error,
+        "diameter": diameter if diameter > 0 else 1,
+    }
+
+
+def block_throughput(rows):
+    geometry = [
+        item for item in (trial_throughput(row) for row in rows) if item
+    ]
+
+    if not geometry:
+        return 0.0
+
+    distance = mean([item["distance"] for item in geometry])
+    errors = [item["error"] for item in geometry]
+    centre = mean(errors)
+    spread = math.sqrt(
+        sum((value - centre) ** 2 for value in errors) / len(errors)
+    )
+    width = max(
+        4.133 * spread,
+        min(item["diameter"] for item in geometry),
+    )
+    difficulty = math.log2(distance / width + 1)
+    movement = mean([item["movement"] for item in geometry])
+
+    return difficulty / (movement / 1000.0) if movement > 0 else 0.0
+
+
+def block_metrics(rows):
+    """One metrics dict per participant/session/block/condition."""
+    grouped = {}
+    for row in rows:
+        key = (
+            row["participantId"],
+            row.get("sessionId", ""),
+            row["blockIndex"],
+            row["condition"],
+            row["isReturnToBaseline"],
+        )
+        grouped.setdefault(key, []).append(row)
+
+    result = {}
+
+    for key, block_rows in grouped.items():
+        result[key] = {
+            "throughput": block_throughput(block_rows),
+            "movementTime": mean([x.get("acquisitionTimeMs", 0.0) for x in block_rows]),
+            "hitRate": mean([1.0 if x.get("hit") else 0.0 for x in block_rows]),
+            "absoluteError": mean(
+                [abs(x.get("signedErrorRatio", 0.0)) for x in block_rows]
+            ),
+            "rows": block_rows,
+        }
+
+    return result
+
+
+def sector_of(degrees):
+    normalised = ((degrees or 0.0) % 360.0 + 360.0) % 360.0
+    return int((normalised + 22.5) // 45.0) % SECTORS
+
+
+# --------------------------------------------------------------- section 8
+
+
+def directional_stability(rows, config):
+    required = int(config["stabilitySignSessionsRequired"])
+    minimum_icc = float(config["stabilityMinimumIcc"])
+    iterations = int(config["bootstrapIterations"])
+    seed = int(config["bootstrapSeed"])
+
+    by_participant = {}
+    for row in rows:
+        if row["condition"] != "a":
+            continue
+        by_participant.setdefault(row["participantId"], {}).setdefault(
+            sector_of(row.get("directionDegrees")), {}
+        ).setdefault(row.get("sessionId", ""), []).append(
+            row.get("signedErrorRatio", 0.0)
+        )
+
+    results = []
+
+    for participant, sectors in sorted(by_participant.items()):
+        for sector, sessions in sorted(sectors.items()):
+            means = [mean(values) for values in sessions.values()]
+            signs = {1 if value > 0 else -1 for value in means if value != 0}
+            interval = bootstrap_interval(means, seed, iterations)
+            groups = [values for values in sessions.values() if len(values) > 1]
+            icc = icc_one_way(groups)
+            stable = (
+                len(means) >= required
+                and len(signs) == 1
+                and icc >= minimum_icc
+                and (interval[0] > 0 or interval[1] < 0)
+            )
+
+            results.append(
+                {
+                    "participantId": participant,
+                    "sector": sector,
+                    "sessionCount": len(means),
+                    "meanSignedErrorRatio": mean(means),
+                    "signConsistent": len(signs) == 1,
+                    "icc": icc,
+                    "confidenceInterval95": interval,
+                    "stable": stable,
+                }
+            )
+
+    return {
+        "stableSectorCount": sum(1 for item in results if item["stable"]),
+        "buckets": results,
+    }
+
+
+def variance_components(rows):
+    cells = {}
+    for row in rows:
+        if row["condition"] != "a":
+            continue
+        key = (row["participantId"], sector_of(row.get("directionDegrees")))
+        cells.setdefault(key, []).append(row.get("signedErrorRatio", 0.0))
+
+    if not cells:
+        return {"systematic": 0.0, "residual": 0.0, "ratio": 0.0}
+
+    cell_means = [mean(values) for values in cells.values()]
+    systematic = variability(cell_means)
+    residual = mean([variability(values) for values in cells.values()])
+    ratio = systematic / residual if residual > 0 else 0.0
+
+    return {
+        "systematic": systematic,
+        "residual": residual,
+        "ratio": ratio,
+        "cellCount": len(cells),
+    }
+
+
+def speed_dependence(rows, config):
+    slow_upper = float(config["slowSpeedUpperBound"])
+    fast_lower = float(config["fastSpeedLowerBound"])
+    iterations = int(config["bootstrapIterations"])
+    seed = int(config["bootstrapSeed"])
+
+    by_participant = {}
+    for row in rows:
+        if row["condition"] != "a":
+            continue
+        speed = row.get("speedPixelsPerSecond") or 0.0
+        band = "slow" if speed < slow_upper else "fast" if speed >= fast_lower else "medium"
+        entry = by_participant.setdefault(row["participantId"], {"slow": [], "fast": []})
+        if band in entry:
+            entry[band].append(row.get("signedErrorRatio", 0.0))
+
+    results = []
+    for participant, bands in sorted(by_participant.items()):
+        if not bands["slow"] or not bands["fast"]:
+            continue
+        difference = mean(bands["fast"]) - mean(bands["slow"])
+        interval = bootstrap_interval(
+            [value - mean(bands["slow"]) for value in bands["fast"]],
+            seed,
+            iterations,
+        )
+        results.append(
+            {
+                "participantId": participant,
+                "slowestMeanSignedErrorRatio": mean(bands["slow"]),
+                "fastestMeanSignedErrorRatio": mean(bands["fast"]),
+                "difference": difference,
+                "confidenceInterval95": interval,
+                "differs": interval[0] > 0 or interval[1] < 0,
+            }
+        )
+
+    return {"buckets": results}
+
+
+# --------------------------------------------------------------- section 9
+
+
+def condition_effect(metrics, from_condition, to_condition):
+    """Paired per participant/session throughput difference."""
+    baseline = {
+        (participant, session): item["throughput"]
+        for (participant, session, _block, condition, _return), item in metrics.items()
+        if condition == from_condition and not _return
+    }
+
+    pairs = []
+    for (participant, session, _block, condition, _return), item in metrics.items():
+        if condition != to_condition or _return:
+            continue
+        key = (participant, session)
+        if key in baseline and baseline[key] > 0:
+            pairs.append(
+                {
+                    "participantId": participant,
+                    "sessionId": session,
+                    "baseline": baseline[key],
+                    "value": item["throughput"],
+                    "difference": item["throughput"] - baseline[key],
+                    "relative": (item["throughput"] - baseline[key]) / baseline[key],
+                }
+            )
+
+    return pairs
+
+
+def describe_effect(pairs, iterations, seed, alpha=0.05):
+    differences = [pair["difference"] for pair in pairs]
+    relatives = [pair["relative"] for pair in pairs]
+    interval = bootstrap_interval(differences, seed, iterations, alpha)
+    relative_mean = mean(relatives)
+    absolute_mean = mean(differences)
+    scale = mean([pair["baseline"] for pair in pairs])
+
+    return {
+        "pairCount": len(pairs),
+        "meanThroughputDelta": absolute_mean,
+        "meanRelativeChange": relative_mean,
+        "confidenceInterval": interval,
+        "relativeConfidenceInterval": [
+            interval[0] / scale if scale else 0.0,
+            interval[1] / scale if scale else 0.0,
+        ],
+        "pairs": pairs,
+    }
+
+
+def absolute_error_by_sector(rows, condition):
+    buckets = {}
+    for row in rows:
+        if row["condition"] != condition or row["isReturnToBaseline"]:
+            continue
+        buckets.setdefault(
+            (row["participantId"], sector_of(row.get("directionDegrees"))), []
+        ).append(abs(row.get("signedErrorRatio", 0.0)))
+
+    return {key: mean(values) for key, values in buckets.items()}
+
+
+def regressions(rows, config):
+    limit = float(config["regressionAbsoluteError"])
+    iterations = int(config["bootstrapIterations"])
+    seed = int(config["bootstrapSeed"])
+
+    baseline = absolute_error_by_sector(rows, "a")
+    adjusted = absolute_error_by_sector(rows, "d")
+
+    deltas = []
+    for key, value in adjusted.items():
+        if key in baseline and baseline[key] > 0:
+            deltas.append(
+                {
+                    "participantId": key[0],
+                    "sector": key[1],
+                    "baseline": baseline[key],
+                    "value": value,
+                    "relativeChange": (value - baseline[key]) / baseline[key],
+                }
+            )
+
+    by_sector = {}
+    for delta in deltas:
+        by_sector.setdefault(delta["sector"], []).append(delta["relativeChange"])
+
+    sector_results = []
+    for sector, changes in sorted(by_sector.items()):
+        interval = bootstrap_interval(changes, seed, iterations)
+        sector_results.append(
+            {
+                "sector": sector,
+                "meanRelativeChange": mean(changes),
+                "confidenceInterval95": interval,
+                "regresses": mean(changes) > limit and interval[0] > 0,
+            }
+        )
+
+    hit_rates = {}
+    for (participant, session, block, condition, return_flag), item in block_metrics(
+        rows
+    ).items():
+        if return_flag:
+            continue
+        hit_rates.setdefault(condition, []).append(item["hitRate"])
+
+    hit_delta = (
+        mean(hit_rates.get("d", [])) - mean(hit_rates.get("a", []))
+        if hit_rates.get("a") and hit_rates.get("d")
+        else 0.0
+    )
+
+    regressed = [item for item in sector_results if item["regresses"]]
+
+    return {
+        "limit": limit,
+        "regressedSectorCount": len(regressed),
+        "maximumSectorRegression": max(
+            [abs(item["meanRelativeChange"]) for item in regressed] or [0.0]
+        ),
+        "hitRateDeltaPercentagePoints": hit_delta * 100.0,
+        "sectors": sector_results,
+    }
+
+
+def conclusion(primary, regression_result, negative_control, config):
+    smallest = float(config["smallestEffectOfInterestThroughput"])
+    maximum_sectors = int(config["maximumRegressedSectors"])
+    maximum_single = float(config["maximumSingleSectorRegression"])
+    maximum_hit_drop = float(config["maximumHitRateDropPercentagePoints"])
+
+    unacceptable = (
+        regression_result["regressedSectorCount"] > maximum_sectors
+        or regression_result["maximumSectorRegression"] > maximum_single
+        or regression_result["hitRateDeltaPercentagePoints"] < -maximum_hit_drop
+    )
+
+    control_available = negative_control["pairCount"] > 0
+    control_ok = (
+        negative_control["meanRelativeChange"] < 0 if control_available else True
+    )
+
+    if unacceptable:
+        return "harmful"
+
+    if control_available and negative_control["meanRelativeChange"] >= smallest:
+        return "harmful"
+
+    effect = primary["meanRelativeChange"]
+    low, _high = primary["confidenceInterval"]
+
+    if (
+        effect >= smallest
+        and low > 0
+        and control_ok
+        and primary["pairCount"] > 0
+    ):
+        return "positive"
+
+    relative_low, relative_high = primary["relativeConfidenceInterval"]
+
+    if (
+        abs(relative_low) <= smallest
+        and abs(relative_high) <= smallest
+        and control_ok
+        and primary["pairCount"] > 0
+    ):
+        return "negative"
+
+    return "inconclusive"
+
+
+# ----------------------------------------------------------------- report
+
+
+def build_report(paths, config):
+    documents, raw = load_observations(paths)
+    rows, excluded = normalise(raw, int(config["warmUpTrialsPerBlock"]))
+    metrics = block_metrics(rows)
+    iterations = int(config["bootstrapIterations"])
+    seed = int(config["bootstrapSeed"])
+
+    primary = describe_effect(
+        condition_effect(metrics, "a", "d"), iterations, seed
+    )
+    negative_pairs = condition_effect(metrics, "a", "n")
+    negative = describe_effect(negative_pairs, iterations, seed)
+    regression_result = regressions(rows, config)
+
+    section8 = {
+        "directionalConsistency": directional_stability(rows, config),
+        "varianceComponents": variance_components(rows),
+        "speedDependence": speed_dependence(rows, config),
+    }
+
+    section9 = {
+        "primaryComparison": primary,
+        "negativeControl": negative,
+        "regressions": regression_result,
+        "conclusion": conclusion(
+            primary, regression_result, negative, config
+        ),
+    }
+
+    participants = sorted({row["participantId"] for row in rows})
+    conditions = sorted({row["condition"] for row in rows})
+
+    section15 = {
+        "documents": documents,
+        "observationsRead": len(raw),
+        "observationsScored": len(rows),
+        "observationsExcluded": excluded,
+        "participants": participants,
+        "conditions": conditions,
+        "preRegisteredAnalyses": [
+            "8.1 directional consistency",
+            "8.2 variance components",
+            "8.3 speed dependence",
+            "9.2 primary D versus A throughput",
+            "9.3 sector and hit-rate regressions",
+            "9.5 conclusion",
+        ],
+        "limitations": [
+            "2D pointer task only; no first-person or 3D claim.",
+            "Speed gains are fitted on trial-mean speed and applied to "
+            "windowed instantaneous speed.",
+            "Bootstrap intervals replace the planned mixed-effects model in "
+            "this offline script.",
+            "Results depend on the recorded mouse, DPI and surface.",
+        ],
+    }
+
+    return {
+        "protocol": "uam-v0.4",
+        "generatedAtUtc": dt.datetime.now(dt.timezone.utc)
+        .replace(microsecond=0)
+        .isoformat()
+        .replace("+00:00", "Z"),
+        "sections": [8, 9, 15],
+        "section8": section8,
+        "section9": section9,
+        "section15": section15,
+    }
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--input",
+        action="append",
+        required=True,
+        help="Canonical JSON file or directory. Repeat for several inputs.",
+    )
+    parser.add_argument(
+        "--config",
+        required=True,
+        help="Protocol thresholds JSON. There are no built-in defaults.",
+    )
+    parser.add_argument(
+        "--output",
+        required=True,
+        help="Path for the JSON report.",
+    )
+
+    args = parser.parse_args(argv)
+
+    with open(args.config, "r", encoding="utf-8") as handle:
+        config = json.load(handle)
+
+    required = [
+        "warmUpTrialsPerBlock",
+        "smallestEffectOfInterestThroughput",
+        "regressionAbsoluteError",
+        "maximumRegressedSectors",
+        "maximumSingleSectorRegression",
+        "maximumHitRateDropPercentagePoints",
+        "stabilitySignSessionsRequired",
+        "stabilityMinimumIcc",
+        "slowSpeedUpperBound",
+        "fastSpeedLowerBound",
+        "bootstrapIterations",
+        "bootstrapSeed",
+    ]
+
+    missing = [key for key in required if key not in config]
+    if missing:
+        raise SystemExit("config is missing: " + ", ".join(missing))
+
+    report = build_report(args.input, config)
+
+    directory = os.path.dirname(os.path.abspath(args.output))
+    os.makedirs(directory, exist_ok=True)
+
+    with open(args.output, "w", encoding="utf-8") as handle:
+        json.dump(report, handle, indent=2, sort_keys=True)
+
+    print(
+        f"conclusion={report['section9']['conclusion']} "
+        f"effect={report['section9']['primaryComparison']['meanRelativeChange']:.4f} "
+        f"participants={len(report['section15']['participants'])} "
+        f"scored={report['section15']['observationsScored']}"
+    )
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
