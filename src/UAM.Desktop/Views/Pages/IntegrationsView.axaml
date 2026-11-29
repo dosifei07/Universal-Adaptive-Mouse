@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:UAM.Desktop.ViewModels"
+             xmlns:controls="using:UAM.Desktop.Controls"
              x:Class="UAM.Desktop.Views.Pages.IntegrationsView"
              x:DataType="vm:IntegrationsViewModel"
              x:CompileBindings="False">
@@ -46,22 +47,26 @@
                 </StackPanel>
 
                 <Border Grid.Column="1" Classes="card" Padding="8">
-                    <Canvas Width="{Binding Lab.SurfaceWidth}"
-                            Height="{Binding Lab.SurfaceHeight}"
-                            Background="#F0F2F6"
-                            PointerPressed="OnLabPointerPressed">
-                        <Ellipse Width="{Binding Lab.CurrentTargetDiameter}"
-                                 Height="{Binding Lab.CurrentTargetDiameter}"
-                                 Fill="#3B82F6"
-                                 Opacity="0.85"
-                                 IsVisible="{Binding Lab.HasCurrentTarget}"
-                                 Canvas.Left="{Binding Lab.CurrentTargetLeft}"
-                                 Canvas.Top="{Binding Lab.CurrentTargetTop}" />
-                        <TextBlock Text="Start a session, then click the blue target."
-                                   Classes="muted"
-                                   IsVisible="{Binding Lab.IsIdle}"
-                                   Canvas.Left="150" Canvas.Top="145" />
-                    </Canvas>
+                    <Panel Width="{Binding Lab.SurfaceWidth}"
+                           Height="{Binding Lab.SurfaceHeight}">
+                        <Canvas Width="{Binding Lab.SurfaceWidth}"
+                                Height="{Binding Lab.SurfaceHeight}"
+                                Background="#F0F2F6"
+                                IsHitTestVisible="False">
+                            <Ellipse Width="{Binding Lab.CurrentTargetDiameter}"
+                                     Height="{Binding Lab.CurrentTargetDiameter}"
+                                     Fill="#3B82F6"
+                                     Opacity="0.85"
+                                     IsVisible="{Binding Lab.HasCurrentTarget}"
+                                     Canvas.Left="{Binding Lab.CurrentTargetLeft}"
+                                     Canvas.Top="{Binding Lab.CurrentTargetTop}" />
+                            <TextBlock Text="Move the pointer to aim the white cursor, then click the blue target."
+                                       Classes="muted" TextWrapping="Wrap" MaxWidth="300"
+                                       IsVisible="{Binding Lab.IsIdle}"
+                                       Canvas.Left="120" Canvas.Top="145" />
+                        </Canvas>
+                        <controls:LabCanvasControl x:Name="LabCanvas" />
+                    </Panel>
                 </Border>
             </Grid>
 

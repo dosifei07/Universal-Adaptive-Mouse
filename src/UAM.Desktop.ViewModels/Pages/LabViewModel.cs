@@ -21,12 +21,14 @@ public sealed class LabViewModel : ObservableObject
     public const int DefaultTargetCount = 12;
 
     private readonly ILabSessionService? _service;
+    private readonly IPointerAccelerationProbe _accelerationProbe;
     private readonly Stopwatch _clock = new();
     private readonly List<LabTarget> _targets = [];
     private readonly List<LabTrial> _trials = [];
     private readonly List<LabPlannedTrial> _plannedTrials = [];
     private readonly Dictionary<int, LabPlannedBlock> _plannedBlocks = [];
     private LabSessionPlan? _plan;
+    private HardwareMetadata? _hardware;
 
     private int _currentIndex;
     private LabPoint _previousPoint = new(CanvasWidth / 2, CanvasHeight / 2);
@@ -38,9 +40,13 @@ public sealed class LabViewModel : ObservableObject
     private string? _errorMessage;
     private LabSessionResult? _lastResult;
 
-    public LabViewModel(ILabSessionService? service)
+    public LabViewModel(
+        ILabSessionService? service,
+        IPointerAccelerationProbe? accelerationProbe = null)
     {
         _service = service;
+        _accelerationProbe =
+            accelerationProbe ?? new EnvironmentPointerAccelerationProbe();
 
         StartCommand = new RelayCommand(
             () => StartSession(),
@@ -159,6 +165,14 @@ public sealed class LabViewModel : ObservableObject
         }
     }
 
+    /// <summary>The gains the canvas applies to each pointer delta.</summary>
+    public LabGainSet CurrentAppliedGains =>
+        CurrentBlock?.AppliedGains ?? LabGainSet.Neutral();
+
+    public double CurrentGainWindowMilliseconds =>
+        _plan?.GainWindowMilliseconds ??
+        MotionGainTransform.DefaultWindowMilliseconds;
+
     public bool IsConditionVisible => CurrentBlock is { } block &&
         LabParticipantDisplay.CanShowCondition(block.StudyPhase);
 
@@ -268,6 +282,15 @@ public sealed class LabViewModel : ObservableObject
             return;
         }
 
+        var acceleration = _accelerationProbe.Read();
+
+        if (acceleration == PointerAccelerationState.Enabled)
+        {
+            throw new InvalidOperationException(
+                "OS pointer acceleration is on. Protocol section 5 excludes " +
+                "every session captured with acceleration enabled.");
+        }
+
         var blocks = plan.Blocks.ToList();
         var entries = blocks
             .SelectMany(block => block.Trials.Select(trial => (Block: block, Trial: trial)))
@@ -294,7 +317,13 @@ public sealed class LabViewModel : ObservableObject
             entries.Select(x => x.Trial.Target).ToList(),
             plan,
             entries.Select(x => x.Trial).ToList(),
-            blocks.ToDictionary(x => x.BlockIndex));
+            blocks.ToDictionary(x => x.BlockIndex),
+            new HardwareMetadata
+            {
+                PointerAcceleration = acceleration,
+                PointerAccelerationEnabled =
+                    acceleration == PointerAccelerationState.Enabled
+            });
     }
 
     private void BeginSession(
@@ -303,7 +332,8 @@ public sealed class LabViewModel : ObservableObject
         IReadOnlyList<LabTarget> targets,
         LabSessionPlan? plan,
         IReadOnlyList<LabPlannedTrial> plannedTrials,
-        IReadOnlyDictionary<int, LabPlannedBlock> plannedBlocks)
+        IReadOnlyDictionary<int, LabPlannedBlock> plannedBlocks,
+        HardwareMetadata? hardware = null)
     {
         _targets.Clear();
         _trials.Clear();
@@ -312,6 +342,7 @@ public sealed class LabViewModel : ObservableObject
         Targets.Clear();
 
         _plan = plan;
+        _hardware = hardware;
         _plannedTrials.AddRange(plannedTrials);
 
         foreach (var pair in plannedBlocks)
@@ -326,6 +357,7 @@ public sealed class LabViewModel : ObservableObject
         _sessionId = sessionId;
         _startedUtc = startedUtc;
         _clock.Restart();
+        OnPropertyChanged(nameof(SessionId));
 
         foreach (var target in targets)
         {
@@ -345,10 +377,15 @@ public sealed class LabViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Records one pointer click in canvas coordinates. The previous click is
-    /// the start point for the next movement, which mirrors continuous aim.
+    /// Records one own-cursor click in canvas coordinates. The previous click
+    /// is the start point for the next movement, which mirrors continuous aim.
+    /// The trajectory is the surface's timestamped samples since the previous
+    /// click.
     /// </summary>
-    public void RecordClick(double x, double y)
+    public void RecordClick(
+        double x,
+        double y,
+        IReadOnlyList<LabTrajectoryPoint>? trajectory = null)
     {
         if (!HasCurrentTarget || _service is null)
         {
@@ -372,7 +409,8 @@ public sealed class LabViewModel : ObservableObject
             End = new LabPoint(x, y),
             StartMilliseconds = _previousEndMs,
             EndMilliseconds = endMs,
-            Hit = hit
+            Hit = hit,
+            Trajectory = trajectory?.ToList()
         };
 
         if (planned is not null &&
@@ -453,6 +491,7 @@ public sealed class LabViewModel : ObservableObject
                 LatinSquareRow = _plan?.LatinSquareRow,
                 StudyId = _plan?.StudyId,
                 GainWindowMilliseconds = _plan?.GainWindowMilliseconds,
+                Hardware = _hardware,
                 Trials = _trials.ToList()
             };
 
@@ -485,6 +524,7 @@ public sealed class LabViewModel : ObservableObject
         _plannedTrials.Clear();
         _plannedBlocks.Clear();
         _plan = null;
+        _hardware = null;
         Targets.Clear();
         _currentIndex = 0;
         _previousEndMs = 0;
@@ -499,6 +539,7 @@ public sealed class LabViewModel : ObservableObject
         OnPropertyChanged(nameof(TargetCount));
         OnPropertyChanged(nameof(BlockCount));
         OnPropertyChanged(nameof(IsProtocolSession));
+        OnPropertyChanged(nameof(SessionId));
         RaiseTargetChanged();
         RaiseProgressChanged();
         OnPropertyChanged(nameof(TrialCount));
@@ -537,6 +578,8 @@ public sealed class LabViewModel : ObservableObject
         OnPropertyChanged(nameof(IsIdle));
         OnPropertyChanged(nameof(CurrentConditionLabel));
         OnPropertyChanged(nameof(CurrentGainLabel));
+        OnPropertyChanged(nameof(CurrentAppliedGains));
+        OnPropertyChanged(nameof(CurrentGainWindowMilliseconds));
         OnPropertyChanged(nameof(IsConditionVisible));
         OnPropertyChanged(nameof(IsGainValuesVisible));
         RaiseCommandState();

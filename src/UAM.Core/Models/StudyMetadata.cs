@@ -168,6 +168,17 @@ public sealed record LabGainSet
     }
 }
 
+/// <summary>
+/// The observed OS pointer-acceleration state. Unknown is recorded explicitly
+/// rather than assumed off; only Enabled excludes a session.
+/// </summary>
+public enum PointerAccelerationState
+{
+    Unknown,
+    Disabled,
+    Enabled
+}
+
 /// <summary>Per-session hardware metadata required by protocol section 5.</summary>
 public sealed record HardwareMetadata
 {
@@ -193,6 +204,9 @@ public sealed record HardwareMetadata
 
     /// <summary>Must be false. Sessions with acceleration enabled are excluded.</summary>
     public bool PointerAccelerationEnabled { get; init; }
+
+    /// <summary>The state reported by the platform probe, recorded per session.</summary>
+    public PointerAccelerationState? PointerAcceleration { get; init; }
 
     public string? Handedness { get; init; }
 

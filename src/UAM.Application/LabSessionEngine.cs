@@ -1,3 +1,4 @@
+using System.Text.Json;
 using UAM.Core.Models;
 
 namespace UAM.Application;
@@ -48,6 +49,12 @@ public sealed record LabTrial
     public int? TrialIndex { get; init; }
 
     public LabGainSet? AppliedGains { get; init; }
+
+    /// <summary>
+    /// The own-cursor path captured for this trial. Stored in the canonical
+    /// document's capture payload, not in the analysable observations.
+    /// </summary>
+    public IReadOnlyList<LabTrajectoryPoint>? Trajectory { get; init; }
 }
 
 /// <summary>
@@ -189,6 +196,15 @@ public sealed class LabSessionEngine
                 "first so each one has recorded timing and an endpoint.");
         }
 
+        if (capture.Hardware?.PointerAccelerationEnabled == true ||
+            capture.Hardware?.PointerAcceleration ==
+            PointerAccelerationState.Enabled)
+        {
+            throw new InvalidOperationException(
+                "Sessions with OS pointer acceleration enabled are excluded " +
+                "by protocol section 5.");
+        }
+
         if (capture.StartedUtc.Kind == DateTimeKind.Unspecified)
         {
             throw new ArgumentException(
@@ -267,7 +283,8 @@ public sealed class LabSessionEngine
             Display = capture.Display,
             Observations = trials
                 .Select(x => ToObservation(capture, x))
-                .ToList()
+                .ToList(),
+            Capture = BuildTrajectoryCapture(trials)
         };
     }
 
@@ -360,6 +377,60 @@ public sealed class LabSessionEngine
             TargetDistancePixels = targetDistance,
             TargetDiameterPixels = target.Radius * 2.0
         };
+    }
+
+    /// <summary>
+    /// Writes captured own-cursor trajectories into the document's raw capture
+    /// payload as <c>{ "trajectories": [ { "trialIndex", "points": [[x, y,
+    /// t], ...] } ] }</c>. Trials without a trajectory are omitted, so a
+    /// legacy capture produces no payload at all.
+    /// </summary>
+    private static JsonElement? BuildTrajectoryCapture(
+        IReadOnlyList<ResolvedTrial> trials)
+    {
+        var withTrajectory = trials
+            .Where(x => x.Trial.Trajectory is { Count: > 0 })
+            .ToList();
+
+        if (withTrajectory.Count == 0)
+        {
+            return null;
+        }
+
+        using var buffer = new MemoryStream();
+
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WriteStartArray("trajectories");
+
+            foreach (var entry in withTrajectory)
+            {
+                writer.WriteStartObject();
+                writer.WriteNumber(
+                    "trialIndex",
+                    entry.Trial.TrialIndex ?? entry.Trial.Target.Index);
+                writer.WriteStartArray("points");
+
+                foreach (var point in entry.Trial.Trajectory!)
+                {
+                    writer.WriteStartArray();
+                    writer.WriteNumberValue(point.X);
+                    writer.WriteNumberValue(point.Y);
+                    writer.WriteNumberValue(point.TimeMilliseconds);
+                    writer.WriteEndArray();
+                }
+
+                writer.WriteEndArray();
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+
+        using var parsed = JsonDocument.Parse(buffer.ToArray());
+        return parsed.RootElement.Clone();
     }
 
     private static MovementKind Classify(
