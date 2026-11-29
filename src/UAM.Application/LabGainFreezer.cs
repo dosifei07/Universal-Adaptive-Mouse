@@ -18,6 +18,14 @@ public sealed record LabGainFreezeInputs
     public required IReadOnlyList<string> SessionIds { get; init; }
 
     public int ObservationCount { get; init; }
+
+    /// <summary>Calibration rows excluded because they predate registration.</summary>
+    public int PreRegistrationExcludedCount { get; init; }
+
+    public DateTime? RegisteredAtUtc { get; init; }
+
+    /// <summary>Lower-case SHA-256 of the registration marker file.</summary>
+    public string? RegistrationFileHash { get; init; }
 }
 
 public sealed record FrozenLabGains
@@ -43,17 +51,41 @@ public static class LabGainFreezer
 {
     public const int MinimumCalibrationSessions = 2;
 
+    /// <summary>Beyond the study tag, only post-registration data counts.</summary>
+    public static FrozenLabGains Freeze(
+        IEnumerable<TrainingObservation> observations)
+    {
+        return Freeze(observations, StudyRegistrationFile.LoadDefault());
+    }
+
     public const string PlayerId = "uam-v0.4-calibration";
 
     public const string GameId = "uam-lab";
 
     public static FrozenLabGains Freeze(
-        IEnumerable<TrainingObservation> observations)
+        IEnumerable<TrainingObservation> observations,
+        StudyRegistration registration)
     {
         ArgumentNullException.ThrowIfNull(observations);
+        ArgumentNullException.ThrowIfNull(registration);
 
-        var eligible = observations
+        if (!string.Equals(
+                registration.StudyId,
+                StudyIds.UamV04,
+                StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                $"Frozen Lab gains need the v0.4 registration, not " +
+                $"'{registration.StudyId}'.");
+        }
+
+        var candidates = observations
             .Where(IsEligibleCalibrationObservation)
+            .ToList();
+
+        var eligible = candidates
+            .Where(x => AsUtc(x.TimestampUtc) >=
+                        registration.RegisteredAtUtc)
             .ToList();
 
         var sessionIds = eligible
@@ -90,8 +122,22 @@ public static class LabGainFreezer
                 StudyId = StudyIds.UamV04,
                 SessionCount = sessionIds.Count,
                 SessionIds = sessionIds,
-                ObservationCount = eligible.Count
+                ObservationCount = eligible.Count,
+                PreRegistrationExcludedCount =
+                    candidates.Count - eligible.Count,
+                RegisteredAtUtc = registration.RegisteredAtUtc,
+                RegistrationFileHash = registration.FileHash
             }
+        };
+    }
+
+    private static DateTime AsUtc(DateTime value)
+    {
+        return value.Kind switch
+        {
+            DateTimeKind.Utc => value,
+            DateTimeKind.Local => value.ToUniversalTime(),
+            _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
         };
     }
 

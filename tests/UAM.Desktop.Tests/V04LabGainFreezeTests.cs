@@ -15,6 +15,29 @@ public sealed class V04LabGainFreezeTests
     private static readonly DateTime Now =
         new(2026, 11, 28, 9, 0, 0, DateTimeKind.Utc);
 
+    private static readonly Lazy<StudyRegistration> Registered = new(() =>
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(),
+            "uam-freeze-registration");
+
+        Directory.CreateDirectory(directory);
+
+        var path = Path.Combine(directory, "v0.4-registration.json");
+
+        File.WriteAllText(
+            path,
+            """
+            {
+              "studyId": "uam-v0.4",
+              "registeredAtUtc": "2026-11-01T00:00:00Z",
+              "registrationCommit": "test"
+            }
+            """);
+
+        return StudyRegistrationFile.Load(path);
+    });
+
     private static TrainingObservation Calibration(
         string sessionId,
         int index,
@@ -54,7 +77,7 @@ public sealed class V04LabGainFreezeTests
     [Fact]
     public void Freeze_ReturnsGainsHashAndTheInputsItUsed()
     {
-        var frozen = LabGainFreezer.Freeze(TwoSessions());
+        var frozen = LabGainFreezer.Freeze(TwoSessions(), Registered.Value);
 
         Assert.Equal(StudyIds.UamV04, frozen.Inputs.StudyId);
         Assert.Equal(2, frozen.Inputs.SessionCount);
@@ -74,9 +97,9 @@ public sealed class V04LabGainFreezeTests
         var observations = TwoSessions();
         var reversed = Enumerable.Reverse(observations).ToList();
 
-        var first = LabGainFreezer.Freeze(observations);
-        var second = LabGainFreezer.Freeze(observations);
-        var shuffled = LabGainFreezer.Freeze(reversed);
+        var first = LabGainFreezer.Freeze(observations, Registered.Value);
+        var second = LabGainFreezer.Freeze(observations, Registered.Value);
+        var shuffled = LabGainFreezer.Freeze(reversed, Registered.Value);
 
         Assert.Equal(first.GainsHash, second.GainsHash);
         Assert.Equal(first.GainsHash, shuffled.GainsHash);
@@ -119,7 +142,7 @@ public sealed class V04LabGainFreezeTests
                     .ToDictionary(x => x, _ => 1.0)
             }));
 
-        var frozen = LabGainFreezer.Freeze(observations);
+        var frozen = LabGainFreezer.Freeze(observations, Registered.Value);
 
         Assert.Equal(2, frozen.Inputs.SessionCount);
         Assert.Equal(20, frozen.Inputs.ObservationCount);
@@ -133,7 +156,7 @@ public sealed class V04LabGainFreezeTests
             .ToList();
 
         Assert.Throws<InvalidOperationException>(
-            () => LabGainFreezer.Freeze(oneSession));
+            () => LabGainFreezer.Freeze(oneSession, Registered.Value));
     }
 
     [Fact]

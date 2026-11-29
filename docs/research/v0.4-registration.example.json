@@ -1,0 +1,5 @@
+{
+  "studyId": "uam-v0.4",
+  "registeredAtUtc": "2026-12-01T00:00:00Z",
+  "registrationCommit": "<hash of the commit that registers the protocol>"
+}
