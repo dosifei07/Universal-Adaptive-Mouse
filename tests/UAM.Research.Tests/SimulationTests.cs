@@ -89,6 +89,7 @@ public sealed class SimulationTests : IDisposable
                 "analysis",
                 "config.example.json"),
             "--participants", "1,3",
+            "--sessions-per-participant", "4",
             "--trials-per-block", "16",
             "--seeds", "2",
             "--bootstrap-iterations", "50");
@@ -243,6 +244,7 @@ public sealed class SimulationTests : IDisposable
                 config["driftAprimeRelativeChange"] = 0.0;
             },
             "--participants", "1,3",
+            "--sessions-per-participant", "4",
             "--trials-per-block", "16",
             "--seeds", "2",
             "--bootstrap-iterations", "20",
@@ -257,9 +259,12 @@ public sealed class SimulationTests : IDisposable
         foreach (var line in lines)
         {
             Assert.Matches(
-                @"^participants=\d+ trials=16 (bootstrap|permutation|tInterval) "
+                @"^participants=\d+ sessions=4 trials=16 "
+                + @"(bootstrap|permutation|tInterval) "
                 + @"p95_0x=\d\.\d{3}\+/-0\.\d{3} "
-                + @"p95_1x=\d\.\d{3}\+/-0\.\d{3}",
+                + @"p95_1x=\d\.\d{3}\+/-0\.\d{3} "
+                + @"eq_0x=\d\.\d{3}\+/-0\.\d{3} "
+                + @"eq_1x=\d\.\d{3}\+/-0\.\d{3}",
                 line);
         }
 
@@ -294,6 +299,7 @@ public sealed class SimulationTests : IDisposable
                 config["driftAprimeRelativeChange"] = 0.0;
             },
             "--participants", "1",
+            "--sessions-per-participant", "4",
             "--trials-per-block", "48",
             "--seeds", "10",
             "--bootstrap-iterations", "200",
@@ -349,6 +355,7 @@ public sealed class SimulationTests : IDisposable
                 config["driftAprimeRelativeChange"] = 0.0;
             },
             "--participants", "3,12",
+            "--sessions-per-participant", "4",
             "--trials-per-block", "48",
             "--seeds", "6",
             "--bootstrap-iterations", "100",
@@ -441,6 +448,43 @@ public sealed class SimulationTests : IDisposable
             cells.Select(x => x.GetProperty("trialsPerBlock").GetInt32())
                 .Distinct()
                 .Order());
+        Assert.Equal(
+            [4, 6, 8, 12],
+            cells.Select(x => x.GetProperty("sessionsPerParticipant").GetInt32())
+                .Distinct()
+                .Order());
+    }
+
+    [Fact]
+    public void NOfOneFourSessions_CannotExcludeZeroUnderPermutation()
+    {
+        using var report = JsonDocument.Parse(SimulateWith(
+            _ => { },
+            "--participants", "1",
+            "--sessions-per-participant", "4",
+            "--trials-per-block", "48",
+            "--seeds", "5",
+            "--bootstrap-iterations", "50",
+            "--jobs", "1"));
+
+        foreach (var effect in report.RootElement.GetProperty("results")[0]
+                     .GetProperty("byEffectMultiple")
+                     .EnumerateArray())
+        {
+            var permutation = effect.GetProperty("methods")
+                .GetProperty("permutation");
+
+            Assert.Equal(0.0, permutation
+                .GetProperty("p95ExcludesZero")
+                .GetDouble(), 12);
+        }
+
+        Assert.Equal(
+            0.125,
+            report.RootElement.GetProperty("results")[0]
+                .GetProperty("minimumAttainableP")
+                .GetDouble(),
+            12);
     }
 
     [Fact]
@@ -482,6 +526,7 @@ public sealed class SimulationTests : IDisposable
         var common = new[]
         {
             "--participants", "1,3",
+            "--sessions-per-participant", "4",
             "--trials-per-block", "16",
             "--seeds", "2",
             "--bootstrap-iterations", "50"
@@ -558,6 +603,7 @@ public sealed class SimulationTests : IDisposable
             output,
             config,
             "--participants", "1,3",
+            "--sessions-per-participant", "4",
             "--trials-per-block", "16",
             "--seeds", "3",
             "--bootstrap-iterations", "100",
@@ -631,6 +677,7 @@ public sealed class SimulationTests : IDisposable
             output,
             config,
             "--participants", "3,12",
+            "--sessions-per-participant", "4",
             "--trials-per-block", "48",
             "--seeds", "40",
             "--bootstrap-iterations", "200",

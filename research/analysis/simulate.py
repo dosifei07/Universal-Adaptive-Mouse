@@ -107,6 +107,7 @@ def generate(
     session_condition_noise_sd,
     block_noise_sd,
     drift,
+    sessions_per_participant=4,
 ):
     """Synthetic sessions: paired A/D blocks sharing participant/session noise.
 
@@ -141,7 +142,7 @@ def generate(
         )
         true_effect = max(effect + participant_effect, -0.9)
 
-        for session_index in range(4):
+        for session_index in range(sessions_per_participant):
             session = f"{participant}-s{session_index + 1}"
             session_factor = rng.lognormvariate(0, session_noise)
             baseline_rows = []
@@ -248,6 +249,13 @@ def quantile(sorted_values, fraction):
     return sorted_values[max(0, min(index, len(sorted_values) - 1))]
 
 
+def attainable_quantile(sorted_values, fraction):
+    """Nearest-rank order statistic: an actually attainable null value."""
+    count = len(sorted_values)
+    index = min(max(math.ceil(fraction * count) - 1, 0), count - 1)
+    return sorted_values[index]
+
+
 def baseline_scale(pairs):
     """Participant-weighted mean A throughput, matching analyze.describe_effect."""
     grouped = {}
@@ -339,8 +347,8 @@ def exact_sign_flip(values):
 
     def interval(alpha):
         return [
-            observed - quantile(null, 1.0 - alpha / 2.0),
-            observed - quantile(null, alpha / 2.0),
+            observed - attainable_quantile(null, 1.0 - alpha / 2.0),
+            observed - attainable_quantile(null, alpha / 2.0),
         ]
 
     return observed, extreme / len(null), interval(0.05), interval(0.10)
@@ -518,7 +526,7 @@ def run_once(raw, warm_up, iterations, seed):
 
 
 def excludes_zero(run):
-    return run["ci95"][0] > 0 or run["ci95"][1] < 0
+    return run["ci95"][0] > 1e-12 or run["ci95"][1] < -1e-12
 
 
 def is_positive(run, smallest):
@@ -536,6 +544,7 @@ def run_task(task):
     """One seed and planted effect. Top-level so multiprocessing can pickle it."""
     (
         participant_count,
+        sessions_per_participant,
         trials_per_block,
         planted,
         warm_up,
@@ -559,6 +568,7 @@ def run_task(task):
         session_condition_noise_sd,
         block_noise_sd,
         drift,
+        sessions_per_participant,
     )
 
     return run_once(raw, warm_up, iterations, seed)
@@ -689,9 +699,12 @@ def method_summary_lines(cell):
         one_method = one["methods"][name]
         line = (
             f"participants={cell['participantCount']} "
+            f"sessions={cell['sessionsPerParticipant']} "
             f"trials={cell['trialsPerBlock']} {name} "
             f"p95_0x={format_rate(zero_method['p95ExcludesZero'], zero_method['p95ExcludesZeroStandardError'])} "
-            f"p95_1x={format_rate(one_method['p95ExcludesZero'], one_method['p95ExcludesZeroStandardError'])}"
+            f"p95_1x={format_rate(one_method['p95ExcludesZero'], one_method['p95ExcludesZeroStandardError'])} "
+            f"eq_0x={format_rate(zero_method['pEquivalence'], zero_method['pEquivalenceStandardError'])} "
+            f"eq_1x={format_rate(one_method['pEquivalence'], one_method['pEquivalenceStandardError'])}"
         )
 
         zero_signal = zero["participantCorrectSign"]
@@ -754,6 +767,11 @@ def main(argv=None):
         help="Comma-separated candidate participant counts.",
     )
     parser.add_argument(
+        "--sessions-per-participant",
+        default="4,6,8,12",
+        help="Comma-separated session counts per participant.",
+    )
+    parser.add_argument(
         "--trials-per-block",
         default="48,96,192",
         help="Comma-separated analysed trials per block.",
@@ -810,6 +828,9 @@ def main(argv=None):
         raise SystemExit("the smallest effect of interest must be positive")
 
     participant_counts = parse_counts(args.participants, "--participants")
+    session_counts = parse_counts(
+        args.sessions_per_participant, "--sessions-per-participant"
+    )
     trial_counts = parse_counts(
         args.trials_per_block, "--trials-per-block"
     )
@@ -817,55 +838,66 @@ def main(argv=None):
     tasks = []
 
     for participant_count in participant_counts:
-        for trials_per_block in trial_counts:
-            for multiplier in EFFECT_MULTIPLIERS:
-                for index in range(args.seeds):
-                    tasks.append(
-                        (
-                            participant_count,
-                            trials_per_block,
-                            smallest * multiplier,
-                            warm_up,
-                            noise,
-                            args.bootstrap_iterations,
-                            base_seed + index,
-                            noise[3],
-                            noise[4],
-                            noise[5],
-                            drift,
+        for sessions_per_participant in session_counts:
+            for trials_per_block in trial_counts:
+                for multiplier in EFFECT_MULTIPLIERS:
+                    for index in range(args.seeds):
+                        tasks.append(
+                            (
+                                participant_count,
+                                sessions_per_participant,
+                                trials_per_block,
+                                smallest * multiplier,
+                                warm_up,
+                                noise,
+                                args.bootstrap_iterations,
+                                base_seed + index,
+                                noise[3],
+                                noise[4],
+                                noise[5],
+                                drift,
+                            )
                         )
-                    )
 
     runs = run_tasks(tasks, args.jobs)
     position = 0
     results = []
 
     for participant_count in participant_counts:
-        for trials_per_block in trial_counts:
-            by_effect = []
+        for sessions_per_participant in session_counts:
+            for trials_per_block in trial_counts:
+                by_effect = []
 
-            for multiplier in EFFECT_MULTIPLIERS:
-                seed_runs = runs[position : position + args.seeds]
-                position += args.seeds
-                by_effect.append(
-                    summarize(
-                        multiplier,
-                        smallest * multiplier,
-                        seed_runs,
-                        smallest,
+                for multiplier in EFFECT_MULTIPLIERS:
+                    seed_runs = runs[position : position + args.seeds]
+                    position += args.seeds
+                    by_effect.append(
+                        summarize(
+                            multiplier,
+                            smallest * multiplier,
+                            seed_runs,
+                            smallest,
+                        )
                     )
+
+                unit_count = (
+                    sessions_per_participant
+                    if participant_count == 1
+                    else participant_count
                 )
+                cell = {
+                    "participantCount": participant_count,
+                    "sessionsPerParticipant": sessions_per_participant,
+                    "trialsPerBlock": trials_per_block,
+                    "seedCount": args.seeds,
+                    "minimumAttainableP": 2.0 / (2 ** unit_count),
+                    "permutationPatterns": 2 ** unit_count,
+                    "byEffectMultiple": by_effect,
+                }
+                results.append(cell)
 
-            cell = {
-                "participantCount": participant_count,
-                "trialsPerBlock": trials_per_block,
-                "seedCount": args.seeds,
-                "byEffectMultiple": by_effect,
-            }
-            results.append(cell)
-
-            for line in method_summary_lines(cell):
-                print(line)
+                for line in method_summary_lines(cell):
+                    print(line)
 
     report = {
         "command": "simulate",

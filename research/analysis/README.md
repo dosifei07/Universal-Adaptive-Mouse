@@ -79,20 +79,26 @@ times the smallest effect of interest in the config.
 python3 research/analysis/simulate.py \
   --config research/analysis/config.example.json \
   --participants 1,3,6,9,12 \
+  --sessions-per-participant 4,6,8,12 \
   --trials-per-block 48,96,192 \
   --seeds 1000 \
   --bootstrap-iterations 2000 \
   --output /tmp/v0.4-simulation.json
 ```
 
-This is the final pre-registration run: 15 N x trials cells, five planted
-effects each, 1000 seeds and 2000 bootstrap iterations. Measured on the
-development machine at 2000 iterations with all three methods, one seed over
-the whole grid takes about 24 seconds, so the full run takes roughly **6.7
-hours** (runtime scales linearly with `--seeds` and
+This is the final pre-registration run: 60 N x sessions x trials cells, five
+planted effects each, 1000 seeds and 2000 bootstrap iterations. Measured on
+the development machine at 2000 iterations with all three methods, one seed
+over the whole grid takes about 155 seconds, so the full run takes roughly
+**43 hours** (runtime scales linearly with `--seeds` and
 `--bootstrap-iterations`; the permutation test enumerates signs and adds no
-iteration cost). Use fewer seeds while developing; the fixture tests
-run a small version of the command.
+iteration cost). Use fewer seeds while developing; the fixture tests run a
+small version of the command. Pass a single session count (for example
+`--sessions-per-participant 4`) to keep the original 15-cell grid.
+
+The grid axes are `--participants` (default 1,3,6,9,12),
+`--sessions-per-participant` (default 4,6,8,12) and `--trials-per-block`
+(default 48,96,192). Each cell records its `sessionsPerParticipant`.
 
 The simulation terms are required config values with no defaults, and a missing
 value stops the run:
@@ -126,7 +132,11 @@ on the same runs:
   bootstrap (the top-level rates duplicate this method).
 - `permutation`: the exact two-sided sign-flip test over participant means
   (sessions for N-of-1), enumerating every sign pattern; 95% and 90% intervals
-  are shift intervals from that enumerated null.
+  are shift intervals whose bounds are attainable order statistics of that
+  enumerated null, not interpolated quantiles. Each cell reports
+  `minimumAttainableP` (2 / sign patterns). When that minimum exceeds 0.05 the
+  permutation interval cannot exclude zero; in particular an N-of-1 cell with
+  four sessions has 2/16 = 0.125 and never rejects at 95%.
 - `tInterval`: hierarchical t interval on the participant means (session-level
   t for one participant), using Student t critical values with a normal
   approximation above 30 degrees of freedom.
@@ -154,6 +164,11 @@ fraction of eligible participants whose interval excludes zero in the correct
 direction, with `eligibleParticipants` as the denominator. Participants whose
 true effect is exactly zero are ineligible. The hierarchical `methods` rates
 remain the cell-level comparison.
+
+While running, each cell prints one line per method. Each line shows
+P(excludes zero) and P(equivalence) at 0x and 1x with their Monte Carlo
+standard errors, plus the participant-level correct-sign rate at 0x and 1x for
+cells with more than one participant (N-of-1 lines omit it).
 
 `--smallest-effect` defaults to the config value. Seeds are `bootstrapSeedBase
 + index`, so a run is reproducible. `--jobs N` spreads the seeds over N
