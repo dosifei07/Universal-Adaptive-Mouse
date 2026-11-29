@@ -92,10 +92,21 @@ about 26 seconds, so the full run takes roughly **7 hours** (runtime scales
 linearly with `--seeds` and `--bootstrap-iterations`). Use fewer seeds while
 developing; the fixture tests run a small version of the command.
 
-The participant, session and trial noise standard deviations are required
-config values with no defaults: `simulationParticipantNoiseSd`,
-`simulationSessionNoiseSd`, `simulationTrialNoiseSd` (multiplicative SDs for
-the log-normal factors). A missing value stops the run.
+The simulation terms are required config values with no defaults, and a missing
+value stops the run:
+
+- `simulationParticipantNoiseSd`, `simulationSessionNoiseSd`,
+  `simulationTrialNoiseSd`: multiplicative SDs for the log-normal factors.
+- `participantEffectSd`: SD of each participant's true effect around the
+  planted effect (normal, so negative effects occur).
+- `sessionConditionNoiseSd`: per-session, per-condition multiplier SD.
+- `blockNoiseSd`: per-block multiplier SD.
+- `driftAprimeRelativeChange`: movement-time change on A′ versus A; positive is
+  slower A′ (fatigue), negative is faster (learning). A′ is excluded from the
+  primary comparison.
+
+Setting the four added terms to zero reproduces the previous model's results
+exactly; a test pins the fixture-scale rates.
 
 Each cell reports `byEffectMultiple`, one entry per planted effect with:
 

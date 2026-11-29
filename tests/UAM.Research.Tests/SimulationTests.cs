@@ -233,6 +233,194 @@ public sealed class SimulationTests : IDisposable
             second.RootElement.GetProperty("results").GetRawText());
     }
 
+    private static JsonObject LoadConfig() =>
+        JsonNode.Parse(File.ReadAllText(Path.Combine(
+            RepositoryRoot(),
+            "research",
+            "analysis",
+            "config.example.json")))!.AsObject();
+
+    private string WriteConfig(Action<JsonObject> mutate)
+    {
+        var config = LoadConfig();
+        mutate(config);
+
+        var path = Path.Combine(
+            _directory,
+            $"config-{Guid.NewGuid():N}.json");
+        File.WriteAllText(path, config.ToJsonString());
+        return path;
+    }
+
+    [Fact]
+    public void ZeroExtraTerms_ReproduceThePreviousResults()
+    {
+        var config = WriteConfig(node =>
+        {
+            node["participantEffectSd"] = 0.0;
+            node["sessionConditionNoiseSd"] = 0.0;
+            node["blockNoiseSd"] = 0.0;
+            node["driftAprimeRelativeChange"] = 0.0;
+        });
+        var output = Path.Combine(_directory, "baseline.json");
+
+        var (exitCode, stdout, stderr) = Run(
+            output,
+            config,
+            "--participants", "1,3",
+            "--trials-per-block", "16",
+            "--seeds", "3",
+            "--bootstrap-iterations", "100",
+            "--jobs", "1");
+
+        Assert.True(exitCode == 0, $"simulate.py failed: {stderr}{stdout}");
+
+        using var report = JsonDocument.Parse(File.ReadAllText(output));
+        var expected = new Dictionary<int, double[][]>
+        {
+            [1] =
+            [
+                [0, 0, 1.0 / 3],
+                [1.0 / 3, 0, 2.0 / 3],
+                [1.0 / 3, 1.0 / 3, 0],
+                [2.0 / 3, 2.0 / 3, 0],
+                [1, 1, 0]
+            ],
+            [3] =
+            [
+                [1.0 / 3, 0, 2.0 / 3],
+                [0, 0, 1],
+                [1.0 / 3, 0, 1.0 / 3],
+                [1, 1, 0],
+                [1, 1, 0]
+            ]
+        };
+
+        foreach (var cell in report.RootElement
+                     .GetProperty("results")
+                     .EnumerateArray())
+        {
+            var participantCount = cell
+                .GetProperty("participantCount")
+                .GetInt32();
+            var effects = cell.GetProperty("byEffectMultiple")
+                .EnumerateArray()
+                .ToList();
+
+            for (var index = 0; index < effects.Count; index++)
+            {
+                Assert.Equal(
+                    expected[participantCount][index][0],
+                    effects[index].GetProperty("p95ExcludesZero").GetDouble(),
+                    12);
+                Assert.Equal(
+                    expected[participantCount][index][1],
+                    effects[index].GetProperty("pPositive").GetDouble(),
+                    12);
+                Assert.Equal(
+                    expected[participantCount][index][2],
+                    effects[index].GetProperty("pEquivalence").GetDouble(),
+                    12);
+            }
+        }
+    }
+
+    [Fact]
+    public void ParticipantEffect_LowersPowerAsShrinksN()
+    {
+        var config = WriteConfig(node =>
+        {
+            node["participantEffectSd"] = 0.08;
+            node["sessionConditionNoiseSd"] = 0.0;
+            node["blockNoiseSd"] = 0.0;
+            node["driftAprimeRelativeChange"] = 0.0;
+        });
+        var output = Path.Combine(_directory, "power.json");
+
+        var (exitCode, stdout, stderr) = Run(
+            output,
+            config,
+            "--participants", "3,12",
+            "--trials-per-block", "48",
+            "--seeds", "40",
+            "--bootstrap-iterations", "200",
+            "--jobs", "1");
+
+        Assert.True(exitCode == 0, $"simulate.py failed: {stderr}{stdout}");
+
+        using var report = JsonDocument.Parse(File.ReadAllText(output));
+        var powers = report.RootElement.GetProperty("results")
+            .EnumerateArray()
+            .ToDictionary(
+                cell => cell.GetProperty("participantCount").GetInt32(),
+                cell => cell.GetProperty("byEffectMultiple")
+                    .EnumerateArray()
+                    .Single(effect => effect
+                        .GetProperty("effectMultiple")
+                        .GetDouble() == 1.0)
+                    .GetProperty("pPositive")
+                    .GetDouble());
+
+        Assert.True(
+            powers[3] < powers[12],
+            $"power at N=3 ({powers[3]}) should be below N=12 ({powers[12]})");
+    }
+
+    [Fact]
+    public void Simulation_RequiresTheExtendedConfigValues()
+    {
+        var config = WriteConfig(node => node.Remove("participantEffectSd"));
+        var output = Path.Combine(_directory, "missing-effect.json");
+
+        var (exitCode, _, stderr) = Run(
+            output,
+            config,
+            "--participants", "1",
+            "--trials-per-block", "16",
+            "--seeds", "1",
+            "--bootstrap-iterations", "10");
+
+        Assert.NotEqual(0, exitCode);
+        Assert.Contains("participantEffectSd", stderr);
+        Assert.False(File.Exists(output));
+    }
+
+    [Fact]
+    public void Drift_IsAppliedToTheReturnToBaselineBlock()
+    {
+        var script = $"""
+            import sys
+            sys.path.insert(0, 'research/analysis')
+            import simulate
+            rows = simulate.generate(1, 1, 8, 0.0, 16, (0.0, 0.0, 0.0), 0.0, 0.0, 0.0, 0.2)
+            baseline = [r for r in rows if r['condition'] == 'a' and not r['isReturnToBaseline']]
+            drift = [r for r in rows if r['isReturnToBaseline']]
+            assert len(drift) == len(baseline)
+            for before, after in zip(baseline, drift):
+                assert abs(after['acquisitionTimeMs'] - before['acquisitionTimeMs'] * 1.2) < 1e-9
+            print('ok')
+            """;
+
+        var start = new ProcessStartInfo("python3")
+        {
+            WorkingDirectory = RepositoryRoot(),
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false
+        };
+
+        start.ArgumentList.Add("-B");
+        start.ArgumentList.Add("-c");
+        start.ArgumentList.Add(script);
+
+        using var process = Process.Start(start)!;
+        process.WaitForExit(60_000);
+        var stderr = process.StandardError.ReadToEnd();
+
+        Assert.True(process.ExitCode == 0, stderr);
+        Assert.Equal("ok", process.StandardOutput.ReadToEnd().Trim());
+    }
+
     [Fact]
     public void Config_MarksTheNoiseValuesAsPlaceholders()
     {

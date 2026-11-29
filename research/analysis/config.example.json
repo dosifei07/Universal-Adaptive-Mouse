@@ -14,6 +14,10 @@
   "simulationParticipantNoiseSd": 0.05,
   "simulationSessionNoiseSd": 0.03,
   "simulationTrialNoiseSd": 0.10,
+  "participantEffectSd": 0.05,
+  "sessionConditionNoiseSd": 0.02,
+  "blockNoiseSd": 0.02,
+  "driftAprimeRelativeChange": 0.01,
   "simulationNoisePlaceholders": true,
-  "simulationNoiseNote": "Placeholder values only. The participant, session and trial noise SDs are not measured and must be replaced with measured values before a final simulation."
+  "simulationNoiseNote": "Placeholder values only. The participant, session, trial, participant-effect, session-condition and block SDs, and the A′ drift, are not measured and must be replaced with measured values before a final simulation."
 }

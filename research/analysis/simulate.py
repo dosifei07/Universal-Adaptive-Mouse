@@ -49,7 +49,12 @@ NOISE_KEYS = (
     "simulationParticipantNoiseSd",
     "simulationSessionNoiseSd",
     "simulationTrialNoiseSd",
+    "participantEffectSd",
+    "sessionConditionNoiseSd",
+    "blockNoiseSd",
 )
+
+DRIFT_KEY = "driftAprimeRelativeChange"
 
 
 def parse_counts(value, label):
@@ -68,18 +73,35 @@ def mean(values):
     return statistics.fmean(values) if values else 0.0
 
 
-def generate(seed, participants, trials_per_block, effect, warm_up, noise):
+def generate(
+    seed,
+    participants,
+    trials_per_block,
+    effect,
+    warm_up,
+    noise,
+    participant_effect_sd,
+    session_condition_noise_sd,
+    block_noise_sd,
+    drift,
+):
     """Synthetic sessions: paired A/D blocks sharing participant/session noise.
 
     ``trials_per_block`` is the number of analysed trials. The generator also
     writes the protocol's first-16 adaptation trials, which the analysis
     excludes, so the analysed block has exactly that many trials.
+
+    ``effect`` is the planted relative throughput change. Each participant's
+    true effect is ``effect + N(0, participant_effect_sd)`` and may be negative.
+    Session-condition and block multipliers add noise at those levels. A′ is
+    copied from A with its movement time multiplied by ``1 + drift``, so a
+    positive drift is slower A′ (fatigue) and a negative one is faster (learning).
     """
     (
         participant_noise,
         session_noise,
         trial_noise,
-    ) = noise
+    ) = noise[:3]
 
     rng = random.Random(seed)
     start = dt.datetime(2026, 1, 1, 9, 0, 0, tzinfo=dt.timezone.utc)
@@ -89,15 +111,33 @@ def generate(seed, participants, trials_per_block, effect, warm_up, noise):
     for participant_index in range(participants):
         participant = f"p{participant_index + 1}"
         participant_factor = rng.lognormvariate(0, participant_noise)
+        participant_effect = (
+            rng.gauss(0, participant_effect_sd)
+            if participant_effect_sd > 0
+            else 0.0
+        )
+        true_effect = max(effect + participant_effect, -0.9)
 
         for session_index in range(4):
             session = f"{participant}-s{session_index + 1}"
             session_factor = rng.lognormvariate(0, session_noise)
+            baseline_rows = []
 
             for condition, block_index in (("a", 1), ("d", 2)):
                 factor = (
-                    1.0 if condition == "a" else 1.0 / (1.0 + effect)
+                    1.0 if condition == "a" else 1.0 / (1.0 + true_effect)
                 )
+                condition_noise = (
+                    rng.lognormvariate(0, session_condition_noise_sd)
+                    if session_condition_noise_sd > 0
+                    else 1.0
+                )
+                block_noise = (
+                    rng.lognormvariate(0, block_noise_sd)
+                    if block_noise_sd > 0
+                    else 1.0
+                )
+                block_rows = []
 
                 for trial in range(warm_up + trials_per_block):
                     sector = trial % 8
@@ -107,6 +147,8 @@ def generate(seed, participants, trials_per_block, effect, warm_up, noise):
                         * participant_factor
                         * session_factor
                         * factor
+                        * condition_noise
+                        * block_noise
                         * rng.lognormvariate(0, trial_noise)
                     )
                     error = (
@@ -119,35 +161,49 @@ def generate(seed, participants, trials_per_block, effect, warm_up, noise):
                         seconds=block_index * 120 + trial,
                     )
 
-                    observations.append(
-                        {
-                            "sessionId": session,
-                            "participantId": participant,
-                            "gameId": "uam-lab",
-                            "scenarioId": "2d-flick-grid",
-                            "timestampUtc": timestamp.isoformat().replace(
-                                "+00:00", "Z"
-                            ),
-                            "directionDegrees": sector * 45.0,
-                            "speedPixelsPerSecond": distance
-                            / (movement / 1000.0),
-                            "signedErrorRatio": error,
-                            "acquisitionTimeMs": movement,
-                            "hit": True,
-                            "movementKind": "flick",
-                            "condition": condition,
-                            "studyPhase": "experimental",
-                            "isReturnToBaseline": False,
-                            "isWarmUp": False,
-                            "blockIndex": block_index,
-                            "trialIndex": trial,
-                            "studyId": "uam-v0.4",
-                            "gainWindowMilliseconds": 40,
-                            "targetDistancePixels": distance,
-                            "targetDiameterPixels": 20,
-                            "appliedGains": analyze_gains(condition),
-                        }
-                    )
+                    row = {
+                        "sessionId": session,
+                        "participantId": participant,
+                        "gameId": "uam-lab",
+                        "scenarioId": "2d-flick-grid",
+                        "timestampUtc": timestamp.isoformat().replace(
+                            "+00:00", "Z"
+                        ),
+                        "directionDegrees": sector * 45.0,
+                        "speedPixelsPerSecond": distance / (movement / 1000.0),
+                        "signedErrorRatio": error,
+                        "acquisitionTimeMs": movement,
+                        "hit": True,
+                        "movementKind": "flick",
+                        "condition": condition,
+                        "studyPhase": "experimental",
+                        "isReturnToBaseline": False,
+                        "isWarmUp": False,
+                        "blockIndex": block_index,
+                        "trialIndex": trial,
+                        "studyId": "uam-v0.4",
+                        "gainWindowMilliseconds": 40,
+                        "targetDistancePixels": distance,
+                        "targetDiameterPixels": 20,
+                        "appliedGains": analyze_gains(condition),
+                    }
+                    observations.append(row)
+                    block_rows.append(row)
+
+                if condition == "a":
+                    baseline_rows = block_rows
+
+            for row in baseline_rows:
+                drifted = dict(row)
+                drifted["isReturnToBaseline"] = True
+                drifted["blockIndex"] = 5
+                drifted["acquisitionTimeMs"] = row["acquisitionTimeMs"] * (
+                    1.0 + drift
+                )
+                drifted["speedPixelsPerSecond"] = row[
+                    "targetDistancePixels"
+                ] / (drifted["acquisitionTimeMs"] / 1000.0)
+                observations.append(drifted)
 
     return observations
 
@@ -205,6 +261,10 @@ def run_task(task):
         noise,
         iterations,
         seed,
+        participant_effect_sd,
+        session_condition_noise_sd,
+        block_noise_sd,
+        drift,
     ) = task
 
     raw = generate(
@@ -214,6 +274,10 @@ def run_task(task):
         planted,
         warm_up,
         noise,
+        participant_effect_sd,
+        session_condition_noise_sd,
+        block_noise_sd,
+        drift,
     )
 
     return run_once(raw, warm_up, iterations, seed)
@@ -247,18 +311,29 @@ def run_tasks(tasks, jobs):
         return list(pool.imap(run_task, tasks))
 
 
-def read_noise(config):
+def read_simulation_terms(config):
     missing = [key for key in NOISE_KEYS if key not in config]
 
     if missing:
         raise SystemExit("config is missing: " + ", ".join(missing))
 
+    if DRIFT_KEY not in config:
+        raise SystemExit(f"config is missing: {DRIFT_KEY}")
+
     noise = tuple(float(config[key]) for key in NOISE_KEYS)
 
     if any(not math.isfinite(value) or value < 0 for value in noise):
-        raise SystemExit("simulation noise SDs must be finite and non-negative")
+        raise SystemExit(
+            "simulation noise and participant-effect SDs must be finite and "
+            "non-negative"
+        )
 
-    return noise
+    drift = float(config[DRIFT_KEY])
+
+    if not math.isfinite(drift):
+        raise SystemExit("the A′ drift term must be finite")
+
+    return noise, drift
 
 
 def main(argv=None):
@@ -310,7 +385,7 @@ def main(argv=None):
         if key not in config:
             raise SystemExit(f"config is missing: {key}")
 
-    noise = read_noise(config)
+    noise, drift = read_simulation_terms(config)
     smallest = (
         args.smallest_effect
         if args.smallest_effect is not None
@@ -346,6 +421,10 @@ def main(argv=None):
                             noise,
                             args.bootstrap_iterations,
                             base_seed + index,
+                            noise[3],
+                            noise[4],
+                            noise[5],
+                            drift,
                         )
                     )
 
@@ -405,7 +484,11 @@ def main(argv=None):
             "participant": noise[0],
             "session": noise[1],
             "trial": noise[2],
+            "participantEffect": noise[3],
+            "sessionCondition": noise[4],
+            "block": noise[5],
         },
+        "driftAprimeRelativeChange": drift,
         "criteria": {
             "p95ExcludesZero": "95% interval of the hierarchical bootstrap "
             "excludes zero",
