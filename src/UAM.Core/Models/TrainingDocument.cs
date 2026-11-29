@@ -57,6 +57,18 @@ public sealed record TrainingDocument
 
     public int? LatinSquareRow { get; init; }
 
+    /// <summary>
+    /// Study identifier the data belongs to (for example
+    /// <see cref="StudyIds.UamV04"/>). Null for pre-v0.4 data.
+    /// </summary>
+    public string? StudyId { get; init; }
+
+    /// <summary>
+    /// Trailing window, in milliseconds, used to select a gain for a movement
+    /// sample. Must be positive when present.
+    /// </summary>
+    public double? GainWindowMilliseconds { get; init; }
+
     public HardwareMetadata? Hardware { get; init; }
 
     public DisplayMetadata? Display { get; init; }

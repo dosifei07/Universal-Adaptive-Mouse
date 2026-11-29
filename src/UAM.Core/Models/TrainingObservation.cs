@@ -76,6 +76,12 @@ public sealed record TrainingObservation
 
     public int? LatinSquareRow { get; init; }
 
+    /// <summary>Study identifier the row belongs to; null for legacy data.</summary>
+    public string? StudyId { get; init; }
+
+    /// <summary>Gain-selection window in milliseconds; null when not recorded.</summary>
+    public double? GainWindowMilliseconds { get; init; }
+
     /// <summary>Distance from the trial start to the target centre.</summary>
     public double? TargetDistancePixels { get; init; }
 

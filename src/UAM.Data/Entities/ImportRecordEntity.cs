@@ -22,6 +22,10 @@ public sealed class ImportRecordEntity
 
     public int BlockIndex { get; set; }
 
+    public string? StudyId { get; set; }
+
+    public double? GainWindowMilliseconds { get; set; }
+
     public string ContentHash { get; set; } = "";
 
     public string CaptureMethod { get; set; } = "";

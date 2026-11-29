@@ -79,6 +79,12 @@ public sealed record LabSessionCapture
 
     public int? LatinSquareRow { get; init; }
 
+    /// <summary>Study identifier; null for pre-v0.4 captures.</summary>
+    public string? StudyId { get; init; }
+
+    /// <summary>Gain-selection window in milliseconds.</summary>
+    public double? GainWindowMilliseconds { get; init; }
+
     public HardwareMetadata? Hardware { get; init; }
 
     public DisplayMetadata? Display { get; init; }
@@ -255,6 +261,8 @@ public sealed class LabSessionEngine
             GainsHash = gainsHash,
             RandomSeed = capture.RandomSeed,
             LatinSquareRow = capture.LatinSquareRow,
+            StudyId = capture.StudyId,
+            GainWindowMilliseconds = capture.GainWindowMilliseconds,
             Hardware = capture.Hardware,
             Display = capture.Display,
             Observations = trials
@@ -347,6 +355,8 @@ public sealed class LabSessionEngine
             GainsHash = resolved.AppliedGains?.ComputeHash(),
             RandomSeed = capture.RandomSeed,
             LatinSquareRow = capture.LatinSquareRow,
+            StudyId = capture.StudyId,
+            GainWindowMilliseconds = capture.GainWindowMilliseconds,
             TargetDistancePixels = targetDistance,
             TargetDiameterPixels = target.Radius * 2.0
         };

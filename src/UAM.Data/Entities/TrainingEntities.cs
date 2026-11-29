@@ -14,6 +14,11 @@ public sealed class TrainingSessionEntity
 
     public string ScenarioId { get; set; } = "";
 
+    /// <summary>Study id shared by the session's v0.4 rows.</summary>
+    public string? StudyId { get; set; }
+
+    public double? GainWindowMilliseconds { get; set; }
+
     public DateTime FirstObservationUtc { get; set; }
 
     public DateTime LastObservationUtc { get; set; }
@@ -67,6 +72,10 @@ public sealed class TrainingObservationEntity
     public long? RandomSeed { get; set; }
 
     public int? LatinSquareRow { get; set; }
+
+    public string? StudyId { get; set; }
+
+    public double? GainWindowMilliseconds { get; set; }
 
     public double? TargetDistancePixels { get; set; }
 

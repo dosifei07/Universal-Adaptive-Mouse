@@ -4,6 +4,13 @@ using System.Text;
 
 namespace UAM.Core.Models;
 
+/// <summary>Well-known study identifiers recorded on study data.</summary>
+public static class StudyIds
+{
+    /// <summary>The v0.4 directional and velocity sensitivity study.</summary>
+    public const string UamV04 = "uam-v0.4";
+}
+
 /// <summary>
 /// The conditions used by the v0.4 within-subject protocol. A is the original
 /// sensitivity, B is directional only, C is speed only, D combines both, and N

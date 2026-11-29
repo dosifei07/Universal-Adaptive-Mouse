@@ -156,6 +156,30 @@ public sealed class TrainingStore : IAsyncDisposable
         ADD COLUMN "TargetDiameterPixels" REAL NULL;
         """,
         """
+        ALTER TABLE "TrainingSessions"
+        ADD COLUMN "StudyId" TEXT NULL;
+        """,
+        """
+        ALTER TABLE "TrainingSessions"
+        ADD COLUMN "GainWindowMilliseconds" REAL NULL;
+        """,
+        """
+        ALTER TABLE "TrainingObservations"
+        ADD COLUMN "StudyId" TEXT NULL;
+        """,
+        """
+        ALTER TABLE "TrainingObservations"
+        ADD COLUMN "GainWindowMilliseconds" REAL NULL;
+        """,
+        """
+        ALTER TABLE "ImportRecords"
+        ADD COLUMN "StudyId" TEXT NULL;
+        """,
+        """
+        ALTER TABLE "ImportRecords"
+        ADD COLUMN "GainWindowMilliseconds" REAL NULL;
+        """,
+        """
         DROP INDEX IF EXISTS
             "IX_ImportRecords_Provider_SourceSessionId_ContentHash";
         """,
@@ -254,6 +278,8 @@ public sealed class TrainingStore : IAsyncDisposable
                     SessionId = sessionId,
                     GameId = gameId,
                     ScenarioId = group.First().ScenarioId,
+                    StudyId = group.First().StudyId,
+                    GainWindowMilliseconds = group.First().GainWindowMilliseconds,
                     FirstObservationUtc = first,
                     LastObservationUtc = last,
                     ObservationCount = group.Count()
@@ -263,6 +289,10 @@ public sealed class TrainingStore : IAsyncDisposable
             }
             else
             {
+                session.StudyId ??= group.First().StudyId;
+                session.GainWindowMilliseconds ??=
+                    group.First().GainWindowMilliseconds;
+
                 session.FirstObservationUtc =
                     first < session.FirstObservationUtc
                         ? first
@@ -302,6 +332,8 @@ public sealed class TrainingStore : IAsyncDisposable
                     GainsHash = observation.GainsHash,
                     RandomSeed = observation.RandomSeed,
                     LatinSquareRow = observation.LatinSquareRow,
+                    StudyId = observation.StudyId,
+                    GainWindowMilliseconds = observation.GainWindowMilliseconds,
                     TargetDistancePixels = observation.TargetDistancePixels,
                     TargetDiameterPixels = observation.TargetDiameterPixels
                 });
@@ -361,6 +393,8 @@ public sealed class TrainingStore : IAsyncDisposable
             GainsHash = x.GainsHash,
             RandomSeed = x.RandomSeed,
             LatinSquareRow = x.LatinSquareRow,
+            StudyId = x.StudyId,
+            GainWindowMilliseconds = x.GainWindowMilliseconds,
             TargetDistancePixels = x.TargetDistancePixels,
             TargetDiameterPixels = x.TargetDiameterPixels
         };
@@ -377,6 +411,8 @@ public sealed class TrainingStore : IAsyncDisposable
                 SessionId = x.SessionId,
                 GameId = x.GameId,
                 ScenarioId = x.ScenarioId,
+                StudyId = x.StudyId,
+                GainWindowMilliseconds = x.GainWindowMilliseconds,
                 FirstObservationUtc = x.FirstObservationUtc,
                 LastObservationUtc = x.LastObservationUtc,
                 ObservationCount = x.ObservationCount
@@ -408,6 +444,8 @@ public sealed class TrainingStore : IAsyncDisposable
                 SessionId = x.SessionId,
                 GameId = x.GameId,
                 ScenarioId = x.ScenarioId,
+                StudyId = x.StudyId,
+                GainWindowMilliseconds = x.GainWindowMilliseconds,
                 FirstObservationUtc = x.FirstObservationUtc,
                 LastObservationUtc = x.LastObservationUtc,
                 ObservationCount = x.ObservationCount
@@ -692,6 +730,8 @@ public sealed class TrainingStore : IAsyncDisposable
             StudyPhase = record.StudyPhase,
             IsReturnToBaseline = record.IsReturnToBaseline,
             BlockIndex = record.BlockIndex,
+            StudyId = record.StudyId,
+            GainWindowMilliseconds = record.GainWindowMilliseconds,
             ContentHash = record.ContentHash,
             CaptureMethod = record.CaptureMethod,
             ObservationCount = record.ObservationCount,
@@ -802,6 +842,8 @@ public sealed class TrainingStore : IAsyncDisposable
             StudyPhase = entity.StudyPhase,
             IsReturnToBaseline = entity.IsReturnToBaseline,
             BlockIndex = entity.BlockIndex,
+            StudyId = entity.StudyId,
+            GainWindowMilliseconds = entity.GainWindowMilliseconds,
             ContentHash = entity.ContentHash,
             CaptureMethod = entity.CaptureMethod,
             ObservationCount = entity.ObservationCount,

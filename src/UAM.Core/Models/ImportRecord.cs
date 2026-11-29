@@ -61,6 +61,12 @@ public sealed record ImportRecord
 
     public int BlockIndex { get; init; }
 
+    /// <summary>Study identifier recorded on the imported document.</summary>
+    public string? StudyId { get; init; }
+
+    /// <summary>Gain-selection window recorded on the imported document.</summary>
+    public double? GainWindowMilliseconds { get; init; }
+
     /// <summary>Lower-case SHA-256 of the exact document content.</summary>
     public required string ContentHash { get; init; }
 

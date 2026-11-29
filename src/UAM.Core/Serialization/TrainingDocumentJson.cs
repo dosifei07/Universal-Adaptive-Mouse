@@ -212,6 +212,10 @@ public static class TrainingDocumentJson
                 "The document claims an adjusted condition without recorded gains.");
         }
 
+        ValidateGainWindow(
+            document.GainWindowMilliseconds,
+            "The document");
+
         ValidateStudyBlock(
             document.Condition,
             document.StudyPhase,
@@ -242,11 +246,33 @@ public static class TrainingDocumentJson
                     $"{observation.Condition} without recorded gains.");
             }
 
+            ValidateGainWindow(
+                observation.GainWindowMilliseconds,
+                $"Observation '{observation.SessionId}'");
+
             ValidateStudyBlock(
                 observation.Condition,
                 observation.StudyPhase,
                 observation.AppliedGains,
                 $"Observation '{observation.SessionId}'");
+        }
+    }
+
+    /// <summary>
+    /// Protocol section 14.1: a recorded gain-selection window must be a
+    /// positive, finite number of milliseconds.
+    /// </summary>
+    private static void ValidateGainWindow(double? window, string label)
+    {
+        if (window is null)
+        {
+            return;
+        }
+
+        if (!double.IsFinite(window.Value) || window.Value <= 0)
+        {
+            throw new JsonException(
+                $"{label} records an invalid gain window: {window.Value}.");
         }
     }
 
@@ -351,7 +377,11 @@ public static class TrainingDocumentJson
                     GainsHash = hash,
                     RandomSeed = observation.RandomSeed ?? document.RandomSeed,
                     LatinSquareRow =
-                        observation.LatinSquareRow ?? document.LatinSquareRow
+                        observation.LatinSquareRow ?? document.LatinSquareRow,
+                    StudyId = observation.StudyId ?? document.StudyId,
+                    GainWindowMilliseconds =
+                        observation.GainWindowMilliseconds ??
+                        document.GainWindowMilliseconds
                 };
             })
             .ToList();

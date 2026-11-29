@@ -181,6 +181,8 @@ public sealed class ImportService : IImportService
                 StudyPhase = document.StudyPhase,
                 IsReturnToBaseline = document.IsReturnToBaseline,
                 BlockIndex = document.BlockIndex,
+                StudyId = document.StudyId,
+                GainWindowMilliseconds = document.GainWindowMilliseconds,
                 ContentHash = contentHash,
                 CaptureMethod = document.CaptureMethod,
                 ObservationCount = save.SavedCount,
