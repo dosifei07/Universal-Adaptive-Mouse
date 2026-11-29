@@ -131,6 +131,63 @@ public sealed class V04MotionGainTests
     }
 
     [Fact]
+    public void Apply_UsesNeutralGain_WhenWindowedMovementIsBelowTheMinimum()
+    {
+        var transform = new MotionGainTransform(
+            Gains(Enumerable.Range(0, 8).ToDictionary(x => x, _ => 2.0)),
+            windowMilliseconds: 40,
+            minimumWindowMovementPixels: 1.0);
+
+        var result = transform.Apply(0.6, 0, 0.005);
+
+        // Net movement of 0.6 px is quantization noise, so no gain applies.
+        Assert.Equal(new LabPoint(0, 0), result);
+    }
+
+    [Fact]
+    public void Apply_AppliesTheGain_AtTheConfiguredMinimumMovement()
+    {
+        var transform = new MotionGainTransform(
+            Gains(Enumerable.Range(0, 8).ToDictionary(x => x, _ => 2.0)),
+            windowMilliseconds: 40,
+            minimumWindowMovementPixels: 1.0);
+
+        var result = transform.Apply(1.0, 0, 0.005);
+
+        Assert.Equal(new LabPoint(2, 0), result);
+    }
+
+    [Fact]
+    public void Constructor_RejectsANegativeMinimumMovement()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new MotionGainTransform(
+                LabGainSet.Neutral(),
+                minimumWindowMovementPixels: -1));
+    }
+
+    [Fact]
+    public void Apply_ProratesASampleThatStraddlesTheWindowStart()
+    {
+        // One 100 ms sample of 20 px: only its final 40 ms are inside the
+        // trailing window, so the speed is 8 px / 40 ms = 200 px/s (Slow).
+        // Counting the whole sample would give 20 px / 40 ms = 500 px/s
+        // (Medium) and skip the Slow-only gain.
+        var transform = new MotionGainTransform(
+            Gains(speed: new Dictionary<SpeedBand, double>
+            {
+                [SpeedBand.Slow] = 2.0,
+                [SpeedBand.Medium] = 1.0,
+                [SpeedBand.Fast] = 1.0
+            }),
+            windowMilliseconds: 40);
+
+        var result = transform.Apply(20, 0, 0.1);
+
+        Assert.Equal(new LabPoint(40, 0), result);
+    }
+
+    [Fact]
     public void Reset_ClearsWindowHistoryAndSubPixelCarry()
     {
         var transform = new MotionGainTransform(

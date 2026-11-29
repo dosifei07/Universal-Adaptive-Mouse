@@ -113,6 +113,77 @@ public sealed class V04NegativeControlTests
         Assert.Equal(expected.ComputeHash(), block.AppliedGains.ComputeHash());
     }
 
+    [Fact]
+    public void ParticipantPlan_AssignsNegativeControlToExactlyOneOfFourSessions()
+    {
+        for (var seed = 0; seed < 128; seed++)
+        {
+            var sessions = LabSessionGenerator.PlanParticipantSessions(seed);
+
+            Assert.Equal(4, sessions.Count);
+            Assert.Equal([1, 2, 3, 4], sessions.Select(x => x.SessionNumber).ToArray());
+            Assert.Equal(
+                [0, 1, 2, 3],
+                sessions.Select(x => x.LatinSquareRow).Order().ToArray());
+            Assert.Single(sessions, x => x.IncludesNegativeControl);
+        }
+    }
+
+    [Fact]
+    public void ParticipantPlan_IsDeterministicAndCanPickEverySession()
+    {
+        Assert.Equal(
+            DescribeParticipantPlan(LabSessionGenerator.PlanParticipantSessions(99)),
+            DescribeParticipantPlan(LabSessionGenerator.PlanParticipantSessions(99)));
+
+        var chosen = new HashSet<int>();
+
+        for (var seed = 0; seed < 256; seed++)
+        {
+            chosen.Add(LabSessionGenerator
+                .PlanParticipantSessions(seed)
+                .Single(x => x.IncludesNegativeControl)
+                .SessionNumber);
+        }
+
+        Assert.Equal([1, 2, 3, 4], chosen.Order().ToArray());
+        Assert.NotEqual(
+            DescribeParticipantPlan(LabSessionGenerator.PlanParticipantSessions(1)),
+            DescribeParticipantPlan(LabSessionGenerator.PlanParticipantSessions(2)));
+    }
+
+    [Fact]
+    public void ParticipantPlan_NegativeControlSessionPutsNInOneOfItsBlocks()
+    {
+        var generator = new LabSessionGenerator();
+
+        for (var seed = 0; seed < 32; seed++)
+        {
+            var sessions = LabSessionGenerator.PlanParticipantSessions(seed);
+
+            foreach (var session in sessions)
+            {
+                var plan = generator.Generate(
+                    $"participant-{seed}-{session.SessionNumber}",
+                    Options(
+                        session.LatinSquareRow,
+                        seed * 31 + session.SessionNumber,
+                        session.IncludesNegativeControl));
+
+                Assert.Equal(
+                    session.IncludesNegativeControl ? 1 : 0,
+                    plan.Blocks.Count(x => x.Condition == StudyCondition.N));
+            }
+        }
+    }
+
+    private static string DescribeParticipantPlan(
+        IReadOnlyList<LabParticipantSessionPlan> sessions)
+    {
+        return string.Join('|', sessions.Select(x =>
+            $"{x.SessionNumber}:{x.LatinSquareRow}:{x.IncludesNegativeControl}"));
+    }
+
     private static IReadOnlyList<string> TargetSequence(LabSessionPlan plan)
     {
         return plan.Blocks

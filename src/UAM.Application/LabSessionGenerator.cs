@@ -96,6 +96,21 @@ public sealed record LabPlannedBlock
 }
 
 /// <summary>
+/// One of a participant's four experimental sessions. Condition N is assigned
+/// to exactly one of them (protocol section 3.3).
+/// </summary>
+public sealed record LabParticipantSessionPlan
+{
+    /// <summary>1-based position in the participant's schedule.</summary>
+    public required int SessionNumber { get; init; }
+
+    public required int LatinSquareRow { get; init; }
+
+    /// <summary>True for the single session that runs the negative control.</summary>
+    public required bool IncludesNegativeControl { get; init; }
+}
+
+/// <summary>
 /// A deterministic plan for one Lab session. Generating twice from the same
 /// seed and options yields an identical plan, so a stored seed is enough to
 /// regenerate a session exactly.
@@ -107,6 +122,10 @@ public sealed record LabSessionPlan
     public required long Seed { get; init; }
 
     public required int LatinSquareRow { get; init; }
+
+    public string? StudyId { get; init; }
+
+    public double? GainWindowMilliseconds { get; init; }
 
     public int? NegativeControlBlockIndex { get; init; }
 
@@ -129,6 +148,38 @@ public sealed class LabSessionGenerator
     /// stream means the target sequences are identical with and without N.
     /// </summary>
     private const long NegativeControlStreamSalt = 0x4E434E54524C0001L;
+
+    /// <summary>
+    /// Separate salt for choosing which of a participant's four sessions runs
+    /// the negative control, so that choice cannot disturb the row order.
+    /// </summary>
+    private const long NegativeControlSessionStreamSalt = 0x4E43534553530002L;
+
+    /// <summary>
+    /// Assigns the four Williams rows to a participant's four experimental
+    /// sessions and picks exactly one session to include condition N. The
+    /// session choice comes from its own seeded stream, so it is independent
+    /// of the row order and of every target sequence (protocol section 3.4).
+    /// </summary>
+    public static IReadOnlyList<LabParticipantSessionPlan> PlanParticipantSessions(
+        long seed)
+    {
+        var rows = LabLatinSquare.ShuffledRowOrder(seed);
+
+        var stream = new SeededRandom(
+            unchecked(seed ^ NegativeControlSessionStreamSalt));
+
+        var negativeSession = stream.NextInt(rows.Count) + 1;
+
+        return rows
+            .Select((row, index) => new LabParticipantSessionPlan
+            {
+                SessionNumber = index + 1,
+                LatinSquareRow = row,
+                IncludesNegativeControl = index + 1 == negativeSession
+            })
+            .ToList();
+    }
 
     /// <summary>
     /// Draws the single block that condition N replaces from its own seeded
@@ -225,6 +276,9 @@ public sealed class LabSessionGenerator
             SessionId = sessionId,
             Seed = options.Seed,
             LatinSquareRow = options.LatinSquareRow,
+            StudyId = StudyIds.UamV04,
+            GainWindowMilliseconds =
+                MotionGainTransform.DefaultWindowMilliseconds,
             NegativeControlBlockIndex = negativeBlock,
             Blocks = blocks
         };
@@ -277,6 +331,9 @@ public sealed class LabSessionGenerator
             SessionId = sessionId,
             Seed = seed,
             LatinSquareRow = options.LatinSquareRow,
+            StudyId = StudyIds.UamV04,
+            GainWindowMilliseconds =
+                MotionGainTransform.DefaultWindowMilliseconds,
             Blocks = blocks
         };
     }
@@ -338,6 +395,8 @@ public sealed class LabSessionGenerator
             StartedUtc = startedUtc,
             RandomSeed = plan.Seed,
             LatinSquareRow = plan.LatinSquareRow,
+            StudyId = plan.StudyId,
+            GainWindowMilliseconds = plan.GainWindowMilliseconds,
             Hardware = hardware,
             Display = display,
             IsPlannedTemplate = true,
