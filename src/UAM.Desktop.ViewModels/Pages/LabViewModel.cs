@@ -24,6 +24,9 @@ public sealed class LabViewModel : ObservableObject
     private readonly Stopwatch _clock = new();
     private readonly List<LabTarget> _targets = [];
     private readonly List<LabTrial> _trials = [];
+    private readonly List<LabPlannedTrial> _plannedTrials = [];
+    private readonly Dictionary<int, LabPlannedBlock> _plannedBlocks = [];
+    private LabSessionPlan? _plan;
 
     private int _currentIndex;
     private LabPoint _previousPoint = new(CanvasWidth / 2, CanvasHeight / 2);
@@ -117,6 +120,51 @@ public sealed class LabViewModel : ObservableObject
 
     public string SessionId => _sessionId;
 
+    /// <summary>True when this run follows a generated v0.4 protocol plan.</summary>
+    public bool IsProtocolSession => _plan is not null;
+
+    public int TargetCount => _targets.Count;
+
+    public int BlockCount => _plannedBlocks.Count;
+
+    /// <summary>
+    /// The condition label for the current target. <see cref="LabParticipantDisplay"/>
+    /// keeps it empty during the experimental phase.
+    /// </summary>
+    public string CurrentConditionLabel
+    {
+        get
+        {
+            var block = CurrentBlock;
+
+            return block is null ||
+                   !LabParticipantDisplay.CanShowCondition(block.StudyPhase)
+                ? string.Empty
+                : StudyConditions.Label(
+                    block.Condition,
+                    block.IsReturnToBaseline);
+        }
+    }
+
+    public string CurrentGainLabel
+    {
+        get
+        {
+            var block = CurrentBlock;
+
+            return block is null ||
+                   !LabParticipantDisplay.CanShowGains(block.StudyPhase)
+                ? string.Empty
+                : $"gains {block.AppliedGains.ComputeHash()[..8]}";
+        }
+    }
+
+    public bool IsConditionVisible => CurrentBlock is { } block &&
+        LabParticipantDisplay.CanShowCondition(block.StudyPhase);
+
+    public bool IsGainValuesVisible => CurrentBlock is { } block &&
+        LabParticipantDisplay.CanShowGains(block.StudyPhase);
+
     public int TrialCount => _trials.Count;
 
     public int HitCount => _trials.Count(x => x.Hit);
@@ -173,19 +221,9 @@ public sealed class LabViewModel : ObservableObject
                 "A lab session needs at least one target.");
         }
 
-        _targets.Clear();
-        _trials.Clear();
-        Targets.Clear();
-        _lastResult = null;
-        _currentIndex = 0;
-        _previousEndMs = 0;
-        _previousPoint = new LabPoint(CanvasWidth / 2, CanvasHeight / 2);
-        _sessionId = $"lab-{DateTime.UtcNow:yyyyMMddHHmmss}-{Guid.NewGuid():N}"[..28];
-        _startedUtc = DateTime.UtcNow;
-        _clock.Restart();
-
         var centerX = CanvasWidth / 2;
         var centerY = CanvasHeight / 2;
+        var targets = new List<LabTarget>(targetCount);
 
         for (var index = 0; index < targetCount; index++)
         {
@@ -193,14 +231,104 @@ public sealed class LabViewModel : ObservableObject
             // different movement distances without pretending to model 3D aim.
             var angle = (index * 137.5) * Math.PI / 180.0;
             var radius = index % 3 == 0 ? 70 : 150;
-            var target = new LabTarget
+
+            targets.Add(new LabTarget
             {
                 Index = index,
                 X = centerX + Math.Cos(angle) * radius,
                 Y = centerY + Math.Sin(angle) * radius,
                 Radius = TargetRadius
-            };
+            });
+        }
 
+        BeginSession(
+            $"lab-{DateTime.UtcNow:yyyyMMddHHmmss}-{Guid.NewGuid():N}"[..28],
+            DateTime.UtcNow,
+            targets,
+            plan: null,
+            plannedTrials: [],
+            plannedBlocks: new Dictionary<int, LabPlannedBlock>());
+    }
+
+    /// <summary>
+    /// Starts a generated v0.4 protocol session. Experimental plans carry
+    /// adjusted conditions, so they require explicit consent for this session;
+    /// the participant never sees the condition or the gains.
+    /// </summary>
+    public void StartPlannedSession(
+        LabSessionPlan plan,
+        string participantId,
+        bool participantConsented)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentException.ThrowIfNullOrWhiteSpace(participantId);
+
+        if (!CanStart)
+        {
+            return;
+        }
+
+        var blocks = plan.Blocks.ToList();
+        var entries = blocks
+            .SelectMany(block => block.Trials.Select(trial => (Block: block, Trial: trial)))
+            .ToList();
+
+        if (entries.Count == 0)
+        {
+            throw new ArgumentException(
+                "The planned session contains no trials.",
+                nameof(plan));
+        }
+
+        if (!participantConsented &&
+            blocks.Any(x => StudyConditions.IsAdjusted(x.Condition)))
+        {
+            throw new InvalidOperationException(
+                "An experimental session requires explicit participant " +
+                "consent for this session.");
+        }
+
+        BeginSession(
+            plan.SessionId,
+            DateTime.UtcNow,
+            entries.Select(x => x.Trial.Target).ToList(),
+            plan,
+            entries.Select(x => x.Trial).ToList(),
+            blocks.ToDictionary(x => x.BlockIndex));
+    }
+
+    private void BeginSession(
+        string sessionId,
+        DateTime startedUtc,
+        IReadOnlyList<LabTarget> targets,
+        LabSessionPlan? plan,
+        IReadOnlyList<LabPlannedTrial> plannedTrials,
+        IReadOnlyDictionary<int, LabPlannedBlock> plannedBlocks)
+    {
+        _targets.Clear();
+        _trials.Clear();
+        _plannedTrials.Clear();
+        _plannedBlocks.Clear();
+        Targets.Clear();
+
+        _plan = plan;
+        _plannedTrials.AddRange(plannedTrials);
+
+        foreach (var pair in plannedBlocks)
+        {
+            _plannedBlocks[pair.Key] = pair.Value;
+        }
+
+        _lastResult = null;
+        _currentIndex = 0;
+        _previousEndMs = 0;
+        _previousPoint = new LabPoint(CanvasWidth / 2, CanvasHeight / 2);
+        _sessionId = sessionId;
+        _startedUtc = startedUtc;
+        _clock.Restart();
+
+        foreach (var target in targets)
+        {
             _targets.Add(target);
             Targets.Add(new LabTargetMarkerViewModel(target));
         }
@@ -209,6 +337,9 @@ public sealed class LabViewModel : ObservableObject
         ErrorMessage = string.Empty;
         IsRunning = true;
         OnPropertyChanged(nameof(CurrentTarget));
+        OnPropertyChanged(nameof(TargetCount));
+        OnPropertyChanged(nameof(BlockCount));
+        OnPropertyChanged(nameof(IsProtocolSession));
         RaiseTargetChanged();
         RaiseProgressChanged();
     }
@@ -230,8 +361,11 @@ public sealed class LabViewModel : ObservableObject
         var hit = Math.Sqrt(dx * dx + dy * dy) <= target.Radius;
 
         var endMs = Math.Max(_clock.Elapsed.TotalMilliseconds, 1);
+        var planned = _currentIndex < _plannedTrials.Count
+            ? _plannedTrials[_currentIndex]
+            : null;
 
-        _trials.Add(new LabTrial
+        var trial = new LabTrial
         {
             Target = target,
             Start = _previousPoint,
@@ -239,7 +373,24 @@ public sealed class LabViewModel : ObservableObject
             StartMilliseconds = _previousEndMs,
             EndMilliseconds = endMs,
             Hit = hit
-        });
+        };
+
+        if (planned is not null &&
+            _plannedBlocks.TryGetValue(planned.BlockIndex, out var block))
+        {
+            trial = trial with
+            {
+                Condition = block.Condition,
+                StudyPhase = block.StudyPhase,
+                IsReturnToBaseline = block.IsReturnToBaseline,
+                IsWarmUp = block.IsWarmUp,
+                BlockIndex = block.BlockIndex,
+                TrialIndex = planned.TrialIndex,
+                AppliedGains = block.AppliedGains
+            };
+        }
+
+        _trials.Add(trial);
 
         _previousEndMs = endMs;
         _previousPoint = new LabPoint(x, y);
@@ -298,6 +449,10 @@ public sealed class LabViewModel : ObservableObject
                 GameId = "uam-lab",
                 ScenarioId = "2d-flick-grid",
                 StartedUtc = _startedUtc,
+                RandomSeed = _plan?.Seed,
+                LatinSquareRow = _plan?.LatinSquareRow,
+                StudyId = _plan?.StudyId,
+                GainWindowMilliseconds = _plan?.GainWindowMilliseconds,
                 Trials = _trials.ToList()
             };
 
@@ -327,6 +482,9 @@ public sealed class LabViewModel : ObservableObject
         _clock.Reset();
         _targets.Clear();
         _trials.Clear();
+        _plannedTrials.Clear();
+        _plannedBlocks.Clear();
+        _plan = null;
         Targets.Clear();
         _currentIndex = 0;
         _previousEndMs = 0;
@@ -338,11 +496,31 @@ public sealed class LabViewModel : ObservableObject
         ErrorMessage = string.Empty;
 
         OnPropertyChanged(nameof(CurrentTarget));
+        OnPropertyChanged(nameof(TargetCount));
+        OnPropertyChanged(nameof(BlockCount));
+        OnPropertyChanged(nameof(IsProtocolSession));
         RaiseTargetChanged();
         RaiseProgressChanged();
         OnPropertyChanged(nameof(TrialCount));
         OnPropertyChanged(nameof(HitCount));
         OnPropertyChanged(nameof(HitRateText));
+    }
+
+    private LabPlannedBlock? CurrentBlock
+    {
+        get
+        {
+            if (_currentIndex < 0 || _currentIndex >= _plannedTrials.Count)
+            {
+                return null;
+            }
+
+            return _plannedBlocks.TryGetValue(
+                _plannedTrials[_currentIndex].BlockIndex,
+                out var block)
+                ? block
+                : null;
+        }
     }
 
     private double _previousEndMs;
@@ -357,12 +535,17 @@ public sealed class LabViewModel : ObservableObject
         OnPropertyChanged(nameof(HasCurrentTarget));
         OnPropertyChanged(nameof(IsComplete));
         OnPropertyChanged(nameof(IsIdle));
+        OnPropertyChanged(nameof(CurrentConditionLabel));
+        OnPropertyChanged(nameof(CurrentGainLabel));
+        OnPropertyChanged(nameof(IsConditionVisible));
+        OnPropertyChanged(nameof(IsGainValuesVisible));
         RaiseCommandState();
     }
 
     private void RaiseProgressChanged()
     {
         OnPropertyChanged(nameof(ProgressText));
+        OnPropertyChanged(nameof(TargetCount));
         OnPropertyChanged(nameof(IsComplete));
         OnPropertyChanged(nameof(IsIdle));
         RaiseCommandState();
