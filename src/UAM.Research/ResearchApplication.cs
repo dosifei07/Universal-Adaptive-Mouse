@@ -10,6 +10,9 @@ public sealed record BlockExportResult
     public required IReadOnlyList<string> Files { get; init; }
 
     public int ObservationCount { get; init; }
+
+    /// <summary>Absolute path of the per-block metrics CSV.</summary>
+    public string? MetricsFile { get; init; }
 }
 
 /// <summary>
@@ -145,6 +148,7 @@ public static class ResearchApplication
             .ToList();
 
         var files = new List<string>(blocks.Count);
+        var metrics = new List<BlockMetricsRow>(blocks.Count);
 
         foreach (var block in blocks)
         {
@@ -162,6 +166,7 @@ public static class ResearchApplication
                 Provider = ProviderRegistry.CanonicalJson,
                 CaptureMethod = ExportCaptureMethod,
                 SourceSessionId = block.Key.SessionId,
+                ParticipantId = first.ParticipantId,
                 Condition = block.Key.Condition,
                 StudyPhase = block.Key.StudyPhase,
                 IsReturnToBaseline = block.Key.IsReturnToBaseline,
@@ -185,12 +190,23 @@ public static class ResearchApplication
                 cancellationToken);
 
             files.Add(Path.GetFullPath(path));
+            metrics.Add(BlockMetrics.Compute(rows));
         }
+
+        var metricsFile = Path.Combine(
+            outputDirectory,
+            BlockMetricsCsv.FileName);
+
+        await File.WriteAllTextAsync(
+            metricsFile,
+            BlockMetricsCsv.Serialize(metrics),
+            cancellationToken);
 
         return new BlockExportResult
         {
             Files = files,
-            ObservationCount = observations.Count
+            ObservationCount = observations.Count,
+            MetricsFile = Path.GetFullPath(metricsFile)
         };
     }
 

@@ -167,7 +167,9 @@ public sealed class ExportBlocksTests : IDisposable
         ]);
 
         Assert.Equal(0, exitCode);
-        Assert.Single(Directory.GetFiles(OutputPath));
+
+        // One canonical document plus the per-block metrics CSV.
+        Assert.Equal(2, Directory.GetFiles(OutputPath).Length);
     }
 
     [Fact]

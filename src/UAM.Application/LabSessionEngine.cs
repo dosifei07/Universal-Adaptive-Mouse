@@ -69,6 +69,9 @@ public sealed record LabSessionCapture
 
     public string ScenarioId { get; init; } = "2d-flick-grid";
 
+    /// <summary>Study participant id; null for legacy sessions.</summary>
+    public string? ParticipantId { get; init; }
+
     public DateTime StartedUtc { get; init; } = DateTime.UtcNow;
 
     /// <summary>Document-level block metadata used when a trial omits it.</summary>
@@ -269,6 +272,7 @@ public sealed class LabSessionEngine
             Provider = ProviderId,
             CaptureMethod = CaptureMethod,
             SourceSessionId = capture.SessionId,
+            ParticipantId = capture.ParticipantId,
             Condition = key.Condition,
             StudyPhase = key.StudyPhase,
             IsReturnToBaseline = key.IsReturnToBaseline,
@@ -355,6 +359,7 @@ public sealed class LabSessionEngine
             SessionId = capture.SessionId,
             GameId = capture.GameId,
             ScenarioId = capture.ScenarioId,
+            ParticipantId = capture.ParticipantId,
             TimestampUtc = capture.StartedUtc.AddMilliseconds(trial.EndMilliseconds),
             DirectionDegrees = direction,
             SpeedPixelsPerSecond = Math.Clamp(speed, 0, 100_000),

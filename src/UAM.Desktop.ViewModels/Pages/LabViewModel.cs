@@ -29,6 +29,7 @@ public sealed class LabViewModel : ObservableObject
     private readonly Dictionary<int, LabPlannedBlock> _plannedBlocks = [];
     private LabSessionPlan? _plan;
     private HardwareMetadata? _hardware;
+    private string? _participantId;
 
     private int _currentIndex;
     private LabPoint _previousPoint = new(CanvasWidth / 2, CanvasHeight / 2);
@@ -324,6 +325,8 @@ public sealed class LabViewModel : ObservableObject
                 PointerAccelerationEnabled =
                     acceleration == PointerAccelerationState.Enabled
             });
+
+        _participantId = participantId;
     }
 
     private void BeginSession(
@@ -486,6 +489,7 @@ public sealed class LabViewModel : ObservableObject
                 SessionId = _sessionId,
                 GameId = "uam-lab",
                 ScenarioId = "2d-flick-grid",
+                ParticipantId = _participantId,
                 StartedUtc = _startedUtc,
                 RandomSeed = _plan?.Seed,
                 LatinSquareRow = _plan?.LatinSquareRow,
@@ -525,6 +529,7 @@ public sealed class LabViewModel : ObservableObject
         _plannedBlocks.Clear();
         _plan = null;
         _hardware = null;
+        _participantId = null;
         Targets.Clear();
         _currentIndex = 0;
         _previousEndMs = 0;

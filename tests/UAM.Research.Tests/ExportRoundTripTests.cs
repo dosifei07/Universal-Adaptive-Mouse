@@ -52,6 +52,7 @@ public sealed class ExportRoundTripTests : IDisposable
         SessionId = sessionId,
         GameId = "uam-lab",
         ScenarioId = "2d-flick-grid",
+        ParticipantId = "participant-1",
         TimestampUtc = BaseTime.AddMilliseconds(trialIndex * 250),
         DirectionDegrees = 45,
         SpeedPixelsPerSecond = 650.5,
@@ -217,6 +218,7 @@ public sealed class ExportRoundTripTests : IDisposable
         TrainingObservation actual)
     {
         Assert.Equal(expected.SessionId, actual.SessionId);
+        Assert.Equal(expected.ParticipantId, actual.ParticipantId);
         Assert.Equal(expected.GameId, actual.GameId);
         Assert.Equal(expected.ScenarioId, actual.ScenarioId);
         Assert.Equal(expected.TimestampUtc.Ticks, actual.TimestampUtc.Ticks);

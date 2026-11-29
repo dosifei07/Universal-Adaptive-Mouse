@@ -14,6 +14,8 @@ public sealed class TrainingSessionEntity
 
     public string ScenarioId { get; set; } = "";
 
+    public string? ParticipantId { get; set; }
+
     /// <summary>Study id shared by the session's v0.4 rows.</summary>
     public string? StudyId { get; set; }
 
@@ -37,6 +39,8 @@ public sealed class TrainingObservationEntity
     public string GameId { get; set; } = "";
 
     public string ScenarioId { get; set; } = "";
+
+    public string? ParticipantId { get; set; }
 
     public DateTime TimestampUtc { get; set; }
 

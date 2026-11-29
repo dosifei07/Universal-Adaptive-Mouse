@@ -32,6 +32,7 @@ public sealed class UamDbContext : DbContext
         session.Property(x => x.SessionId).HasMaxLength(200);
         session.Property(x => x.GameId).HasMaxLength(200);
         session.Property(x => x.ScenarioId).HasMaxLength(200);
+        session.Property(x => x.ParticipantId).HasMaxLength(100);
         session.Property(x => x.StudyId).HasMaxLength(100);
         session.HasIndex(x => x.LastObservationUtc);
         session.HasIndex(x => x.GameId);
@@ -42,6 +43,7 @@ public sealed class UamDbContext : DbContext
         observation.Property(x => x.SessionId).HasMaxLength(200);
         observation.Property(x => x.GameId).HasMaxLength(200);
         observation.Property(x => x.ScenarioId).HasMaxLength(200);
+        observation.Property(x => x.ParticipantId).HasMaxLength(100);
         observation.Property(x => x.MovementKind).HasConversion<int>();
         observation.Property(x => x.Condition).HasConversion<int>();
         observation.Property(x => x.StudyPhase).HasConversion<int>();

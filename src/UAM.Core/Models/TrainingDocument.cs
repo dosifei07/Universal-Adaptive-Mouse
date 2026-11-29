@@ -36,6 +36,9 @@ public sealed record TrainingDocument
     /// <summary>The provider's session identifier. Part of the import identity.</summary>
     public required string SourceSessionId { get; init; }
 
+    /// <summary>Study participant id; null for legacy and non-study data.</summary>
+    public string? ParticipantId { get; init; }
+
     /// <summary>
     /// Condition for this document. A document represents one block, so mixed
     /// conditions in a session are imported as separate block-aware documents

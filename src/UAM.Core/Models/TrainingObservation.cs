@@ -27,6 +27,9 @@ public sealed record TrainingObservation
 
     public required string ScenarioId { get; init; }
 
+    /// <summary>Study participant id; null for legacy and non-study data.</summary>
+    public string? ParticipantId { get; init; }
+
     public DateTime TimestampUtc { get; init; }
 
     /// <summary>

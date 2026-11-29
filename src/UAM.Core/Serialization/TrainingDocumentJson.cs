@@ -378,6 +378,8 @@ public static class TrainingDocumentJson
                     RandomSeed = observation.RandomSeed ?? document.RandomSeed,
                     LatinSquareRow =
                         observation.LatinSquareRow ?? document.LatinSquareRow,
+                    ParticipantId =
+                        observation.ParticipantId ?? document.ParticipantId,
                     StudyId = observation.StudyId ?? document.StudyId,
                     GainWindowMilliseconds =
                         observation.GainWindowMilliseconds ??

@@ -157,6 +157,14 @@ public sealed class TrainingStore : IAsyncDisposable
         """,
         """
         ALTER TABLE "TrainingSessions"
+        ADD COLUMN "ParticipantId" TEXT NULL;
+        """,
+        """
+        ALTER TABLE "TrainingObservations"
+        ADD COLUMN "ParticipantId" TEXT NULL;
+        """,
+        """
+        ALTER TABLE "TrainingSessions"
         ADD COLUMN "StudyId" TEXT NULL;
         """,
         """
@@ -278,6 +286,7 @@ public sealed class TrainingStore : IAsyncDisposable
                     SessionId = sessionId,
                     GameId = gameId,
                     ScenarioId = group.First().ScenarioId,
+                    ParticipantId = group.First().ParticipantId,
                     StudyId = group.First().StudyId,
                     GainWindowMilliseconds = group.First().GainWindowMilliseconds,
                     FirstObservationUtc = first,
@@ -289,6 +298,7 @@ public sealed class TrainingStore : IAsyncDisposable
             }
             else
             {
+                session.ParticipantId ??= group.First().ParticipantId;
                 session.StudyId ??= group.First().StudyId;
                 session.GainWindowMilliseconds ??=
                     group.First().GainWindowMilliseconds;
@@ -313,6 +323,7 @@ public sealed class TrainingStore : IAsyncDisposable
                     SessionId = observation.SessionId,
                     GameId = observation.GameId,
                     ScenarioId = observation.ScenarioId,
+                    ParticipantId = observation.ParticipantId,
                     TimestampUtc = observation.TimestampUtc,
                     DirectionDegrees = observation.DirectionDegrees,
                     SpeedPixelsPerSecond = observation.SpeedPixelsPerSecond,
@@ -376,6 +387,7 @@ public sealed class TrainingStore : IAsyncDisposable
             SessionId = x.SessionId,
             GameId = x.GameId,
             ScenarioId = x.ScenarioId,
+            ParticipantId = x.ParticipantId,
             TimestampUtc = x.TimestampUtc,
             DirectionDegrees = x.DirectionDegrees,
             SpeedPixelsPerSecond = x.SpeedPixelsPerSecond,
@@ -411,6 +423,7 @@ public sealed class TrainingStore : IAsyncDisposable
                 SessionId = x.SessionId,
                 GameId = x.GameId,
                 ScenarioId = x.ScenarioId,
+                ParticipantId = x.ParticipantId,
                 StudyId = x.StudyId,
                 GainWindowMilliseconds = x.GainWindowMilliseconds,
                 FirstObservationUtc = x.FirstObservationUtc,
@@ -444,6 +457,7 @@ public sealed class TrainingStore : IAsyncDisposable
                 SessionId = x.SessionId,
                 GameId = x.GameId,
                 ScenarioId = x.ScenarioId,
+                ParticipantId = x.ParticipantId,
                 StudyId = x.StudyId,
                 GainWindowMilliseconds = x.GainWindowMilliseconds,
                 FirstObservationUtc = x.FirstObservationUtc,
