@@ -1,0 +1,71 @@
+# v0.4 study operations
+
+The registered protocol lives in `v0.4-protocol.md` (revision 2). This file
+documents the operational commands that support it; it does not restate or
+change any protocol rule.
+
+## Registration marker
+
+Freezing Lab gains requires the marker file:
+
+```
+docs/research/v0.4-registration.json
+```
+
+Format (see `v0.4-registration.example.json`):
+
+```json
+{
+  "studyId": "uam-v0.4",
+  "registeredAtUtc": "2026-12-01T00:00:00Z",
+  "registrationCommit": "<commit that registers the protocol>"
+}
+```
+
+`registeredAtUtc` must carry an explicit UTC offset. Without the marker,
+`LabGainFreezer` refuses to freeze. With it, calibration rows dated before
+`registeredAtUtc` are excluded, and the marker's SHA-256 and registration
+instant are recorded in the frozen inputs. The example file is not picked up;
+create `v0.4-registration.json` only when registration actually happens.
+
+## Export research data
+
+```bash
+dotnet run --project src/UAM.Research -- \
+  export-blocks --db uam.db --out research/export
+```
+
+Writes one canonical training document per block plus `block-metrics.csv`
+(participant, session, block, condition, warm-up excluded, throughput,
+movement time, hit rate, absolute error and per-sector bias).
+
+## Validate Lab capture timing
+
+```bash
+dotnet run --project src/UAM.Research -- \
+  validate-capture \
+  --document research/export/session-block-2-Experimental-N.json \
+  --nominal-hz 240 \
+  --thresholds docs/research/capture-thresholds.example.json \
+  --latency-ms 4.2 \
+  --latency-method "external high-speed camera" \
+  --out research/export/capture-validation.json
+```
+
+`--document` reads the timestamps the Lab stored in
+`capture.trajectories[].points[][2]`; `--timestamps` instead reads one
+millisecond timestamp per line. Exactly one source is required.
+
+Thresholds come only from the `--thresholds` file
+(`capture-thresholds.example.json` shows the keys). Omit it and the report is
+explicitly ungated: it reports measurements and makes no pass/fail claim.
+`--latency-ms` requires `--latency-method`; the report always states the
+measurement's limitation.
+
+Exit codes: `0` passed or ungated, `2` a gate failed, `1` usage or input error.
+
+## Offline analysis
+
+See `research/analysis/README.md` for sections 8, 9 and 15, including the
+synthetic fixtures with a known effect, zero effect and a failing negative
+control.

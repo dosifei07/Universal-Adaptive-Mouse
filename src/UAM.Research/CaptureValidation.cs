@@ -165,6 +165,108 @@ public static class CaptureValidation
     }
 
     /// <summary>
+    /// Builds a sample from the timestamps the Lab recorded. Each stored
+    /// own-cursor sample is one pointer event, so consecutive timestamps give
+    /// the real inter-event intervals rather than an idealised schedule.
+    /// </summary>
+    public static CaptureValidationSample FromEventTimestamps(
+        IReadOnlyList<double> timestampsMilliseconds,
+        double nominalPollingRateHz,
+        int? expectedEventCount = null,
+        CaptureLatencyMeasurement? latency = null)
+    {
+        ArgumentNullException.ThrowIfNull(timestampsMilliseconds);
+
+        if (timestampsMilliseconds.Count < 2)
+        {
+            throw new ArgumentException(
+                "At least two pointer timestamps are required.",
+                nameof(timestampsMilliseconds));
+        }
+
+        var intervals = new List<double>(timestampsMilliseconds.Count - 1);
+
+        for (var index = 1; index < timestampsMilliseconds.Count; index++)
+        {
+            var previous = timestampsMilliseconds[index - 1];
+            var current = timestampsMilliseconds[index];
+
+            if (!double.IsFinite(current) || current < previous)
+            {
+                throw new ArgumentException(
+                    "Pointer timestamps must be finite and non-decreasing.",
+                    nameof(timestampsMilliseconds));
+            }
+
+            intervals.Add(current - previous);
+        }
+
+        return new CaptureValidationSample
+        {
+            NominalPollingRateHz = nominalPollingRateHz,
+            InterEventIntervalsMilliseconds = intervals,
+            ExpectedEventCount =
+                expectedEventCount ?? timestampsMilliseconds.Count,
+            ObservedEventCount = timestampsMilliseconds.Count,
+            Latency = latency
+        };
+    }
+
+    /// <summary>
+    /// Builds a sample from a canonical Lab document's stored capture payload
+    /// (<c>capture.trajectories[].points[][2]</c>). This is the real feed from
+    /// the canvas, without the research project referencing the UI.
+    /// </summary>
+    public static CaptureValidationSample FromLabDocument(
+        string documentJson,
+        double nominalPollingRateHz,
+        CaptureLatencyMeasurement? latency = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(documentJson);
+
+        using var document = JsonDocument.Parse(documentJson);
+
+        var timestamps = new List<double>();
+
+        if (document.RootElement.TryGetProperty("capture", out var capture) &&
+            capture.ValueKind == JsonValueKind.Object &&
+            capture.TryGetProperty("trajectories", out var trajectories) &&
+            trajectories.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var trajectory in trajectories.EnumerateArray())
+            {
+                if (!trajectory.TryGetProperty("points", out var points) ||
+                    points.ValueKind != JsonValueKind.Array)
+                {
+                    continue;
+                }
+
+                foreach (var point in points.EnumerateArray())
+                {
+                    if (point.ValueKind == JsonValueKind.Array &&
+                        point.GetArrayLength() >= 3)
+                    {
+                        timestamps.Add(point[2].GetDouble());
+                    }
+                }
+            }
+        }
+
+        if (timestamps.Count == 0)
+        {
+            throw new ArgumentException(
+                "The document stores no Lab trajectory timestamps.",
+                nameof(documentJson));
+        }
+
+        return FromEventTimestamps(
+            timestamps,
+            nominalPollingRateHz,
+            timestamps.Count,
+            latency);
+    }
+
+    /// <summary>
     /// Computes the metrics and, when thresholds are supplied, the gates. With
     /// no thresholds the report is explicitly ungated and never claims a pass
     /// or a failure.

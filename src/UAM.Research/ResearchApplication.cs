@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.Json;
 using UAM.Core.Models;
 using UAM.Core.Serialization;
 using UAM.Data;
@@ -27,6 +29,8 @@ public static class ResearchApplication
 {
     public const string ExportBlocksCommand = "export-blocks";
 
+    public const string ValidateCaptureCommand = "validate-capture";
+
     /// <summary>
     /// Capture method recorded on exported blocks. The rows originate from
     /// stored data; this label keeps a re-import from claiming a live capture.
@@ -38,6 +42,19 @@ public static class ResearchApplication
     private static readonly HashSet<string> ExportFlags = ["help"];
 
     private static readonly HashSet<string> ExportValues = ["db", "out"];
+
+    private static readonly HashSet<string> ValidateFlags = ["help"];
+
+    private static readonly HashSet<string> ValidateValues =
+    [
+        "nominal-hz",
+        "document",
+        "timestamps",
+        "thresholds",
+        "latency-ms",
+        "latency-method",
+        "out"
+    ];
 
     public static async Task<int> RunAsync(
         string[] args,
@@ -57,6 +74,47 @@ public static class ResearchApplication
             return 0;
         }
 
+        if (args[0].Equals(
+                ValidateCaptureCommand,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            Dictionary<string, string?> validateOptions;
+
+            try
+            {
+                validateOptions = ParseOptions(
+                    args.Skip(1),
+                    ValidateFlags,
+                    ValidateValues);
+            }
+            catch (ResearchUsageException exception)
+            {
+                Console.Error.WriteLine($"error: {exception.Message}");
+                return 1;
+            }
+
+            if (validateOptions.ContainsKey("help"))
+            {
+                PrintUsage();
+                return 0;
+            }
+
+            try
+            {
+                return await RunValidateAsync(
+                    validateOptions,
+                    cancellationToken);
+            }
+            catch (Exception exception) when (
+                exception is IOException or JsonException or
+                ArgumentException or InvalidOperationException or
+                ResearchUsageException)
+            {
+                Console.Error.WriteLine($"error: {exception.Message}");
+                return 1;
+            }
+        }
+
         if (!args[0].Equals(ExportBlocksCommand, StringComparison.OrdinalIgnoreCase))
         {
             Console.Error.WriteLine($"error: unknown command: {args[0]}");
@@ -68,7 +126,7 @@ public static class ResearchApplication
 
         try
         {
-            options = ParseOptions(args.Skip(1));
+            options = ParseOptions(args.Skip(1), ExportFlags, ExportValues);
         }
         catch (ResearchUsageException exception)
         {
@@ -117,7 +175,164 @@ public static class ResearchApplication
     /// Writes one canonical document per stored block. Grouping is stable and
     /// file names are derived from the block key, so exporting twice produces
     /// the same files with the same content.
-    /// </summary>
+    private static async Task<int> RunValidateAsync(
+        Dictionary<string, string?> options,
+        CancellationToken cancellationToken)
+    {
+        if (!options.TryGetValue("nominal-hz", out var nominalValue) ||
+            !double.TryParse(
+                nominalValue,
+                NumberStyles.Float,
+                CultureInfo.InvariantCulture,
+                out var nominalHz) ||
+            nominalHz <= 0)
+        {
+            throw new ResearchUsageException(
+                "validate-capture requires --nominal-hz <rate>.");
+        }
+
+        var documentPath = options.GetValueOrDefault("document");
+        var timestampsPath = options.GetValueOrDefault("timestamps");
+
+        if ((documentPath is null) == (timestampsPath is null))
+        {
+            throw new ResearchUsageException(
+                "validate-capture needs exactly one of --document or " +
+                "--timestamps.");
+        }
+
+        CaptureLatencyMeasurement? latency = null;
+
+        if (options.TryGetValue("latency-ms", out var latencyValue))
+        {
+            if (!double.TryParse(
+                    latencyValue,
+                    NumberStyles.Float,
+                    CultureInfo.InvariantCulture,
+                    out var latencyMs) ||
+                latencyMs < 0)
+            {
+                throw new ResearchUsageException(
+                    "--latency-ms must be a non-negative number.");
+            }
+
+            var method = options.GetValueOrDefault("latency-method");
+
+            if (string.IsNullOrWhiteSpace(method))
+            {
+                throw new ResearchUsageException(
+                    "--latency-ms requires --latency-method.");
+            }
+
+            latency = new CaptureLatencyMeasurement
+            {
+                Milliseconds = latencyMs,
+                Method = method
+            };
+        }
+        else if (options.ContainsKey("latency-method"))
+        {
+            throw new ResearchUsageException(
+                "--latency-method requires --latency-ms.");
+        }
+
+        CaptureValidationSample sample;
+
+        if (documentPath is not null)
+        {
+            var json = await File.ReadAllTextAsync(
+                documentPath,
+                cancellationToken);
+
+            sample = CaptureValidation.FromLabDocument(
+                json,
+                nominalHz,
+                latency);
+        }
+        else
+        {
+            var lines = await File.ReadAllLinesAsync(
+                timestampsPath!,
+                cancellationToken);
+
+            var timestamps = lines
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Select(x => double.Parse(
+                    x.Trim(),
+                    NumberStyles.Float,
+                    CultureInfo.InvariantCulture))
+                .ToList();
+
+            sample = CaptureValidation.FromEventTimestamps(
+                timestamps,
+                nominalHz,
+                latency: latency);
+        }
+
+        var thresholdsPath = options.GetValueOrDefault("thresholds");
+        var thresholds = thresholdsPath is null
+            ? null
+            : CaptureValidation.LoadThresholds(thresholdsPath);
+
+        var report = CaptureValidation.Evaluate(sample, thresholds);
+
+        PrintValidation(report);
+
+        if (options.GetValueOrDefault("out") is { } outputPath)
+        {
+            var fullPath = Path.GetFullPath(outputPath);
+            var directory = Path.GetDirectoryName(fullPath);
+
+            if (!string.IsNullOrEmpty(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            await File.WriteAllTextAsync(
+                fullPath,
+                JsonSerializer.Serialize(
+                    report,
+                    new JsonSerializerOptions
+                    {
+                        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+                        WriteIndented = true
+                    }),
+                cancellationToken);
+        }
+
+        return report.Passed ? 0 : 2;
+    }
+
+    private static void PrintValidation(CaptureValidationReport report)
+    {
+        Console.WriteLine(
+            $"Capture validation: " +
+            $"{(report.IsGated ? "gated" : "ungated (no thresholds file)")}");
+        Console.WriteLine(
+            $"Median interval: {report.MedianInterEventIntervalMilliseconds:F3} ms " +
+            $"(nominal {report.NominalInterEventIntervalMilliseconds:F3} ms, " +
+            $"deviation {report.MedianDeviationPercent:F2}%)");
+        Console.WriteLine(
+            $"Dropped events: {report.DroppedEventPercent:F2}%");
+        Console.WriteLine(
+            $"Jitter p95: {report.JitterP95Milliseconds:F3} ms");
+        Console.WriteLine(
+            report.LatencyMilliseconds is { } latency
+                ? $"Latency: {latency:F3} ms ({report.LatencyMethod})"
+                : "Latency: not measured");
+
+        foreach (var gate in report.Gates)
+        {
+            Console.WriteLine(
+                $"  {gate.Name}: {gate.Measured:F3} " +
+                $"(limit {gate.Threshold:F3}) " +
+                $"{(gate.Passed ? "PASS" : "FAIL")}");
+        }
+
+        Console.WriteLine($"Limitation: {report.Limitation}");
+    }
+
+    /// <summary>
     public static async Task<BlockExportResult> ExportBlocksAsync(
         string databasePath,
         string outputDirectory,
@@ -246,7 +461,9 @@ public static class ResearchApplication
     }
 
     private static Dictionary<string, string?> ParseOptions(
-        IEnumerable<string> args)
+        IEnumerable<string> args,
+        HashSet<string> flags,
+        HashSet<string> valued)
     {
         var options = new Dictionary<string, string?>(
             StringComparer.OrdinalIgnoreCase);
@@ -274,7 +491,7 @@ public static class ResearchApplication
                 name = name[..equalsIndex];
             }
 
-            if (ExportFlags.Contains(name))
+            if (flags.Contains(name))
             {
                 if (inlineValue is not null)
                 {
@@ -286,7 +503,7 @@ public static class ResearchApplication
                 continue;
             }
 
-            if (!ExportValues.Contains(name))
+            if (!valued.Contains(name))
             {
                 throw new ResearchUsageException($"unknown option: --{name}");
             }
@@ -324,14 +541,23 @@ public static class ResearchApplication
 
             Usage:
               UAM.Research export-blocks --db <path> --out <directory>
+              UAM.Research validate-capture (--document <json> |
+                  --timestamps <txt>) --nominal-hz <rate>
+                  [--thresholds <json>] [--latency-ms <ms>
+                  --latency-method <name>] [--out <json>]
               UAM.Research --help
 
-            export-blocks writes one canonical training document per stored
-            block, ready for offline analysis.
+            export-blocks writes one canonical training document and the
+            block-metrics CSV per stored block, ready for offline analysis.
 
-            Options:
+            Export options:
               --db <path>    SQLite database path (default: uam.db)
               --out <dir>    Directory for the exported documents
+
+            validate-capture reads real Lab trajectory timestamps from a
+            canonical document (or a plain timestamp list) and applies gates
+            only from --thresholds. Without it the report is ungated.
+            Exit codes: 0 passed or ungated, 2 a gate failed, 1 usage error.
             """);
     }
 
