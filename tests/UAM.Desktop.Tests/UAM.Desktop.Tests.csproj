@@ -1,8 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    Tests for the desktop presentation layer. No Avalonia reference: these run
-    on a headless Linux machine like every other UAM test project.
+    Tests for the desktop presentation layer. They need no UI platform: the
+    Avalonia reference to UAM.Desktop only checks that the view locator
+    resolves each page view to its view.
   -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -29,6 +30,7 @@
     <ProjectReference Include="..\..\src\UAM.Application\UAM.Application.csproj" />
     <ProjectReference Include="..\..\src\UAM.Desktop.Shared\UAM.Desktop.Shared.csproj" />
     <ProjectReference Include="..\..\src\UAM.Desktop.ViewModels\UAM.Desktop.ViewModels.csproj" />
+    <ProjectReference Include="..\..\src\UAM.Desktop\UAM.Desktop.csproj" />
   </ItemGroup>
 
 </Project>
