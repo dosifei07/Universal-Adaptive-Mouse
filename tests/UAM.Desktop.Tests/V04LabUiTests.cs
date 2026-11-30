@@ -72,8 +72,12 @@ public sealed class V04LabUiTests : IDisposable
         Assert.Equal(plan.Blocks.Count, vm.BlockCount);
 
         var first = plan.Trials.First();
-        Assert.Equal(first.Target.X, vm.CurrentTargetX);
-        Assert.Equal(first.Target.Y, vm.CurrentTargetY);
+        Assert.Equal(first.Target.X, vm.CurrentTarget!.X);
+        Assert.Equal(first.Target.Y, vm.CurrentTarget.Y);
+
+        var mapped = vm.CanvasMapping.MapTarget(first.Target);
+        Assert.Equal(mapped.X, vm.CurrentTargetX);
+        Assert.Equal(mapped.Y, vm.CurrentTargetY);
     }
 
     [Fact]

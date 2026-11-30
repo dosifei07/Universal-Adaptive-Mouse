@@ -32,30 +32,43 @@ public sealed class LabPointerSurface
         MotionGainTransform transform,
         double startX,
         double startY)
+        : this(
+            LabCanvasMapping.ForCanvas(width, height),
+            transform,
+            startX,
+            startY)
     {
+    }
+
+    public LabPointerSurface(
+        LabCanvasMapping mapping,
+        MotionGainTransform transform,
+        double startX,
+        double startY)
+    {
+        ArgumentNullException.ThrowIfNull(mapping);
         ArgumentNullException.ThrowIfNull(transform);
 
-        if (!double.IsFinite(width) || width <= 0 ||
-            !double.IsFinite(height) || height <= 0)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(width),
-                "The canvas must be finite and positive.");
-        }
+        var canvas = mapping.Canvas;
 
-        if (!double.IsFinite(startX) || startX < 0 || startX > width ||
-            !double.IsFinite(startY) || startY < 0 || startY > height)
+        if (!double.IsFinite(startX) || startX < canvas.Left ||
+            startX > canvas.Right ||
+            !double.IsFinite(startY) || startY < canvas.Top ||
+            startY > canvas.Bottom)
         {
             throw new ArgumentOutOfRangeException(
                 nameof(startX),
                 "The starting cursor must lie inside the canvas.");
         }
 
-        Width = width;
-        Height = height;
+        Mapping = mapping;
+        Width = canvas.Width;
+        Height = canvas.Height;
         Transform = transform;
         Cursor = new LabPoint(startX, startY);
     }
+
+    public LabCanvasMapping Mapping { get; }
 
     public double Width { get; }
 
@@ -109,9 +122,8 @@ public sealed class LabPointerSurface
 
         var gained = Transform.Apply(deltaX, deltaY, deltaSeconds);
 
-        Cursor = new LabPoint(
-            Math.Clamp(Cursor.X + gained.X, 0, Width),
-            Math.Clamp(Cursor.Y + gained.Y, 0, Height));
+        Cursor = Mapping.ClampCursor(
+            new LabPoint(Cursor.X + gained.X, Cursor.Y + gained.Y));
 
         _trajectory.Add(new LabTrajectoryPoint(
             Cursor.X,

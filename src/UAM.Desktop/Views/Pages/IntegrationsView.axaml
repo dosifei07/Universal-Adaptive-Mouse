@@ -123,6 +123,7 @@
                         <Canvas Width="{Binding Lab.SurfaceWidth}"
                                 Height="{Binding Lab.SurfaceHeight}"
                                 Background="#F0F2F6"
+                                ClipToBounds="True"
                                 IsHitTestVisible="False">
                             <Ellipse Width="{Binding Lab.CurrentTargetDiameter}"
                                      Height="{Binding Lab.CurrentTargetDiameter}"

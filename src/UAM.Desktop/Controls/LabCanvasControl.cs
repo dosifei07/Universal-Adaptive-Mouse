@@ -88,18 +88,21 @@ public sealed class LabCanvasControl : Control
         var width = Math.Max(size.Width, 1);
         var height = Math.Max(size.Height, 1);
 
-        if (_surface is null ||
-            Math.Abs(_surface.Width - width) > double.Epsilon ||
-            Math.Abs(_surface.Height - height) > double.Epsilon)
+        // The mapping is session state, not layout state. Keep the surface
+        // created at the session's locked size so a page resize cannot move
+        // the targets or the cursor in the middle of a block.
+        if (_surface is null)
         {
+            var mapping = _lab?.CanvasMapping ??
+                          LabCanvasMapping.ForCanvas(width, height);
+
             _surface = new LabPointerSurface(
-                width,
-                height,
+                mapping,
                 new MotionGainTransform(
                     _gains,
                     windowMilliseconds: _window),
-                width / 2,
-                height / 2);
+                (mapping.Canvas.Left + mapping.Canvas.Right) / 2,
+                (mapping.Canvas.Top + mapping.Canvas.Bottom) / 2);
 
             _lastPosition = null;
             _trajectoryCheckpoint = 0;

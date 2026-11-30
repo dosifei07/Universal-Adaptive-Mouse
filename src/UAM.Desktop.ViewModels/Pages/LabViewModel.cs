@@ -27,12 +27,15 @@ public sealed class LabViewModel : ObservableObject
     private readonly List<LabTrial> _trials = [];
     private readonly List<LabPlannedTrial> _plannedTrials = [];
     private readonly Dictionary<int, LabPlannedBlock> _plannedBlocks = [];
+    private readonly double _surfaceWidth;
+    private readonly double _surfaceHeight;
+    private LabCanvasMapping _canvasMapping;
     private LabSessionPlan? _plan;
     private HardwareMetadata? _hardware;
     private string? _participantId;
 
     private int _currentIndex;
-    private LabPoint _previousPoint = new(CanvasWidth / 2, CanvasHeight / 2);
+    private LabPoint _previousPoint;
     private bool _isRunning;
     private bool _isSaving;
     private string _sessionId = string.Empty;
@@ -43,11 +46,29 @@ public sealed class LabViewModel : ObservableObject
 
     public LabViewModel(
         ILabSessionService? service,
-        IPointerAccelerationProbe? accelerationProbe = null)
+        IPointerAccelerationProbe? accelerationProbe = null,
+        double surfaceWidth = CanvasWidth,
+        double surfaceHeight = CanvasHeight)
     {
+        if (!double.IsFinite(surfaceWidth) || surfaceWidth <= 0 ||
+            !double.IsFinite(surfaceHeight) || surfaceHeight <= 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(surfaceWidth),
+                "The Lab surface must be finite and positive.");
+        }
+
         _service = service;
         _accelerationProbe =
             accelerationProbe ?? new EnvironmentPointerAccelerationProbe();
+        _surfaceWidth = surfaceWidth;
+        _surfaceHeight = surfaceHeight;
+        _canvasMapping = LabCanvasMapping.ForCanvas(
+            surfaceWidth,
+            surfaceHeight);
+        _previousPoint = new LabPoint(
+            surfaceWidth / 2,
+            surfaceHeight / 2);
 
         StartCommand = new RelayCommand(
             () => StartSession(),
@@ -76,9 +97,17 @@ public sealed class LabViewModel : ObservableObject
 
     public string Limitation => LabSessionEngine.Limitation;
 
-    public double SurfaceWidth => CanvasWidth;
+    public double SurfaceWidth => _canvasMapping.Canvas.Width;
 
-    public double SurfaceHeight => CanvasHeight;
+    public double SurfaceHeight => _canvasMapping.Canvas.Height;
+
+    /// <summary>
+    /// The session's target mapping and cursor-clamp bounds. It is captured
+    /// when the session starts and deliberately not recomputed when the page
+    /// resizes: changing the mapping mid-block would move targets and the
+    /// cursor under the participant and make their completed trials incomparable.
+    /// </summary>
+    public LabCanvasMapping CanvasMapping => _canvasMapping;
 
     public bool IsRunning
     {
@@ -111,19 +140,24 @@ public sealed class LabViewModel : ObservableObject
     public LabTarget? CurrentTarget =>
         HasCurrentTarget ? _targets[_currentIndex] : null;
 
-    public double CurrentTargetX => CurrentTarget?.X ?? 0;
+    /// <summary>The current target in the canvas's own local coordinate space.</summary>
+    public LabTarget? CurrentMappedTarget =>
+        CurrentTarget is { } target ? _canvasMapping.MapTarget(target) : null;
 
-    public double CurrentTargetY => CurrentTarget?.Y ?? 0;
+    public double CurrentTargetX => CurrentMappedTarget?.X ?? 0;
 
-    public double CurrentTargetDiameter => (CurrentTarget?.Radius ?? TargetRadius) * 2;
+    public double CurrentTargetY => CurrentMappedTarget?.Y ?? 0;
 
-    public double CurrentTargetLeft => CurrentTarget is null
+    public double CurrentTargetDiameter =>
+        (CurrentMappedTarget?.Radius ?? TargetRadius) * 2;
+
+    public double CurrentTargetLeft => CurrentMappedTarget is null
         ? 0
-        : CurrentTarget.X - CurrentTarget.Radius;
+        : CurrentMappedTarget.X - CurrentMappedTarget.Radius;
 
-    public double CurrentTargetTop => CurrentTarget is null
+    public double CurrentTargetTop => CurrentMappedTarget is null
         ? 0
-        : CurrentTarget.Y - CurrentTarget.Radius;
+        : CurrentMappedTarget.Y - CurrentMappedTarget.Radius;
 
     public string SessionId => _sessionId;
 
@@ -264,8 +298,8 @@ public sealed class LabViewModel : ObservableObject
                 "A lab session needs at least one target.");
         }
 
-        var centerX = CanvasWidth / 2;
-        var centerY = CanvasHeight / 2;
+        var centerX = _surfaceWidth / 2;
+        var centerY = _surfaceHeight / 2;
         var targets = new List<LabTarget>(targetCount);
 
         for (var index = 0; index < targetCount; index++)
@@ -384,6 +418,10 @@ public sealed class LabViewModel : ObservableObject
         _plannedBlocks.Clear();
         Targets.Clear();
 
+        _canvasMapping = new LabCanvasMapping(
+            plan?.Arena ?? LabBounds.FromSize(_surfaceWidth, _surfaceHeight),
+            _surfaceWidth,
+            _surfaceHeight);
         _plan = plan;
         _hardware = hardware;
         _plannedTrials.AddRange(plannedTrials);
@@ -396,7 +434,9 @@ public sealed class LabViewModel : ObservableObject
         _lastResult = null;
         _currentIndex = 0;
         _previousEndMs = 0;
-        _previousPoint = new LabPoint(CanvasWidth / 2, CanvasHeight / 2);
+        _previousPoint = new LabPoint(
+            _surfaceWidth / 2,
+            _surfaceHeight / 2);
         _sessionId = sessionId;
         _startedUtc = startedUtc;
         _clock.Restart();
@@ -405,7 +445,8 @@ public sealed class LabViewModel : ObservableObject
         foreach (var target in targets)
         {
             _targets.Add(target);
-            Targets.Add(new LabTargetMarkerViewModel(target));
+            Targets.Add(new LabTargetMarkerViewModel(
+                _canvasMapping.MapTarget(target)));
         }
 
         StatusMessage = string.Empty;
@@ -436,7 +477,7 @@ public sealed class LabViewModel : ObservableObject
             return;
         }
 
-        var target = _targets[_currentIndex];
+        var target = _canvasMapping.MapTarget(_targets[_currentIndex]);
         var dx = x - target.X;
         var dy = y - target.Y;
         var hit = Math.Sqrt(dx * dx + dy * dy) <= target.Radius;
@@ -572,10 +613,15 @@ public sealed class LabViewModel : ObservableObject
         _plan = null;
         _hardware = null;
         _participantId = null;
+        _canvasMapping = LabCanvasMapping.ForCanvas(
+            _surfaceWidth,
+            _surfaceHeight);
         Targets.Clear();
         _currentIndex = 0;
         _previousEndMs = 0;
-        _previousPoint = new LabPoint(CanvasWidth / 2, CanvasHeight / 2);
+        _previousPoint = new LabPoint(
+            _surfaceWidth / 2,
+            _surfaceHeight / 2);
         _sessionId = string.Empty;
         _lastResult = null;
         IsRunning = false;
@@ -616,6 +662,8 @@ public sealed class LabViewModel : ObservableObject
 
     private void RaiseTargetChanged()
     {
+        OnPropertyChanged(nameof(CurrentTarget));
+        OnPropertyChanged(nameof(CurrentMappedTarget));
         OnPropertyChanged(nameof(CurrentTargetX));
         OnPropertyChanged(nameof(CurrentTargetY));
         OnPropertyChanged(nameof(CurrentTargetDiameter));

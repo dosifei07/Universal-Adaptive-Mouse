@@ -50,9 +50,9 @@ public sealed record LabSessionGeneratorOptions
 
     public double TargetDiameterPixels { get; init; } = 26;
 
-    public double CanvasWidth { get; init; } = 1280;
+    public double CanvasWidth { get; init; } = LabCanvasMapping.DefaultArenaWidth;
 
-    public double CanvasHeight { get; init; } = 720;
+    public double CanvasHeight { get; init; } = LabCanvasMapping.DefaultArenaHeight;
 
     /// <summary>Row of the Williams Latin square, 0 through 3.</summary>
     public int LatinSquareRow { get; init; }
@@ -122,6 +122,12 @@ public sealed record LabSessionPlan
     public required long Seed { get; init; }
 
     public required int LatinSquareRow { get; init; }
+
+    /// <summary>
+    /// The pixel space the generated target coordinates belong to. The Lab
+    /// canvas maps this arena onto its own local bounds when it draws.
+    /// </summary>
+    public required LabBounds Arena { get; init; }
 
     public string? StudyId { get; init; }
 
@@ -292,6 +298,7 @@ public sealed class LabSessionGenerator
             SessionId = sessionId,
             Seed = options.Seed,
             LatinSquareRow = options.LatinSquareRow,
+            Arena = LabBounds.FromSize(options.CanvasWidth, options.CanvasHeight),
             StudyId = StudyIds.UamV04,
             GainWindowMilliseconds =
                 MotionGainTransform.DefaultWindowMilliseconds,
@@ -379,6 +386,7 @@ public sealed class LabSessionGenerator
             SessionId = sessionId,
             Seed = seed,
             LatinSquareRow = options.LatinSquareRow,
+            Arena = LabBounds.FromSize(options.CanvasWidth, options.CanvasHeight),
             StudyId = StudyIds.UamV04,
             GainWindowMilliseconds =
                 MotionGainTransform.DefaultWindowMilliseconds,
@@ -498,6 +506,9 @@ public sealed class LabSessionGenerator
             SessionId = sessionId,
             Seed = seed,
             LatinSquareRow = 0,
+            Arena = LabBounds.FromSize(
+                sessionOptions.CanvasWidth,
+                sessionOptions.CanvasHeight),
             StudyId = StudyIds.UamV04,
             GainWindowMilliseconds =
                 MotionGainTransform.DefaultWindowMilliseconds,
