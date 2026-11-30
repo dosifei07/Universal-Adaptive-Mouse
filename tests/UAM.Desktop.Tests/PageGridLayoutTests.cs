@@ -13,13 +13,14 @@ public sealed class PageGridLayoutTests
 {
     [Theory]
     [InlineData("SettingsView.axaml", 2)]
-    [InlineData("IntegrationsView.axaml", 1)]
+    [InlineData("IntegrationsView.axaml", 2)]
     public void StackedGridsGiveEveryLabelAndValueItsOwnCell(string fileName, int expectedGrids)
     {
         var grids = StackedGrids(fileName);
 
         // Settings has the Identity and Local database cards; Integrations has
-        // the Lab progress/trials/hit rate/session table.
+        // the study session panel and the Lab progress/trials/hit rate/session
+        // table.
         Assert.Equal(expectedGrids, grids.Count);
 
         foreach (var grid in grids)

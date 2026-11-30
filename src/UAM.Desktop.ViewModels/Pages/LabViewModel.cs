@@ -135,6 +135,28 @@ public sealed class LabViewModel : ObservableObject
     public int BlockCount => _plannedBlocks.Count;
 
     /// <summary>
+    /// 1-based number of the block holding the current target. The warm-up is
+    /// block 1 and the last block is reported once every target is done.
+    /// </summary>
+    public int CurrentBlockNumber
+    {
+        get
+        {
+            if (_plannedBlocks.Count == 0)
+            {
+                return 0;
+            }
+
+            if (_currentIndex >= _plannedTrials.Count)
+            {
+                return _plannedBlocks.Count;
+            }
+
+            return CurrentBlock is { } block ? block.BlockIndex + 1 : 1;
+        }
+    }
+
+    /// <summary>
     /// The condition label for the current target. <see cref="LabParticipantDisplay"/>
     /// keeps it empty during the experimental phase.
     /// </summary>
@@ -599,6 +621,7 @@ public sealed class LabViewModel : ObservableObject
         OnPropertyChanged(nameof(CurrentGainWindowMilliseconds));
         OnPropertyChanged(nameof(IsConditionVisible));
         OnPropertyChanged(nameof(IsGainValuesVisible));
+        OnPropertyChanged(nameof(CurrentBlockNumber));
         RaiseCommandState();
     }
 
@@ -606,6 +629,7 @@ public sealed class LabViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(ProgressText));
         OnPropertyChanged(nameof(TargetCount));
+        OnPropertyChanged(nameof(CurrentBlockNumber));
         OnPropertyChanged(nameof(IsComplete));
         OnPropertyChanged(nameof(IsIdle));
         RaiseCommandState();

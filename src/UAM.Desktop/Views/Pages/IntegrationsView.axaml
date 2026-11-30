@@ -13,6 +13,67 @@
                 <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" />
             </Border>
 
+            <Border Classes="card">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="section" Text="Study session (v0.4 protocol)" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="Start a registered study session with the existing generated plans. Every block imports through the normal validation path and is tagged uam-v0.4; abort discards the session without importing it." />
+
+                    <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+                        <TextBlock Grid.Row="0" Grid.Column="0" Classes="muted" Text="Plan" />
+                        <ComboBox Grid.Row="0" Grid.Column="1" MinWidth="240"
+                                  HorizontalAlignment="Left"
+                                  ItemsSource="{Binding Study.PlanTypes}"
+                                  SelectedItem="{Binding Study.SelectedPlanType, Mode=TwoWay}" />
+
+                        <TextBlock Grid.Row="1" Grid.Column="0" Classes="muted" Text="Participant id" />
+                        <TextBox Grid.Row="1" Grid.Column="1" Watermark="participant id"
+                                 Text="{Binding Study.ParticipantId, Mode=TwoWay}" />
+
+                        <TextBlock Grid.Row="2" Grid.Column="0" Classes="muted" Text="Session" />
+                        <ComboBox Grid.Row="2" Grid.Column="1" MinWidth="240"
+                                  HorizontalAlignment="Left"
+                                  IsEnabled="{Binding Study.CanChooseSessionNumber}"
+                                  ItemsSource="{Binding Study.SessionNumbers}"
+                                  SelectedItem="{Binding Study.SelectedSessionNumber, Mode=TwoWay}" />
+
+                        <TextBlock Grid.Row="3" Grid.Column="0" Classes="muted" Text="Consent"
+                                   IsVisible="{Binding Study.RequiresConsent}" />
+                        <CheckBox Grid.Row="3" Grid.Column="1"
+                                  IsVisible="{Binding Study.RequiresConsent}"
+                                  IsChecked="{Binding Study.ParticipantConsented, Mode=TwoWay}"
+                                  Content="Participant consents to adjusted sensitivity for this session" />
+
+                        <TextBlock Grid.Row="4" Grid.Column="0" Classes="muted" Text="Attestation"
+                                   IsVisible="{Binding Study.RequiresAttestation}" />
+                        <TextBox Grid.Row="4" Grid.Column="1"
+                                 IsVisible="{Binding Study.RequiresAttestation}"
+                                 Watermark="{Binding Study.AttestationWordingHint}"
+                                 Text="{Binding Study.AccelerationAttestationText, Mode=TwoWay}" />
+                    </Grid>
+
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="{Binding Study.AccelerationStateText}" />
+
+                    <WrapPanel>
+                        <Button Content="Start study session" Margin="0,0,8,0"
+                                Command="{Binding Study.StartCommand}" />
+                        <Button Content="Abort session"
+                                Command="{Binding Study.AbortCommand}" />
+                    </WrapPanel>
+
+                    <TextBlock Classes="muted" Text="{Binding Study.ProgressText}" />
+                    <TextBlock Text="{Binding Study.ConditionLabel}"
+                               IsVisible="{Binding Study.IsConditionVisible}" />
+                    <TextBlock Text="{Binding Study.GainText}"
+                               IsVisible="{Binding Study.IsGainValuesVisible}" />
+                    <TextBlock Text="{Binding Study.StatusMessage}" Foreground="#067647"
+                               IsVisible="{Binding Study.HasStatusMessage}" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding Study.ErrorMessage}" Classes="error"
+                               IsVisible="{Binding Study.HasError}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
             <Grid ColumnDefinitions="*,600" ColumnSpacing="14">
                 <StackPanel Grid.Column="0" Spacing="10">
                     <TextBlock Classes="section" Text="UAM Lab · 2D flick grid" />

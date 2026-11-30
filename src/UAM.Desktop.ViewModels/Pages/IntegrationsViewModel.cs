@@ -33,6 +33,7 @@ public sealed class IntegrationsViewModel : PageViewModelBase
     {
         _healthService = healthService;
         Lab = new LabViewModel(labService);
+        Study = new StudySessionViewModel(Lab);
 
         Providers =
         [
@@ -70,6 +71,9 @@ public sealed class IntegrationsViewModel : PageViewModelBase
     public ObservableCollection<ProviderStatusViewModel> Registry { get; } = [];
 
     public LabViewModel Lab { get; }
+
+    /// <summary>The v0.4 study session panel that drives <see cref="Lab"/>.</summary>
+    public StudySessionViewModel Study { get; }
 
     public AsyncRelayCommand RefreshCommand { get; }
 
