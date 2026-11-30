@@ -84,7 +84,7 @@
                 </StackPanel>
             </Border>
 
-            <Grid ColumnDefinitions="*,600" ColumnSpacing="14">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
                 <StackPanel Grid.Column="0" Spacing="10">
                     <TextBlock Classes="section" Text="UAM Lab · 2D flick grid" />
                     <TextBlock Classes="muted" TextWrapping="Wrap"

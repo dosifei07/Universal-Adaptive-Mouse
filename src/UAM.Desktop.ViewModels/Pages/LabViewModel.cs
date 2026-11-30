@@ -15,8 +15,8 @@ namespace UAM.Desktop.ViewModels;
 /// </summary>
 public sealed class LabViewModel : ObservableObject
 {
-    public const double CanvasWidth = 520;
-    public const double CanvasHeight = 320;
+    public const double CanvasWidth = LabCanvasMapping.DefaultCanvasWidth;
+    public const double CanvasHeight = LabCanvasMapping.DefaultCanvasHeight;
     public const double TargetRadius = 26;
     public const int DefaultTargetCount = 12;
 
@@ -29,6 +29,8 @@ public sealed class LabViewModel : ObservableObject
     private readonly Dictionary<int, LabPlannedBlock> _plannedBlocks = [];
     private readonly double _surfaceWidth;
     private readonly double _surfaceHeight;
+    private double _displayScaleFactor;
+    private double _sessionDisplayScaleFactor;
     private LabCanvasMapping _canvasMapping;
     private LabSessionPlan? _plan;
     private HardwareMetadata? _hardware;
@@ -48,7 +50,8 @@ public sealed class LabViewModel : ObservableObject
         ILabSessionService? service,
         IPointerAccelerationProbe? accelerationProbe = null,
         double surfaceWidth = CanvasWidth,
-        double surfaceHeight = CanvasHeight)
+        double surfaceHeight = CanvasHeight,
+        double displayScaleFactor = 1.0)
     {
         if (!double.IsFinite(surfaceWidth) || surfaceWidth <= 0 ||
             !double.IsFinite(surfaceHeight) || surfaceHeight <= 0)
@@ -58,11 +61,20 @@ public sealed class LabViewModel : ObservableObject
                 "The Lab surface must be finite and positive.");
         }
 
+        if (!double.IsFinite(displayScaleFactor) || displayScaleFactor <= 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(displayScaleFactor),
+                "The display scale factor must be finite and positive.");
+        }
+
         _service = service;
         _accelerationProbe =
             accelerationProbe ?? new EnvironmentPointerAccelerationProbe();
         _surfaceWidth = surfaceWidth;
         _surfaceHeight = surfaceHeight;
+        _displayScaleFactor = displayScaleFactor;
+        _sessionDisplayScaleFactor = displayScaleFactor;
         _canvasMapping = LabCanvasMapping.ForCanvas(
             surfaceWidth,
             surfaceHeight);
@@ -100,6 +112,28 @@ public sealed class LabViewModel : ObservableObject
     public double SurfaceWidth => _canvasMapping.Canvas.Width;
 
     public double SurfaceHeight => _canvasMapping.Canvas.Height;
+
+    /// <summary>
+    /// Display scale factor (physical pixels per logical pixel) used to record
+    /// the canvas size in physical pixels. The size itself is fixed; only the
+    /// physical measurement depends on the display.
+    /// </summary>
+    public double DisplayScaleFactor
+    {
+        get => _displayScaleFactor;
+        set
+        {
+            if (!double.IsFinite(value) || value <= 0)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(value),
+                    "The display scale factor must be finite and positive.");
+            }
+
+            _displayScaleFactor = value;
+            OnPropertyChanged();
+        }
+    }
 
     /// <summary>
     /// The session's target mapping and cursor-clamp bounds. It is captured
@@ -384,6 +418,8 @@ public sealed class LabViewModel : ObservableObject
                 "consent for this session.");
         }
 
+        ValidateCanvasForPlan(plan);
+
         BeginSession(
             plan.SessionId,
             DateTime.UtcNow,
@@ -403,6 +439,35 @@ public sealed class LabViewModel : ObservableObject
         _participantId = participantId;
     }
 
+    /// <summary>
+    /// Refuses a plan whose target circles do not fit the fixed canvas. The
+    /// message names the required size so the operator can correct the build
+    /// instead of silently shrinking the protocol's pixel values.
+    /// </summary>
+    private void ValidateCanvasForPlan(LabSessionPlan plan)
+    {
+        if (!plan.Trials.Any())
+        {
+            return;
+        }
+
+        var maxDistance = plan.Trials.Max(x => x.DistancePixels);
+        var maxDiameter = plan.Trials.Max(x => x.Target.Radius * 2.0);
+        var required = LabCanvasMapping.MinimumCanvasForTargets(
+            maxDistance,
+            maxDiameter);
+
+        if (_surfaceWidth < required.Width ||
+            _surfaceHeight < required.Height)
+        {
+            throw new InvalidOperationException(
+                $"The Lab canvas is {_surfaceWidth:R} x {_surfaceHeight:R}, " +
+                $"which is too small for this plan: targets up to " +
+                $"{maxDistance:R} px with a {maxDiameter:R} px diameter need " +
+                $"at least {required.Width:R} x {required.Height:R}.");
+        }
+    }
+
     private void BeginSession(
         string sessionId,
         DateTime startedUtc,
@@ -412,16 +477,29 @@ public sealed class LabViewModel : ObservableObject
         IReadOnlyDictionary<int, LabPlannedBlock> plannedBlocks,
         HardwareMetadata? hardware = null)
     {
+        var mapping = new LabCanvasMapping(
+            plan?.Arena ?? LabBounds.FromSize(_surfaceWidth, _surfaceHeight),
+            _surfaceWidth,
+            _surfaceHeight);
+
+        if (mapping.Scale != 1.0)
+        {
+            throw new InvalidOperationException(
+                $"The Lab canvas mapping scale is {mapping.Scale:R}, but a " +
+                "protocol session requires exactly 1.0. The canvas is " +
+                $"{_surfaceWidth:R} x {_surfaceHeight:R} and the plan arena is " +
+                $"{mapping.Arena.Width:R} x {mapping.Arena.Height:R}. Generate " +
+                "the plan at the canvas size instead of scaling it.");
+        }
+
         _targets.Clear();
         _trials.Clear();
         _plannedTrials.Clear();
         _plannedBlocks.Clear();
         Targets.Clear();
 
-        _canvasMapping = new LabCanvasMapping(
-            plan?.Arena ?? LabBounds.FromSize(_surfaceWidth, _surfaceHeight),
-            _surfaceWidth,
-            _surfaceHeight);
+        _canvasMapping = mapping;
+        _sessionDisplayScaleFactor = _displayScaleFactor;
         _plan = plan;
         _hardware = hardware;
         _plannedTrials.AddRange(plannedTrials);
@@ -579,6 +657,13 @@ public sealed class LabViewModel : ObservableObject
                 IsPilot = _plan?.IsPilot ?? false,
                 GainWindowMilliseconds = _plan?.GainWindowMilliseconds,
                 Hardware = _hardware,
+                Display = new DisplayMetadata
+                {
+                    CanvasWidthPixels =
+                        SurfaceWidth * _sessionDisplayScaleFactor,
+                    CanvasHeightPixels =
+                        SurfaceHeight * _sessionDisplayScaleFactor
+                },
                 Trials = _trials.ToList()
             };
 
