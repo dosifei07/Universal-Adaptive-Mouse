@@ -44,6 +44,32 @@ public sealed record FrozenLabGains
 }
 
 /// <summary>
+/// Calibration-derived gains for a pilot rehearsal, taken before a registration
+/// marker exists. It is deliberately a different type from
+/// <see cref="FrozenLabGains"/>: pilot gains carry no registration marker hash
+/// and are labelled unfrozen, so they can never satisfy the study hash check
+/// (protocol section 13.1).
+/// </summary>
+public sealed record PilotLabGains
+{
+    /// <summary>The label the panel and exported metadata show for pilot gains.</summary>
+    public const string UnfrozenLabel = "pilot-unfrozen";
+
+    public required LabGainSet Gains { get; init; }
+
+    public required IReadOnlyList<string> SessionIds { get; init; }
+
+    public int ObservationCount { get; init; }
+
+    /// <summary>Always false: pilot gains are never frozen study gains.</summary>
+    public bool IsFrozen => false;
+
+    public string Label => UnfrozenLabel;
+
+    public string GainsHash => Gains.ComputeHash();
+}
+
+/// <summary>
 /// Protocol sections 3.2, 13.1 and 14.8. Freezing is the single audited path
 /// from calibration data to the gains used by conditions B, C, D and N.
 ///
@@ -110,16 +136,7 @@ public static class LabGainFreezer
                 $"studyId '{StudyIds.UamV04}'; found {sessionIds.Count}.");
         }
 
-        var model = new PerformanceAnalyzer().Analyze(PlayerId, eligible);
-
-        // Both models come from the same calibration data because the study
-        // has no game-specific block yet; the engine is used unmodified.
-        var recommendation = new OptimizationEngine().BuildRecommendation(
-            GameId,
-            model,
-            PlayerModel.Empty(GameId));
-
-        var gains = ToLabGainSet(recommendation.ProposedProfile);
+        var gains = Fit(eligible);
 
         return new FrozenLabGains
         {
@@ -139,6 +156,64 @@ public static class LabGainFreezer
                 ProtocolSha256 = registration.ProtocolSha256
             }
         };
+    }
+
+    /// <summary>
+    /// Pilot rehearsal before registration. It fits the same eligible
+    /// calibration rows (v0.4 study, condition A, calibration phase, neutral
+    /// gains) but applies no registration boundary, because a pilot runs before
+    /// one exists. The result is <see cref="PilotLabGains"/>: labelled
+    /// unfrozen, with no marker hash, and therefore unusable as study gains.
+    /// </summary>
+    public static PilotLabGains FreezePilot(
+        IEnumerable<TrainingObservation> observations)
+    {
+        ArgumentNullException.ThrowIfNull(observations);
+
+        var eligible = observations
+            .Where(IsEligibleCalibrationObservation)
+            .ToList();
+
+        var sessionIds = eligible
+            .Select(x => x.SessionId)
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+
+        if (sessionIds.Count < MinimumCalibrationSessions)
+        {
+            throw new InvalidOperationException(
+                $"Pilot Lab gains require at least " +
+                $"{MinimumCalibrationSessions} calibration sessions with " +
+                $"studyId '{StudyIds.UamV04}'; found {sessionIds.Count}. " +
+                "Pilot sessions run before registration, so no marker is " +
+                "needed, but the calibration data still is.");
+        }
+
+        return new PilotLabGains
+        {
+            Gains = Fit(eligible),
+            SessionIds = sessionIds,
+            ObservationCount = eligible.Count
+        };
+    }
+
+    /// <summary>
+    /// The single fit used by both freezes, so a pilot and a study freeze over
+    /// the same rows produce identical gains.
+    /// </summary>
+    private static LabGainSet Fit(IReadOnlyList<TrainingObservation> eligible)
+    {
+        var model = new PerformanceAnalyzer().Analyze(PlayerId, eligible);
+
+        // Both models come from the same calibration data because the study
+        // has no game-specific block yet; the engine is used unmodified.
+        var recommendation = new OptimizationEngine().BuildRecommendation(
+            GameId,
+            model,
+            PlayerModel.Empty(GameId));
+
+        return ToLabGainSet(recommendation.ProposedProfile);
     }
 
     /// <summary>
