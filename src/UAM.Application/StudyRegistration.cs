@@ -180,6 +180,17 @@ public static class StudyRegistrationFile
     }
 
     /// <summary>
+    /// Loads the default marker, or returns null when none exists. The study
+    /// panel needs the difference between "not registered yet" (which admits
+    /// pilot rehearsal) and a marker that exists but cannot be read.
+    /// </summary>
+    public static StudyRegistration? TryLoadDefault()
+    {
+        var path = FindDefaultPath();
+        return path is null ? null : Load(path);
+    }
+
+    /// <summary>
     /// Walks up from the application and working directories looking for the
     /// documented marker. Returns null when it does not exist.
     /// </summary>

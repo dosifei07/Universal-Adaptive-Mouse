@@ -27,6 +27,12 @@ internal static class AppComposition
         var healthService = new ProviderHealthService(storeFactory);
         var labService = new LabSessionService(importService);
 
+        // The freezer's stored output. Missing files are normal before the
+        // freeze and before registration; a present but inconsistent file
+        // throws rather than letting an unverified gain set reach a session.
+        var frozenGains = LabGainFiles.TryLoadFrozenDefault();
+        var pilotGains = LabGainFiles.TryLoadPilotDefault();
+
         var watcher = options.WatchImports
             ? new WatchedFolderImportService(importService, options.ImportFolderPath)
             : null;
@@ -38,7 +44,11 @@ internal static class AppComposition
             new OptimizationViewModel(optimizationService, analysisService),
             new ProfilesViewModel(profileService),
             new HistoryViewModel(historyService),
-            new IntegrationsViewModel(labService, healthService),
+            new IntegrationsViewModel(
+                labService,
+                healthService,
+                frozenGains,
+                pilotGains),
             new SettingsViewModel(options, dashboardService)
         ]);
 

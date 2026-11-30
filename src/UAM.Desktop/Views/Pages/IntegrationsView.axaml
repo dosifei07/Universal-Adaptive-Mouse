@@ -17,7 +17,7 @@
                 <StackPanel Spacing="8">
                     <TextBlock Classes="section" Text="Study session (v0.4 protocol)" />
                     <TextBlock Classes="muted" TextWrapping="Wrap"
-                               Text="Start a registered study session with the existing generated plans. Every block imports through the normal validation path and is tagged uam-v0.4; abort discards the session without importing it." />
+                               Text="Start a registered study session with the existing generated plans. Every block imports through the normal validation path and is tagged uam-v0.4; abort discards the session without importing it. An experimental session needs the freezer's stored gains and a matching registration marker." />
 
                     <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
                         <TextBlock Grid.Row="0" Grid.Column="0" Classes="muted" Text="Plan" />
@@ -51,6 +51,16 @@
                                  Watermark="{Binding Study.AttestationWordingHint}"
                                  Text="{Binding Study.AccelerationAttestationText, Mode=TwoWay}" />
                     </Grid>
+
+                    <CheckBox Content="Pilot rehearsal — experimental only, never imported"
+                              IsChecked="{Binding Study.IsPilotMode, Mode=TwoWay}"
+                              IsEnabled="{Binding Study.CanEnterPilotMode}" />
+                    <TextBlock Text="{Binding Study.PilotWarning}" FontWeight="Bold"
+                               Foreground="#B54708"
+                               IsVisible="{Binding Study.ShowsPilotLabel}" />
+
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="{Binding Study.GainSourceText}" />
 
                     <TextBlock Classes="muted" TextWrapping="Wrap"
                                Text="{Binding Study.AccelerationStateText}" />

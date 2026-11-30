@@ -37,6 +37,23 @@ and the protocol file beside the marker is re-hashed: any mismatch refuses the
 freeze (protocol 14.10 and 16.1). The example file is not picked up; create
 `v0.4-registration.json` only when registration actually happens.
 
+## Frozen and pilot gains
+
+`LabGainFreezer.Freeze` writes its result with `LabGainFiles.SaveFrozen` to
+`docs/research/v0.4-frozen-gains.json`. The file records the gain values, their
+hash and the registration marker hash the freeze was computed under. The app
+loads it at startup; an experimental session starts only while that recorded
+marker hash still matches the marker on disk, and the refusal names the failing
+check (no gain set, no marker, or a hash mismatch).
+
+Before registration there is nothing to freeze against, so a pilot rehearsal may
+use `LabGainFreezer.FreezePilot`, stored with `LabGainFiles.SavePilot` in
+`docs/research/v0.4-pilot-gains.json`. Pilot gains are labelled
+`pilot-unfrozen`, carry no marker hash and are a different file kind, so they can
+never be loaded as study gains. Pilot mode is only reachable while no marker
+exists; everything it records is tagged `isPilot` and study import refuses it
+with `PilotDataImportException`.
+
 ## Export research data
 
 ```bash

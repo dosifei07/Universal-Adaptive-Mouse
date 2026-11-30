@@ -28,12 +28,19 @@ public sealed class IntegrationsViewModel : PageViewModelBase
 
     public IntegrationsViewModel(
         ILabSessionService? labService,
-        IProviderHealthService? healthService)
+        IProviderHealthService? healthService,
+        FrozenLabGains? frozenGains = null,
+        PilotLabGains? pilotGains = null,
+        Func<StudyRegistration?>? registrationSource = null)
         : base(PageKey.Integrations)
     {
         _healthService = healthService;
         Lab = new LabViewModel(labService);
-        Study = new StudySessionViewModel(Lab);
+        Study = new StudySessionViewModel(
+            Lab,
+            frozenGains: frozenGains,
+            pilotGains: pilotGains,
+            registrationSource: registrationSource);
 
         Providers =
         [

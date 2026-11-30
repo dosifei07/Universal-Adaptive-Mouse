@@ -1,17 +1,21 @@
+using System.Security.Cryptography;
 using UAM.Application;
 using UAM.Core.Models;
+using UAM.Core.Serialization;
 using UAM.Data;
 using UAM.Desktop.ViewModels;
 
 namespace UAM.Desktop.Tests;
 
 /// <summary>
-/// Protocol sections 3.2-3.5, 5 and 13.1: the Integrations page can plan and
-/// start instrument check, calibration and experimental sessions, consent is
-/// required only for adjusted conditions, acceleration Enabled blocks a session
-/// and Unknown needs an attestation, experimental sessions stay blind, and
-/// calibration data reaches the store tagged uam-v0.4 only through the normal
-/// import path.
+/// Protocol sections 3.2-3.5, 5, 13.1 and 14.8: the Integrations page can plan
+/// and start instrument check, calibration and experimental sessions. An
+/// experimental session starts only with the freezer's stored gains and a
+/// matching registration marker, pilot rehearsal is reachable only before a
+/// marker exists and tags everything it produces, consent is required only for
+/// adjusted conditions, acceleration Enabled blocks a session and Unknown needs
+/// an attestation, experimental sessions stay blind, and calibration data
+/// reaches the store tagged uam-v0.4 only through the normal import path.
 /// </summary>
 public sealed class StudySessionViewModelTests : IDisposable
 {
@@ -24,6 +28,8 @@ public sealed class StudySessionViewModelTests : IDisposable
 
     private readonly ImportService _importService;
 
+    private int _markers;
+
     public StudySessionViewModelTests()
     {
         Directory.CreateDirectory(_directory);
@@ -32,13 +38,22 @@ public sealed class StudySessionViewModelTests : IDisposable
             new TrainingStoreFactory(Path.Combine(_directory, "uam.db")));
     }
 
-    private static readonly LabGainSet FrozenGains = new()
+    private static readonly LabGainSet FrozenGainValues = new()
     {
         GlobalGain = 1.0,
         DirectionalGains = Enumerable.Range(0, 8)
             .ToDictionary(x => x, x => 1.0 + x * 0.01),
         SpeedGains = Enum.GetValues<SpeedBand>()
             .ToDictionary(x => x, x => 1.0 - ((int)x + 1) * 0.01)
+    };
+
+    private static readonly LabGainSet PilotGainValues = new()
+    {
+        GlobalGain = 1.0,
+        DirectionalGains = Enumerable.Range(0, 8)
+            .ToDictionary(x => x, x => 1.0 + x * 0.02),
+        SpeedGains = Enum.GetValues<SpeedBand>()
+            .ToDictionary(x => x, x => 1.0 - ((int)x + 1) * 0.02)
     };
 
     private static LabSessionGeneratorOptions Options() => new()
@@ -49,9 +64,68 @@ public sealed class StudySessionViewModelTests : IDisposable
         Seed = Seed
     };
 
-    private StudySessionViewModel Create(
-        PointerAccelerationState acceleration = PointerAccelerationState.Disabled,
-        LabGainSet? gains = null)
+    /// <summary>Writes a marker file and loads it the way the app does.</summary>
+    private StudyRegistration Registration(
+        string? protocolBody = null)
+    {
+        var name = $"marker-{++_markers}";
+        var directory = Path.Combine(_directory, name);
+
+        Directory.CreateDirectory(directory);
+
+        var protocol = Path.Combine(directory, "v0.4-protocol.md");
+
+        File.WriteAllText(protocol, protocolBody ?? $"# protocol {name}\n");
+
+        var protocolHash = Convert.ToHexStringLower(
+            SHA256.HashData(File.ReadAllBytes(protocol)));
+        var dummy = new string('a', 64);
+        var path = Path.Combine(directory, "v0.4-registration.json");
+
+        File.WriteAllText(
+            path,
+            $$"""
+            {
+              "studyId": "uam-v0.4",
+              "registeredAtUtc": "2026-11-01T00:00:00Z",
+              "registrationCommit": "{{name}}",
+              "protocolSha256": "{{protocolHash}}",
+              "thresholdsSha256": "{{dummy}}",
+              "analysisScriptSha256": "{{dummy}}",
+              "analysisConfigSha256": "{{dummy}}",
+              "fixturesSha256": { "fixtures/a.json": "{{dummy}}" }
+            }
+            """);
+
+        return StudyRegistrationFile.Load(path);
+    }
+
+    private static FrozenLabGains Frozen(StudyRegistration marker) => new()
+    {
+        Gains = FrozenGainValues,
+        GainsHash = FrozenGainValues.ComputeHash(),
+        Inputs = new LabGainFreezeInputs
+        {
+            StudyId = StudyIds.UamV04,
+            SessionCount = 2,
+            SessionIds = ["cal-a", "cal-b"],
+            ObservationCount = 20,
+            RegistrationFileHash = marker.FileHash
+        }
+    };
+
+    private static PilotLabGains Pilot() => new()
+    {
+        Gains = PilotGainValues,
+        SessionIds = ["cal-a", "cal-b"],
+        ObservationCount = 20
+    };
+
+    private StudySessionViewModel CreateRaw(
+        PointerAccelerationState acceleration,
+        FrozenLabGains? frozen,
+        PilotLabGains? pilot,
+        Func<StudyRegistration?> registrationSource)
     {
         var lab = new LabViewModel(
             new LabSessionService(_importService),
@@ -60,9 +134,23 @@ public sealed class StudySessionViewModelTests : IDisposable
         return new StudySessionViewModel(
             lab,
             Options(),
-            gains ?? FrozenGains,
+            frozen,
             new StubProbe(acceleration),
-            seedSource: () => Seed);
+            seedSource: () => Seed,
+            pilotGains: pilot,
+            registrationSource: registrationSource);
+    }
+
+    private StudySessionViewModel Create(
+        PointerAccelerationState acceleration = PointerAccelerationState.Disabled)
+    {
+        var marker = Registration();
+
+        return CreateRaw(
+            acceleration,
+            Frozen(marker),
+            Pilot(),
+            () => marker);
     }
 
     private static void SelectPlan(
@@ -81,6 +169,38 @@ public sealed class StudySessionViewModelTests : IDisposable
             lab.RecordClick(lab.CurrentTargetX, lab.CurrentTargetY);
         }
     }
+
+    private static LabSessionCapture PilotCapture() => new()
+    {
+        SessionId = "pilot-session",
+        ParticipantId = "participant-1",
+        StudyId = StudyIds.UamV04,
+        StudyPhase = StudyPhase.Experimental,
+        Condition = StudyCondition.A,
+        IsPilot = true,
+        Hardware = new HardwareMetadata
+        {
+            PointerAcceleration = PointerAccelerationState.Disabled
+        },
+        Trials =
+        [
+            new LabTrial
+            {
+                Target = new LabTarget
+                {
+                    Index = 0,
+                    X = 100,
+                    Y = 100,
+                    Radius = 13
+                },
+                Start = new LabPoint(0, 0),
+                End = new LabPoint(100, 100),
+                StartMilliseconds = 0,
+                EndMilliseconds = 200,
+                Hit = true
+            }
+        ]
+    };
 
     [Fact]
     public void PlanTypes_AreTheThreeProtocolPhases()
@@ -301,24 +421,270 @@ public sealed class StudySessionViewModelTests : IDisposable
     }
 
     [Fact]
-    public void ExperimentalStart_NeedsFrozenCalibrationGains()
+    public void ExperimentalStart_WithoutAFrozenGainSet_NamesTheMissingGainSet()
     {
-        var study = new StudySessionViewModel(
-            new LabViewModel(
-                new LabSessionService(_importService),
-                new StubProbe(PointerAccelerationState.Disabled)),
-            Options(),
-            calibrationGains: null,
-            probe: new StubProbe(PointerAccelerationState.Disabled),
-            seedSource: () => Seed);
+        var marker = Registration();
+        var study = CreateRaw(
+            PointerAccelerationState.Disabled,
+            frozen: null,
+            pilot: Pilot(),
+            registrationSource: () => marker);
         study.ParticipantId = "participant-1";
         study.ParticipantConsented = true;
 
         study.Start();
 
         Assert.True(study.HasError);
-        Assert.Contains("frozen", study.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("No frozen gain set", study.ErrorMessage);
         Assert.False(study.Lab.IsRunning);
+    }
+
+    [Fact]
+    public void ExperimentalStart_WithoutARegistrationMarker_NamesTheMarker()
+    {
+        var marker = Registration();
+        var study = CreateRaw(
+            PointerAccelerationState.Disabled,
+            Frozen(marker),
+            pilot: null,
+            registrationSource: () => null);
+        study.ParticipantId = "participant-1";
+        study.ParticipantConsented = true;
+
+        study.Start();
+
+        Assert.True(study.HasError);
+        Assert.Contains("No registration marker", study.ErrorMessage);
+        Assert.False(study.Lab.IsRunning);
+    }
+
+    [Fact]
+    public void ExperimentalStart_WithADifferentMarker_NamesTheHashMismatch()
+    {
+        var frozenMarker = Registration("# protocol a\n");
+        var currentMarker = Registration("# protocol b\n");
+        var study = CreateRaw(
+            PointerAccelerationState.Disabled,
+            Frozen(frozenMarker),
+            pilot: null,
+            registrationSource: () => currentMarker);
+        study.ParticipantId = "participant-1";
+        study.ParticipantConsented = true;
+
+        study.Start();
+
+        Assert.True(study.HasError);
+        Assert.Contains("Registration marker hash mismatch", study.ErrorMessage);
+        Assert.Contains(currentMarker.FileHash[..8], study.ErrorMessage);
+        Assert.False(study.Lab.IsRunning);
+    }
+
+    [Fact]
+    public async Task ExperimentalStart_WithAMatchingGainSet_UsesTheFrozenGains()
+    {
+        var study = Create();
+        study.ParticipantId = "participant-1";
+        study.ParticipantConsented = true;
+
+        Assert.Contains("frozen gains", study.GainSourceText);
+
+        study.Start();
+
+        Assert.False(study.HasError);
+        Assert.True(study.IsRunning);
+        Assert.False(study.Lab.IsPilotSession);
+        Assert.False(study.ShowsPilotLabel);
+
+        ClickAll(study.Lab);
+        await study.Lab.CompleteSessionAsync();
+
+        Assert.False(study.Lab.HasError);
+
+        var document = study.Lab.LastResult!.Documents
+            .Single(x => x.Condition == StudyCondition.D);
+
+        foreach (var pair in FrozenGainValues.DirectionalGains)
+        {
+            Assert.Equal(
+                pair.Value,
+                document.AppliedGains!.DirectionalGains[pair.Key],
+                10);
+        }
+
+        foreach (var pair in FrozenGainValues.SpeedGains)
+        {
+            Assert.Equal(
+                pair.Value,
+                document.AppliedGains!.SpeedGains[pair.Key],
+                10);
+        }
+    }
+
+    [Fact]
+    public void PilotMode_IsUnavailableOnceARegistrationMarkerExists()
+    {
+        var study = Create();
+
+        Assert.True(study.HasRegistrationMarker);
+        Assert.False(study.CanEnterPilotMode);
+
+        study.IsPilotMode = true;
+
+        Assert.False(study.IsPilotMode);
+        Assert.False(study.ShowsPilotLabel);
+        Assert.DoesNotContain("pilot", study.GainSourceText, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void WithAMarkerPresent_TheStartStillTakesTheHashCheck()
+    {
+        // Pilot mode cannot stand in for the frozen gains once registered.
+        var frozenMarker = Registration("# protocol a\n");
+        var currentMarker = Registration("# protocol b\n");
+        var study = CreateRaw(
+            PointerAccelerationState.Disabled,
+            Frozen(frozenMarker),
+            Pilot(),
+            () => currentMarker);
+
+        study.IsPilotMode = true;
+        study.ParticipantId = "participant-1";
+        study.ParticipantConsented = true;
+
+        study.Start();
+
+        Assert.Contains("Registration marker hash mismatch", study.ErrorMessage);
+        Assert.False(study.Lab.IsRunning);
+    }
+
+    [Fact]
+    public void PilotMode_WithoutAMarker_StartsALabelledSession()
+    {
+        var study = CreateRaw(
+            PointerAccelerationState.Disabled,
+            frozen: null,
+            pilot: Pilot(),
+            registrationSource: () => null);
+
+        Assert.False(study.HasRegistrationMarker);
+        Assert.True(study.CanEnterPilotMode);
+        Assert.Equal("PILOT, not study data", study.PilotWarning);
+
+        study.IsPilotMode = true;
+
+        Assert.True(study.IsPilotMode);
+        Assert.True(study.ShowsPilotLabel);
+        Assert.Contains(
+            "pilot",
+            study.GainSourceText,
+            StringComparison.OrdinalIgnoreCase);
+
+        study.ParticipantId = "participant-1";
+        study.ParticipantConsented = true;
+        study.Start();
+
+        Assert.False(study.HasError);
+        Assert.True(study.IsRunning);
+        Assert.True(study.Lab.IsPilotSession);
+        Assert.True(study.ShowsPilotLabel);
+        Assert.Contains("PILOT", study.StatusMessage);
+    }
+
+    [Fact]
+    public void PilotMode_StaysLabelledAndCannotBeToggledDuringTheSession()
+    {
+        var study = CreateRaw(
+            PointerAccelerationState.Disabled,
+            frozen: null,
+            pilot: Pilot(),
+            registrationSource: () => null);
+        study.IsPilotMode = true;
+        study.ParticipantId = "participant-1";
+        study.ParticipantConsented = true;
+        study.Start();
+
+        study.IsPilotMode = false;
+
+        Assert.True(study.IsPilotMode);
+        Assert.True(study.ShowsPilotLabel);
+        Assert.Equal("PILOT, not study data", study.PilotWarning);
+    }
+
+    [Fact]
+    public void PilotMode_IsClearedWhenThePlanIsNotExperimental()
+    {
+        var study = CreateRaw(
+            PointerAccelerationState.Disabled,
+            frozen: null,
+            pilot: Pilot(),
+            registrationSource: () => null);
+        study.IsPilotMode = true;
+
+        SelectPlan(study, StudySessionKind.Calibration);
+
+        Assert.False(study.IsPilotMode);
+        Assert.False(study.ShowsPilotLabel);
+        Assert.False(study.CanEnterPilotMode);
+    }
+
+    [Fact]
+    public async Task PilotSession_IsRejectedByStudyImportAndStoresNothing()
+    {
+        var study = CreateRaw(
+            PointerAccelerationState.Disabled,
+            frozen: null,
+            pilot: Pilot(),
+            registrationSource: () => null);
+        study.IsPilotMode = true;
+        study.ParticipantId = "participant-1";
+        study.ParticipantConsented = true;
+        study.Start();
+
+        ClickAll(study.Lab);
+        await study.Lab.CompleteSessionAsync();
+
+        Assert.True(study.Lab.HasError);
+        Assert.Contains(
+            "pilot",
+            study.Lab.ErrorMessage,
+            StringComparison.OrdinalIgnoreCase);
+        Assert.Null(study.Lab.LastResult);
+
+        await using var store = new TrainingStore(
+            Path.Combine(_directory, "uam.db"));
+        await store.InitializeAsync();
+
+        Assert.Empty(await store.GetSessionsAsync());
+    }
+
+    [Fact]
+    public async Task PilotSession_UnderAStudyStudyId_IsStillRejectedByImport()
+    {
+        // The pilot tag, not the study id, decides: a pilot document that
+        // claims uam-v0.4 must never enter the study data.
+        var document = new LabSessionEngine().BuildDocument(PilotCapture());
+
+        Assert.True(document.IsPilot);
+        Assert.Equal(StudyIds.UamV04, document.StudyId);
+        Assert.Equal(StudyPhase.Experimental, document.StudyPhase);
+
+        var json = TrainingDocumentJson.Serialize(document);
+
+        Assert.Contains("\"isPilot\": true", json);
+
+        var exception = await Assert.ThrowsAsync<PilotDataImportException>(
+            () => _importService.ImportContentAsync(json));
+
+        Assert.Contains(
+            "pilot",
+            exception.Message,
+            StringComparison.OrdinalIgnoreCase);
+
+        await using var store = new TrainingStore(
+            Path.Combine(_directory, "uam.db"));
+        await store.InitializeAsync();
+
+        Assert.Empty(await store.GetSessionsAsync());
     }
 
     [Fact]
@@ -370,6 +736,7 @@ public sealed class StudySessionViewModelTests : IDisposable
             Assert.Equal(StudyPhase.Calibration, document.StudyPhase);
             Assert.Equal(StudyCondition.A, document.Condition);
             Assert.True(document.AppliedGains!.IsNeutral());
+            Assert.False(document.IsPilot);
             Assert.Equal(
                 MotionGainTransform.DefaultWindowMilliseconds,
                 document.GainWindowMilliseconds);
@@ -407,6 +774,7 @@ public sealed class StudySessionViewModelTests : IDisposable
             document => Assert.Equal(
                 StudyPhase.InstrumentCheck,
                 document.StudyPhase));
+        Assert.All(documents, document => Assert.False(document.IsPilot));
         Assert.Equal(
             [0.90, 1.10],
             documents
@@ -422,6 +790,24 @@ public sealed class StudySessionViewModelTests : IDisposable
 
         Assert.NotNull(vm.Study);
         Assert.Equal(3, vm.Study.PlanTypes.Count);
+        Assert.Same(vm.Lab, vm.Study.Lab);
+    }
+
+    [Fact]
+    public void IntegrationsPage_PassesTheLoadedGainsToTheStudyPanel()
+    {
+        // The composition root loads the freezer's files and hands them to the
+        // panel; this is the seam that wiring uses.
+        var marker = Registration();
+        var vm = new IntegrationsViewModel(
+            null,
+            null,
+            Frozen(marker),
+            Pilot(),
+            () => marker);
+
+        Assert.True(vm.Study.HasRegistrationMarker);
+        Assert.Contains("frozen gains", vm.Study.GainSourceText);
         Assert.Same(vm.Lab, vm.Study.Lab);
     }
 

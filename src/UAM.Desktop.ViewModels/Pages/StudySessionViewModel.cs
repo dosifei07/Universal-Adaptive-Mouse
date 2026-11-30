@@ -1,3 +1,4 @@
+using System.Text.Json;
 using UAM.Application;
 using UAM.Core.Models;
 using UAM.Desktop.Shared.Mvvm;
@@ -29,12 +30,21 @@ public sealed record StudyPlanType(StudySessionKind Kind, string Label)
 /// through the normal validated path. Nothing here builds canonical documents
 /// or assigns study ids itself: the generator does, and the import pipeline
 /// rejects anything invalid.
+///
+/// An experimental session needs the freezer's stored gains and a registration
+/// marker whose hash matches the one recorded when those gains were frozen.
+/// Pilot rehearsal is a separate, explicitly selected mode that exists only
+/// before a marker does; the gains it uses are labelled unfrozen and everything
+/// it records is tagged so study import rejects it.
 /// </summary>
 public sealed class StudySessionViewModel : ObservableObject
 {
     /// <summary>Recorded wording offered when the probe cannot see the state.</summary>
     public const string AttestationHint =
         "Type what the participant confirmed: OS pointer acceleration is off.";
+
+    /// <summary>Shown for the whole pilot session, including after it starts.</summary>
+    public const string PilotWarningText = "PILOT, not study data";
 
     private static readonly IReadOnlyList<StudyPlanType> PlanTypeList =
     [
@@ -48,7 +58,9 @@ public sealed class StudySessionViewModel : ObservableObject
     private readonly IPointerAccelerationProbe _probe;
     private readonly Func<long> _seedSource;
     private readonly LabSessionGeneratorOptions _options;
-    private readonly LabGainSet? _calibrationGains;
+    private readonly FrozenLabGains? _frozenGains;
+    private readonly PilotLabGains? _pilotGains;
+    private readonly Func<StudyRegistration?> _registrationSource;
 
     private StudyPlanType _planType;
     private string _participantId = string.Empty;
@@ -58,18 +70,24 @@ public sealed class StudySessionViewModel : ObservableObject
     private string? _statusMessage;
     private string? _errorMessage;
     private PointerAccelerationState _accelerationState;
+    private bool _isPilotMode;
 
     public StudySessionViewModel(
         LabViewModel lab,
         LabSessionGeneratorOptions? options = null,
-        LabGainSet? calibrationGains = null,
+        FrozenLabGains? frozenGains = null,
         IPointerAccelerationProbe? probe = null,
         LabSessionGenerator? generator = null,
-        Func<long>? seedSource = null)
+        Func<long>? seedSource = null,
+        PilotLabGains? pilotGains = null,
+        Func<StudyRegistration?>? registrationSource = null)
     {
         _lab = lab ?? throw new ArgumentNullException(nameof(lab));
         _options = options ?? new LabSessionGeneratorOptions();
-        _calibrationGains = calibrationGains;
+        _frozenGains = frozenGains;
+        _pilotGains = pilotGains;
+        _registrationSource =
+            registrationSource ?? StudyRegistrationFile.TryLoadDefault;
         _probe = probe ?? new EnvironmentPointerAccelerationProbe();
         _generator = generator ?? new LabSessionGenerator();
         _seedSource = seedSource ?? (() => Random.Shared.NextInt64(1, long.MaxValue));
@@ -98,11 +116,23 @@ public sealed class StudySessionViewModel : ObservableObject
                 return;
             }
 
+            // Pilot rehearsal applies to experimental sessions only, so leaving
+            // that phase must never leave the panel looking like a pilot run.
+            if (Kind != StudySessionKind.Experimental && _isPilotMode)
+            {
+                _isPilotMode = false;
+                OnPropertyChanged(nameof(IsPilotMode));
+                OnPropertyChanged(nameof(ShowsPilotLabel));
+                OnPropertyChanged(nameof(GainSourceText));
+            }
+
             SelectedSessionNumber = 1;
             OnPropertyChanged(nameof(Kind));
             OnPropertyChanged(nameof(RequiresConsent));
             OnPropertyChanged(nameof(SessionNumbers));
             OnPropertyChanged(nameof(CanChooseSessionNumber));
+            OnPropertyChanged(nameof(CanEnterPilotMode));
+            OnPropertyChanged(nameof(GainSourceText));
             RaiseLabState();
         }
     }
@@ -177,6 +207,72 @@ public sealed class StudySessionViewModel : ObservableObject
 
     public bool IsAccelerationBlocked =>
         _accelerationState == PointerAccelerationState.Enabled;
+
+    /// <summary>True once the registration marker file exists.</summary>
+    public bool HasRegistrationMarker => _registrationSource() is not null;
+
+    /// <summary>The label the panel shows for the whole pilot session.</summary>
+    public string PilotWarning => PilotWarningText;
+
+    /// <summary>
+    /// Pilot rehearsal is reachable only for an experimental session that has
+    /// not started, and only while no registration marker exists. Once the
+    /// study is registered, experimental sessions take the hash check only.
+    /// </summary>
+    public bool CanEnterPilotMode =>
+        Kind == StudySessionKind.Experimental
+        && !HasRegistrationMarker
+        && !IsRunning;
+
+    public bool IsPilotMode
+    {
+        get => _isPilotMode;
+        set
+        {
+            if (value == _isPilotMode || IsRunning)
+            {
+                return;
+            }
+
+            if (value && !CanEnterPilotMode)
+            {
+                return;
+            }
+
+            if (!SetProperty(ref _isPilotMode, value))
+            {
+                return;
+            }
+
+            OnPropertyChanged(nameof(ShowsPilotLabel));
+            OnPropertyChanged(nameof(GainSourceText));
+        }
+    }
+
+    /// <summary>
+    /// The persistent pilot label: true while pilot mode is selected and for the
+    /// whole pilot session once it has started.
+    /// </summary>
+    public bool ShowsPilotLabel => _isPilotMode || _lab.IsPilotSession;
+
+    /// <summary>Which gains the panel would use, or why it cannot start.</summary>
+    public string GainSourceText
+    {
+        get
+        {
+            if (Kind != StudySessionKind.Experimental)
+            {
+                return "Calibration and instrument-check sessions use their "
+                    + "own fixed gain blocks.";
+            }
+
+            var decision = _isPilotMode
+                ? StudyGainGate.ForPilot(_pilotGains, _registrationSource())
+                : StudyGainGate.ForStudy(_frozenGains, _registrationSource());
+
+            return decision.Label;
+        }
+    }
 
     public bool IsRunning => _lab.IsRunning && _lab.IsProtocolSession;
 
@@ -288,6 +384,14 @@ public sealed class StudySessionViewModel : ObservableObject
             return;
         }
 
+        if (_isPilotMode && Kind != StudySessionKind.Experimental)
+        {
+            ErrorMessage =
+                "Pilot mode rehearses experimental sessions only. Switch it "
+                + "off or select Experimental.";
+            return;
+        }
+
         var attestation = RequiresAttestation
             ? new AccelerationAttestation
             {
@@ -301,12 +405,14 @@ public sealed class StudySessionViewModel : ObservableObject
 
         try
         {
-            plan = BuildPlan(participantId, _seedSource());
+            plan = BuildPlan(participantId, _seedSource(), ResolveGains());
         }
         catch (Exception exception)
             when (exception is InvalidOperationException
                       or ArgumentException
-                      or ArgumentNullException)
+                      or ArgumentNullException
+                      or JsonException
+                      or IOException)
         {
             ErrorMessage = exception.Message;
             return;
@@ -332,10 +438,13 @@ public sealed class StudySessionViewModel : ObservableObject
             return;
         }
 
-        StatusMessage = Kind == StudySessionKind.Experimental
-            ? $"Session {plan.SessionId} started. Condition and gains stay "
-              + "hidden from the participant."
-            : $"Session {plan.SessionId} started.";
+        StatusMessage = _isPilotMode
+            ? $"PILOT session {plan.SessionId} started. Nothing it records is "
+              + "imported as study data."
+            : Kind == StudySessionKind.Experimental
+                ? $"Session {plan.SessionId} started. Condition and gains stay "
+                  + "hidden from the participant."
+                : $"Session {plan.SessionId} started.";
 
         RaiseLabState();
     }
@@ -361,15 +470,42 @@ public sealed class StudySessionViewModel : ObservableObject
     }
 
     /// <summary>
+    /// The gain check for an experimental session. It throws with the failing
+    /// check's message so the panel names what is missing: no gain set, no
+    /// marker, or a marker hash mismatch.
+    /// </summary>
+    private LabGainSet? ResolveGains()
+    {
+        if (Kind != StudySessionKind.Experimental)
+        {
+            return null;
+        }
+
+        var decision = _isPilotMode
+            ? StudyGainGate.ForPilot(_pilotGains, _registrationSource())
+            : StudyGainGate.ForStudy(_frozenGains, _registrationSource());
+
+        if (!decision.IsAllowed)
+        {
+            throw new InvalidOperationException(decision.Message);
+        }
+
+        return decision.Gains;
+    }
+
+    /// <summary>
     /// Builds the plan with the existing generator, so the study id, phase,
     /// gains and seeded target order all come from the audited code path.
     /// </summary>
-    private LabSessionPlan BuildPlan(string participantId, long seed)
+    private LabSessionPlan BuildPlan(
+        string participantId,
+        long seed,
+        LabGainSet? gains)
     {
         var options = _options with
         {
             Seed = seed,
-            CalibrationGains = _calibrationGains ?? _options.CalibrationGains
+            CalibrationGains = gains ?? _options.CalibrationGains
         };
 
         switch (Kind)
@@ -399,7 +535,10 @@ public sealed class StudySessionViewModel : ObservableObject
                     {
                         LatinSquareRow = entry.LatinSquareRow,
                         IncludeNegativeControl = entry.IncludesNegativeControl
-                    });
+                    }) with
+                {
+                    IsPilot = _isPilotMode
+                };
         }
     }
 
@@ -418,6 +557,10 @@ public sealed class StudySessionViewModel : ObservableObject
         OnPropertyChanged(nameof(IsConditionVisible));
         OnPropertyChanged(nameof(GainText));
         OnPropertyChanged(nameof(IsGainValuesVisible));
+        OnPropertyChanged(nameof(HasRegistrationMarker));
+        OnPropertyChanged(nameof(CanEnterPilotMode));
+        OnPropertyChanged(nameof(ShowsPilotLabel));
+        OnPropertyChanged(nameof(GainSourceText));
         StartCommand.RaiseCanExecuteChanged();
         AbortCommand.RaiseCanExecuteChanged();
     }

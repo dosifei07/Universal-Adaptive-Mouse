@@ -18,6 +18,19 @@ public sealed class ProviderNotPermittedException : InvalidOperationException
     public ProviderDefinition Provider { get; }
 }
 
+/// <summary>
+/// Thrown when a document is tagged as pilot rehearsal data. Pilot sessions
+/// run before registration to rehearse the protocol; nothing they record is
+/// study data, so the import refuses it before touching the store.
+/// </summary>
+public sealed class PilotDataImportException : InvalidOperationException
+{
+    public PilotDataImportException(string message)
+        : base(message)
+    {
+    }
+}
+
 public sealed record ImportResult
 {
     public required ImportOutcome Outcome { get; init; }
@@ -103,6 +116,15 @@ public sealed class ImportService : IImportService
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentException.ThrowIfNullOrWhiteSpace(contentHash);
+
+        if (document.IsPilot)
+        {
+            throw new PilotDataImportException(
+                $"Document '{document.SourceSessionId}' is tagged as a pilot " +
+                "rehearsal, not study data. Pilot sessions run before " +
+                "registration and are never imported, whatever study id they " +
+                "claim; nothing was stored.");
+        }
 
         var provider = ProviderRegistry.Find(document.Provider)
             ?? throw new InvalidOperationException(

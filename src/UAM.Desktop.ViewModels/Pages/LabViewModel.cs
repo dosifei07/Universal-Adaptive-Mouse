@@ -130,6 +130,12 @@ public sealed class LabViewModel : ObservableObject
     /// <summary>True when this run follows a generated v0.4 protocol plan.</summary>
     public bool IsProtocolSession => _plan is not null;
 
+    /// <summary>
+    /// True when the running plan is a pilot rehearsal. The tag follows the
+    /// capture into its canonical documents, which study import refuses.
+    /// </summary>
+    public bool IsPilotSession => _plan?.IsPilot == true;
+
     public int TargetCount => _targets.Count;
 
     public int BlockCount => _plannedBlocks.Count;
@@ -409,6 +415,7 @@ public sealed class LabViewModel : ObservableObject
         OnPropertyChanged(nameof(TargetCount));
         OnPropertyChanged(nameof(BlockCount));
         OnPropertyChanged(nameof(IsProtocolSession));
+        OnPropertyChanged(nameof(IsPilotSession));
         RaiseTargetChanged();
         RaiseProgressChanged();
     }
@@ -528,6 +535,7 @@ public sealed class LabViewModel : ObservableObject
                 RandomSeed = _plan?.Seed,
                 LatinSquareRow = _plan?.LatinSquareRow,
                 StudyId = _plan?.StudyId,
+                IsPilot = _plan?.IsPilot ?? false,
                 GainWindowMilliseconds = _plan?.GainWindowMilliseconds,
                 Hardware = _hardware,
                 Trials = _trials.ToList()
@@ -578,6 +586,7 @@ public sealed class LabViewModel : ObservableObject
         OnPropertyChanged(nameof(TargetCount));
         OnPropertyChanged(nameof(BlockCount));
         OnPropertyChanged(nameof(IsProtocolSession));
+        OnPropertyChanged(nameof(IsPilotSession));
         OnPropertyChanged(nameof(SessionId));
         RaiseTargetChanged();
         RaiseProgressChanged();

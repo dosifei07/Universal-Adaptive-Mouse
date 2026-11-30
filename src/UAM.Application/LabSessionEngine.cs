@@ -106,6 +106,12 @@ public sealed record LabSessionCapture
     /// </summary>
     public bool IsPlannedTemplate { get; init; }
 
+    /// <summary>
+    /// True for a pilot rehearsal. Everything it produces carries the tag into
+    /// its canonical documents, which study import refuses.
+    /// </summary>
+    public bool IsPilot { get; init; }
+
     public required IReadOnlyList<LabTrial> Trials { get; init; }
 }
 
@@ -311,6 +317,7 @@ public sealed class LabSessionEngine
             RandomSeed = capture.RandomSeed,
             LatinSquareRow = capture.LatinSquareRow,
             StudyId = capture.StudyId,
+            IsPilot = capture.IsPilot,
             GainWindowMilliseconds = capture.GainWindowMilliseconds,
             Hardware = capture.Hardware,
             Display = capture.Display,

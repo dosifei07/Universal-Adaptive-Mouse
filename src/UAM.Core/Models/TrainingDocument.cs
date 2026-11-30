@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace UAM.Core.Models;
 
@@ -65,6 +66,15 @@ public sealed record TrainingDocument
     /// <see cref="StudyIds.UamV04"/>). Null for pre-v0.4 data.
     /// </summary>
     public string? StudyId { get; init; }
+
+    /// <summary>
+    /// True for a pilot rehearsal before registration. The tag follows the
+    /// document into its JSON so pilot data is recognisable, and study import
+    /// refuses it whatever study id it claims. Omitted when false, so existing
+    /// documents and their content hashes are unchanged.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsPilot { get; init; }
 
     /// <summary>
     /// Trailing window, in milliseconds, used to select a gain for a movement

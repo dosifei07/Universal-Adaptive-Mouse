@@ -129,6 +129,13 @@ public sealed record LabSessionPlan
 
     public int? NegativeControlBlockIndex { get; init; }
 
+    /// <summary>
+    /// True for a pilot rehearsal. The plan keeps the study id and phase so the
+    /// rehearsal exercises the real pipeline, but every document it produces is
+    /// tagged and refused by study import.
+    /// </summary>
+    public bool IsPilot { get; init; }
+
     public required IReadOnlyList<LabPlannedBlock> Blocks { get; init; }
 
     public IEnumerable<LabPlannedTrial> Trials => Blocks.SelectMany(x => x.Trials);
