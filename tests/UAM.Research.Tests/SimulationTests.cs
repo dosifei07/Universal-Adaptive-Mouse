@@ -590,12 +590,15 @@ public sealed class SimulationTests : IDisposable
     [Fact]
     public void ZeroExtraTerms_ReproduceThePreviousResults()
     {
+        // With no exactly-zero participants (the fraction at 0) every number
+        // must equal the pre-multiplicity simulation exactly.
         var config = WriteConfig(node =>
         {
             node["participantEffectSd"] = 0.0;
             node["sessionConditionNoiseSd"] = 0.0;
             node["blockNoiseSd"] = 0.0;
             node["driftAprimeRelativeChange"] = 0.0;
+            node["zeroEffectParticipantFraction"] = 0.0;
         });
         var output = Path.Combine(_directory, "baseline.json");
 
@@ -701,6 +704,118 @@ public sealed class SimulationTests : IDisposable
         Assert.True(
             powers[3] < powers[12],
             $"power at N=3 ({powers[3]}) should be below N=12 ({powers[12]})");
+    }
+
+    [Fact]
+    public void Simulation_RequiresTheZeroEffectFraction()
+    {
+        var config = WriteConfig(
+            node => node.Remove("zeroEffectParticipantFraction"));
+        var output = Path.Combine(_directory, "missing-zero-fraction.json");
+
+        var (exitCode, _, stderr) = Run(
+            output,
+            config,
+            "--participants", "1",
+            "--trials-per-block", "16",
+            "--seeds", "1",
+            "--bootstrap-iterations", "10");
+
+        Assert.NotEqual(0, exitCode);
+        Assert.Contains("zeroEffectParticipantFraction", stderr);
+        Assert.False(File.Exists(output));
+    }
+
+    [Fact]
+    public void ZeroEffectFraction_AtZeroReportsNoExactlyZeroParticipant()
+    {
+        using var report = JsonDocument.Parse(SimulateWith(
+            node => node["zeroEffectParticipantFraction"] = 0.0,
+            "--participants", "3",
+            "--sessions-per-participant", "4",
+            "--trials-per-block", "16",
+            "--seeds", "2",
+            "--bootstrap-iterations", "20",
+            "--jobs", "1"));
+
+        Assert.Equal(
+            0.0,
+            report.RootElement
+                .GetProperty("zeroEffectParticipantFraction")
+                .GetDouble(),
+            12);
+
+        foreach (var (_, method) in MethodsOf(report))
+        {
+            Assert.Equal(
+                0,
+                method.GetProperty("zeroEffectParticipantCount").GetInt32());
+            Assert.Equal(
+                JsonValueKind.Null,
+                method.GetProperty("zeroEffectPerPersonFalseClaimRate")
+                    .ValueKind);
+        }
+    }
+
+    [Fact]
+    public void ZeroEffectFraction_AtOneMakesEveryParticipantExactlyZero()
+    {
+        using var report = JsonDocument.Parse(SimulateWith(
+            node => node["zeroEffectParticipantFraction"] = 1.0,
+            "--participants", "3",
+            "--sessions-per-participant", "4",
+            "--trials-per-block", "16",
+            "--seeds", "2",
+            "--bootstrap-iterations", "20",
+            "--jobs", "1"));
+
+        foreach (var (name, method) in MethodsOf(report))
+        {
+            // 3 participants over 2 seeds at every planted effect.
+            Assert.Equal(
+                6,
+                method.GetProperty("zeroEffectParticipantCount").GetInt32());
+
+            var rate = method
+                .GetProperty("zeroEffectPerPersonFalseClaimRate")
+                .GetDouble();
+            var holm = method
+                .GetProperty("zeroEffectHolmPerPersonFalseClaimRate")
+                .GetDouble();
+            var anyRun = method
+                .GetProperty("zeroEffectAnyFalseClaimRunShare")
+                .GetDouble();
+
+            Assert.InRange(rate, 0, 1);
+            Assert.InRange(holm, 0, 1);
+            Assert.InRange(anyRun, 0, 1);
+
+            if (name == "tInterval")
+            {
+                Assert.True(
+                    holm <= rate + 1e-12,
+                    $"Holm rate {holm} should not exceed {rate} for {name}");
+            }
+        }
+    }
+
+    private static IEnumerable<(string Name, JsonElement method)> MethodsOf(
+        JsonDocument report)
+    {
+        foreach (var effect in report.RootElement
+                     .GetProperty("results")
+                     .EnumerateArray()
+                     .SelectMany(cell => cell
+                         .GetProperty("byEffectMultiple")
+                         .EnumerateArray()))
+        {
+            foreach (var method in effect
+                         .GetProperty("methods")
+                         .EnumerateObject())
+            {
+                yield return (method.Name, method.Value);
+            }
+        }
     }
 
     [Fact]

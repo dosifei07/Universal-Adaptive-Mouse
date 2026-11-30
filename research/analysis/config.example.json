@@ -18,6 +18,7 @@
   "sessionConditionNoiseSd": 0.02,
   "blockNoiseSd": 0.02,
   "driftAprimeRelativeChange": 0.01,
+  "zeroEffectParticipantFraction": 0.0,
   "simulationNoisePlaceholders": true,
   "simulationNoiseNote": "Placeholder values only. The participant, session, trial, participant-effect, session-condition and block SDs, and the A′ drift, are not measured and must be replaced with measured values before a final simulation."
 }

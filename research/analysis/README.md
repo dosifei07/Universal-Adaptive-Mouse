@@ -112,6 +112,10 @@ value stops the run:
 - `driftAprimeRelativeChange`: movement-time change on A′ versus A; positive is
   slower A′ (fatigue), negative is faster (learning). A′ is excluded from the
   primary comparison.
+- `zeroEffectParticipantFraction`: the required share of participants whose
+  true effect is exactly zero. There is no default. At 0 no participant is
+  forced to zero and every previously reported number is unchanged (a test pins
+  the fixture-scale rates at that setting).
 
 Setting the four added terms to zero reproduces the previous model's results
 exactly; a test pins the fixture-scale rates.
@@ -146,6 +150,26 @@ interest, so power and false-positive rates are directly comparable per cell.
 Every rate has a `<rate>StandardError` beside it, the binomial Monte Carlo
 standard error over runs (or over eligible participants for the per-participant
 rate).
+
+Each method also reports the multiplicity of per-person claims among
+participants whose true effect is exactly zero (`zeroEffectParticipantFraction`
+of each run):
+
+- `zeroEffectPerPersonFalseClaimRate`: share of those participants whose own
+  95% interval excludes zero, pooled over runs. A claim here is false by
+  construction, because their truth is no effect.
+- `zeroEffectHolmPerPersonFalseClaimRate`: the same rate when a participant
+  counts as claimed only if their test survives Holm correction across that
+  run's participants. Holm uses each method's own p-value: the exact sign-flip
+  p, the two-sided t p, or the two-sided percentile-bootstrap p computed from
+  the estimates already drawn.
+- `zeroEffectAnyFalseClaimRunShare`: share of runs with at least one such
+  false claim, so a per-participant error rate that looks small per person does
+  not hide how often a run contains one.
+- `zeroEffectParticipantCount`: the denominator behind the two rates.
+
+With the fraction at 0 these rates are `null` (no exactly-zero participant) and
+every other number is unchanged.
 
 N-of-1 cells add `nOfOne`, scoring each run against that participant's own
 true effect rather than the planted population mean:

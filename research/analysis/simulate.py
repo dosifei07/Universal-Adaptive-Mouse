@@ -18,11 +18,23 @@ config values; there are no defaults here. Data are generated in this file and
 analysed by ``analyze.py`` itself, so the simulation cannot drift from the
 registered script.
 
+The config also fixes ``zeroEffectParticipantFraction``, the share of
+participants whose true effect is exactly zero. Those participants can never
+be right about an effect, so a per-person 95% interval that excludes zero is a
+false per-person claim. Each method reports that rate, the share of runs with
+at least one such claim, and the same rate after Holm correction across the
+participants of a run.
+
+``--methods`` selects which of ``bootstrap``, ``permutation`` and ``tInterval``
+run. Without ``bootstrap`` no resampling happens at all and
+``--bootstrap-iterations`` is neither required nor used, and the selected
+methods produce identical numbers either way.
+
 Usage:
     python3 research/analysis/simulate.py \\
         --config research/analysis/config.example.json \\
         --participants 1,3,6,9,12 --trials-per-block 48,96,192 \\
-        --seeds 200 --bootstrap-iterations 500 \\
+        --seeds 200 --methods tInterval,permutation \\
         --output /tmp/v0.4-simulation.json
 """
 
@@ -79,6 +91,8 @@ NOISE_KEYS = (
 
 DRIFT_KEY = "driftAprimeRelativeChange"
 
+ZERO_EFFECT_KEY = "zeroEffectParticipantFraction"
+
 
 def parse_counts(value, label):
     try:
@@ -108,6 +122,7 @@ def generate(
     block_noise_sd,
     drift,
     sessions_per_participant=4,
+    zero_effect_fraction=0.0,
 ):
     """Synthetic sessions: paired A/D blocks sharing participant/session noise.
 
@@ -117,6 +132,9 @@ def generate(
 
     ``effect`` is the planted relative throughput change. Each participant's
     true effect is ``effect + N(0, participant_effect_sd)`` and may be negative.
+    A ``zero_effect_fraction`` share of participants instead has a true effect
+    of exactly zero; with the fraction at 0 no extra random draw is made, so
+    the generated data and every reported number are unchanged.
     Session-condition and block multipliers add noise at those levels. A′ is
     copied from A with its movement time multiplied by ``1 + drift``, so a
     positive drift is slower A′ (fatigue) and a negative one is faster (learning).
@@ -135,12 +153,18 @@ def generate(
     for participant_index in range(participants):
         participant = f"p{participant_index + 1}"
         participant_factor = rng.lognormvariate(0, participant_noise)
-        participant_effect = (
-            rng.gauss(0, participant_effect_sd)
-            if participant_effect_sd > 0
-            else 0.0
-        )
-        true_effect = max(effect + participant_effect, -0.9)
+
+        if zero_effect_fraction > 0.0 and rng.random() < zero_effect_fraction:
+            # Exactly zero: any per-person claim about this participant is
+            # false by construction, whatever the interval says.
+            true_effect = 0.0
+        else:
+            participant_effect = (
+                rng.gauss(0, participant_effect_sd)
+                if participant_effect_sd > 0
+                else 0.0
+            )
+            true_effect = max(effect + participant_effect, -0.9)
 
         for session_index in range(sessions_per_participant):
             session = f"{participant}-s{session_index + 1}"
@@ -355,6 +379,7 @@ def exact_sign_flip(values):
 
 
 def bootstrap_session_interval(values, iterations, seed):
+    """Percentile interval plus its two-sided bootstrap p-value."""
     rng = random.Random(seed)
     estimates = []
 
@@ -366,14 +391,152 @@ def bootstrap_session_interval(values, iterations, seed):
 
     estimates.sort()
 
-    return [
+    interval = [
         quantile(estimates, 0.025),
         quantile(estimates, 0.975),
     ]
 
+    return interval, bootstrap_p_value(estimates)
 
-def participant_session_intervals(pairs, iterations, seed):
-    """95% intervals from each participant's own sessions."""
+
+def bootstrap_p_value(estimates):
+    """Two-sided percentile-bootstrap p-value against a null of zero.
+
+    Computed from estimates that were already drawn, so adding it consumes no
+    random numbers and leaves every previously reported interval unchanged.
+    """
+    if not estimates:
+        return 1.0
+
+    below = sum(1 for value in estimates if value <= 0.0)
+    above = sum(1 for value in estimates if value >= 0.0)
+    p_value = 2.0 * min(below + 1, above + 1) / (len(estimates) + 1)
+
+    return min(1.0, p_value)
+
+
+def _beta_continued_fraction(a, b, x):
+    """Lentz evaluation of the incomplete beta continued fraction."""
+    max_iterations = 200
+    epsilon = 3e-16
+    tiny = 1e-300
+    qab = a + b
+    qap = a + 1.0
+    qam = a - 1.0
+    c = 1.0
+    d = 1.0 - qab * x / qap
+
+    if abs(d) < tiny:
+        d = tiny
+
+    d = 1.0 / d
+    h = d
+
+    for m in range(1, max_iterations + 1):
+        m2 = 2 * m
+        aa = m * (b - m) * x / ((qam + m2) * (a + m2))
+        d = 1.0 + aa * d
+
+        if abs(d) < tiny:
+            d = tiny
+
+        c = 1.0 + aa / c
+
+        if abs(c) < tiny:
+            c = tiny
+
+        d = 1.0 / d
+        h *= d * c
+        aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2))
+        d = 1.0 + aa * d
+
+        if abs(d) < tiny:
+            d = tiny
+
+        c = 1.0 + aa / c
+
+        if abs(c) < tiny:
+            c = tiny
+
+        d = 1.0 / d
+        delta = d * c
+        h *= delta
+
+        if abs(delta - 1.0) < epsilon:
+            break
+
+    return h
+
+
+def incomplete_beta(a, b, x):
+    """Regularized incomplete beta function I_x(a, b)."""
+    if x <= 0.0:
+        return 0.0
+
+    if x >= 1.0:
+        return 1.0
+
+    front = math.exp(
+        math.lgamma(a + b)
+        - math.lgamma(a)
+        - math.lgamma(b)
+        + a * math.log(x)
+        + b * math.log1p(-x)
+    )
+
+    if x < (a + 1.0) / (a + b + 2.0):
+        return front * _beta_continued_fraction(a, b, x) / a
+
+    return 1.0 - front * _beta_continued_fraction(b, a, 1.0 - x) / b
+
+
+def t_two_sided_p(values):
+    """Two-sided p-value of the one-sample t test that the mean is zero."""
+    if len(values) < 2:
+        return 1.0
+
+    degrees_of_freedom = len(values) - 1
+    centre = mean(values)
+    standard_error = statistics.stdev(values) / math.sqrt(len(values))
+
+    if standard_error <= 0.0:
+        return 0.0 if abs(centre) > 1e-15 else 1.0
+
+    t_statistic = centre / standard_error
+
+    return incomplete_beta(
+        degrees_of_freedom / 2.0,
+        0.5,
+        degrees_of_freedom / (degrees_of_freedom + t_statistic * t_statistic),
+    )
+
+
+def holm_rejected(p_values, alpha=0.05):
+    """Holm step-down rejection set over the participants of one run."""
+    ordered = sorted(p_values.items(), key=lambda item: item[1])
+    rejected = set()
+    total = len(ordered)
+
+    for index, (participant, p_value) in enumerate(ordered):
+        if p_value <= alpha / (total - index):
+            rejected.add(participant)
+        else:
+            break
+
+    return rejected
+
+
+def rate_with_standard_error(count, total):
+    if not total:
+        return None, None
+
+    rate = count / total
+
+    return rate, math.sqrt(rate * (1.0 - rate) / total)
+
+
+def participant_session_intervals(pairs, iterations, seed, selected_methods):
+    """Per-participant 95% intervals and p-values, per selected method."""
     grouped = {}
 
     for pair in pairs:
@@ -384,21 +547,33 @@ def participant_session_intervals(pairs, iterations, seed):
     intervals = {}
 
     for index, (participant, differences) in enumerate(sorted(grouped.items())):
-        _observed, _p, permutation95, _permutation90 = exact_sign_flip(
-            differences
-        )
-        _t_observed, t95, _t90 = (
-            mean(differences),
-            t_interval(differences, 0.95),
-            None,
-        )
-        intervals[participant] = {
-            "bootstrap": bootstrap_session_interval(
+        by_method = {}
+
+        if "bootstrap" in selected_methods:
+            interval, p_value = bootstrap_session_interval(
                 differences, iterations, seed + index
-            ),
-            "permutation": permutation95,
-            "tInterval": t95,
-        }
+            )
+            by_method["bootstrap"] = {
+                "interval": interval,
+                "pValue": p_value,
+            }
+
+        if "permutation" in selected_methods:
+            _observed, p_value, interval95, _interval90 = exact_sign_flip(
+                differences
+            )
+            by_method["permutation"] = {
+                "interval": interval95,
+                "pValue": p_value,
+            }
+
+        if "tInterval" in selected_methods:
+            by_method["tInterval"] = {
+                "interval": t_interval(differences, 0.95),
+                "pValue": t_two_sided_p(differences),
+            }
+
+        intervals[participant] = by_method
 
     return intervals
 
@@ -428,7 +603,67 @@ def relative_interval(interval, scale):
     ]
 
 
-def run_once(raw, warm_up, iterations, seed):
+def zero_effect_multiplicity(
+    participants,
+    true_effects,
+    participant_intervals,
+    methods,
+    selected_methods,
+):
+    """False per-person claims among participants whose truth is exactly zero.
+
+    A claim is a participant-level 95% interval that excludes zero. Holm
+    correction runs across that run's participants only; with a single
+    participant there is one hypothesis and Holm equals the unadjusted
+    decision, so no p-value machinery is needed.
+    """
+    exactly_zero = [
+        participant
+        for participant in participants
+        if abs(true_effects.get(participant, 0.0)) <= 1e-12
+    ]
+    by_method = {}
+
+    for name in selected_methods:
+        if participant_intervals is None:
+            claim = len(exactly_zero) == 1 and interval_excludes_zero(
+                methods[name]["ci95"]
+            )
+            by_method[name] = {
+                "falseClaims": 1 if claim else 0,
+                "anyClaim": claim,
+                "holmFalseClaims": 1 if claim else 0,
+            }
+            continue
+
+        claims = {
+            participant: interval_excludes_zero(
+                participant_intervals[participant][name]["interval"]
+            )
+            for participant in exactly_zero
+        }
+        rejected = holm_rejected(
+            {
+                participant: participant_intervals[participant][name][
+                    "pValue"
+                ]
+                for participant in participants
+            }
+        )
+        by_method[name] = {
+            "falseClaims": sum(1 for claim in claims.values() if claim),
+            "anyClaim": any(claims.values()),
+            "holmFalseClaims": sum(
+                1
+                for participant in exactly_zero
+                if participant in rejected
+            ),
+        }
+
+    return {"participants": len(exactly_zero), "byMethod": by_method}
+
+
+def run_once(raw, warm_up, iterations, seed, selected_methods):
     true_effects = {}
 
     for row in raw:
@@ -443,36 +678,40 @@ def run_once(raw, warm_up, iterations, seed):
     if not pairs:
         raise SystemExit("simulation produced no paired A/D sessions")
 
-    primary = analyze.describe_effect(pairs, iterations, seed)
     scale = baseline_scale(pairs)
+    methods = {}
 
-    permutation_effect, permutation_p, permutation95, permutation90 = (
-        exact_sign_flip(comparison_units(pairs))
-    )
-    t_effect, t95, t90 = t_intervals(pairs)
-
-    methods = {
-        "bootstrap": {
-            "relative": primary["meanRelativeChange"],
-            "ci95": primary["relativeConfidenceInterval95"],
-            "ci90": primary["relativeConfidenceInterval90"],
-        },
-        "permutation": {
+    if "permutation" in selected_methods:
+        permutation_effect, permutation_p, permutation95, permutation90 = (
+            exact_sign_flip(comparison_units(pairs))
+        )
+        methods["permutation"] = {
             "relative": permutation_effect / scale if scale else 0.0,
             "ci95": relative_interval(permutation95, scale),
             "ci90": relative_interval(permutation90, scale),
             "pValue": permutation_p,
-        },
-        "tInterval": {
+        }
+
+    if "tInterval" in selected_methods:
+        t_effect, t95, t90 = t_intervals(pairs)
+        methods["tInterval"] = {
             "relative": t_effect / scale if scale else 0.0,
             "ci95": relative_interval(t95, scale),
             "ci90": relative_interval(t90, scale),
-        },
-    }
+        }
+
+    if "bootstrap" in selected_methods:
+        primary = analyze.describe_effect(pairs, iterations, seed)
+        methods["bootstrap"] = {
+            "relative": primary["meanRelativeChange"],
+            "ci95": primary["relativeConfidenceInterval95"],
+            "ci90": primary["relativeConfidenceInterval90"],
+        }
 
     participants = sorted({pair["participantId"] for pair in pairs})
     n_of_one = None
     participant_signal = None
+    participant_intervals = None
 
     if len(participants) == 1:
         true_effect = true_effects.get(participants[0], 0.0)
@@ -493,8 +732,8 @@ def run_once(raw, warm_up, iterations, seed):
             },
         }
     else:
-        intervals = participant_session_intervals(
-            pairs, iterations, seed
+        participant_intervals = participant_session_intervals(
+            pairs, iterations, seed, selected_methods
         )
         eligible = [
             participant
@@ -509,24 +748,37 @@ def run_once(raw, warm_up, iterations, seed):
                         1
                         for participant in eligible
                         if detects_effect(
-                            intervals[participant][name],
+                            participant_intervals[participant][name][
+                                "interval"
+                            ],
                             true_effects[participant],
                         )
                     )
                 }
-                for name in METHODS
+                for name in selected_methods
             },
         }
 
     return {
-        **methods,
+        "methods": methods,
         "nOfOne": n_of_one,
         "participantCorrectSign": participant_signal,
+        "zeroEffectMultiplicity": zero_effect_multiplicity(
+            participants,
+            true_effects,
+            participant_intervals,
+            methods,
+            selected_methods,
+        ),
     }
 
 
+def interval_excludes_zero(interval):
+    return interval[0] > 1e-12 or interval[1] < -1e-12
+
+
 def excludes_zero(run):
-    return run["ci95"][0] > 1e-12 or run["ci95"][1] < -1e-12
+    return interval_excludes_zero(run["ci95"])
 
 
 def is_positive(run, smallest):
@@ -555,6 +807,8 @@ def run_task(task):
         session_condition_noise_sd,
         block_noise_sd,
         drift,
+        zero_effect_fraction,
+        selected_methods,
     ) = task
 
     raw = generate(
@@ -569,16 +823,17 @@ def run_task(task):
         block_noise_sd,
         drift,
         sessions_per_participant,
+        zero_effect_fraction,
     )
 
-    return run_once(raw, warm_up, iterations, seed)
+    return run_once(raw, warm_up, iterations, seed, selected_methods)
 
 
-def summarize(multiplier, planted, runs, smallest):
+def summarize(multiplier, planted, runs, smallest, selected_methods):
     methods = {}
 
-    for name in METHODS:
-        selected = [run[name] for run in runs]
+    for name in selected_methods:
+        selected = [run["methods"][name] for run in runs]
         p95, p95_se = proportion(
             [excludes_zero(run) for run in selected]
         )
@@ -587,6 +842,26 @@ def summarize(multiplier, planted, runs, smallest):
         )
         equivalence, equivalence_se = proportion(
             [is_equivalent(run, smallest) for run in selected]
+        )
+        zero_entries = [run["zeroEffectMultiplicity"] for run in runs]
+        zero_participants = sum(
+            entry["participants"] for entry in zero_entries
+        )
+        false_claims = sum(
+            entry["byMethod"][name]["falseClaims"] for entry in zero_entries
+        )
+        holm_claims = sum(
+            entry["byMethod"][name]["holmFalseClaims"]
+            for entry in zero_entries
+        )
+        false_claim_rate, false_claim_se = rate_with_standard_error(
+            false_claims, zero_participants
+        )
+        holm_rate, holm_se = rate_with_standard_error(
+            holm_claims, zero_participants
+        )
+        any_claim, any_claim_se = proportion(
+            [entry["byMethod"][name]["anyClaim"] for entry in zero_entries]
         )
         methods[name] = {
             "p95ExcludesZero": p95,
@@ -597,9 +872,18 @@ def summarize(multiplier, planted, runs, smallest):
             "pEquivalenceStandardError": equivalence_se,
             "meanRelativeChange": mean([run["relative"] for run in selected]),
             "meanCi95Low": mean([run["ci95"][0] for run in selected]),
+            "zeroEffectParticipantCount": zero_participants,
+            "zeroEffectPerPersonFalseClaimRate": false_claim_rate,
+            "zeroEffectPerPersonFalseClaimRateStandardError": (
+                false_claim_se
+            ),
+            "zeroEffectAnyFalseClaimRunShare": any_claim,
+            "zeroEffectAnyFalseClaimRunShareStandardError": any_claim_se,
+            "zeroEffectHolmPerPersonFalseClaimRate": holm_rate,
+            "zeroEffectHolmPerPersonFalseClaimRateStandardError": holm_se,
         }
 
-    bootstrap = methods["bootstrap"]
+    bootstrap = methods.get("bootstrap") or {}
     n_of_one = None
     participant_signal = None
 
@@ -613,7 +897,7 @@ def summarize(multiplier, planted, runs, smallest):
             "byMethod": {},
         }
 
-        for name in METHODS:
+        for name in selected_methods:
             coverage, coverage_se = proportion(
                 [run["nOfOne"]["byMethod"][name]["coverage"] for run in runs]
             )
@@ -639,7 +923,7 @@ def summarize(multiplier, planted, runs, smallest):
             "byMethod": {},
         }
 
-        for name in METHODS:
+        for name in selected_methods:
             correct = sum(
                 run["participantCorrectSign"]["byMethod"][name]["correct"]
                 for run in runs
@@ -660,18 +944,18 @@ def summarize(multiplier, planted, runs, smallest):
         "effectMultiple": multiplier,
         "plantedEffect": planted,
         "runs": len(runs),
-        "p95ExcludesZero": bootstrap["p95ExcludesZero"],
-        "p95ExcludesZeroStandardError": bootstrap[
+        "p95ExcludesZero": bootstrap.get("p95ExcludesZero"),
+        "p95ExcludesZeroStandardError": bootstrap.get(
             "p95ExcludesZeroStandardError"
-        ],
-        "pPositive": bootstrap["pPositive"],
-        "pPositiveStandardError": bootstrap["pPositiveStandardError"],
-        "pEquivalence": bootstrap["pEquivalence"],
-        "pEquivalenceStandardError": bootstrap[
+        ),
+        "pPositive": bootstrap.get("pPositive"),
+        "pPositiveStandardError": bootstrap.get("pPositiveStandardError"),
+        "pEquivalence": bootstrap.get("pEquivalence"),
+        "pEquivalenceStandardError": bootstrap.get(
             "pEquivalenceStandardError"
-        ],
-        "meanRelativeChange": bootstrap["meanRelativeChange"],
-        "meanCi95Low": bootstrap["meanCi95Low"],
+        ),
+        "meanRelativeChange": bootstrap.get("meanRelativeChange"),
+        "meanCi95Low": bootstrap.get("meanCi95Low"),
         "methods": methods,
         "nOfOne": n_of_one,
         "participantCorrectSign": participant_signal,
@@ -694,7 +978,7 @@ def method_summary_lines(cell):
     one = by_multiplier[1.0]
     lines = []
 
-    for name in METHODS:
+    for name in [name for name in METHODS if name in zero["methods"]]:
         zero_method = zero["methods"][name]
         one_method = one["methods"][name]
         line = (
@@ -738,8 +1022,9 @@ def read_simulation_terms(config):
     if missing:
         raise SystemExit("config is missing: " + ", ".join(missing))
 
-    if DRIFT_KEY not in config:
-        raise SystemExit(f"config is missing: {DRIFT_KEY}")
+    for key in (DRIFT_KEY, ZERO_EFFECT_KEY):
+        if key not in config:
+            raise SystemExit(f"config is missing: {key}")
 
     noise = tuple(float(config[key]) for key in NOISE_KEYS)
 
@@ -754,7 +1039,16 @@ def read_simulation_terms(config):
     if not math.isfinite(drift):
         raise SystemExit("the A′ drift term must be finite")
 
-    return noise, drift
+    zero_effect_fraction = float(config[ZERO_EFFECT_KEY])
+
+    if not math.isfinite(zero_effect_fraction) or not (
+        0.0 <= zero_effect_fraction <= 1.0
+    ):
+        raise SystemExit(
+            f"{ZERO_EFFECT_KEY} must be a share between 0 and 1"
+        )
+
+    return noise, drift, zero_effect_fraction
 
 
 def main(argv=None):
@@ -798,6 +1092,8 @@ def main(argv=None):
     )
 
     args = parser.parse_args(argv)
+    selected_methods = METHODS
+    iterations = args.bootstrap_iterations
 
     if args.seeds <= 0 or args.bootstrap_iterations <= 0 or args.jobs <= 0:
         raise SystemExit(
@@ -811,7 +1107,7 @@ def main(argv=None):
         if key not in config:
             raise SystemExit(f"config is missing: {key}")
 
-    noise, drift = read_simulation_terms(config)
+    noise, drift, zero_effect_fraction = read_simulation_terms(config)
     smallest = (
         args.smallest_effect
         if args.smallest_effect is not None
@@ -856,6 +1152,8 @@ def main(argv=None):
                                 noise[4],
                                 noise[5],
                                 drift,
+                                zero_effect_fraction,
+                                selected_methods,
                             )
                         )
 
@@ -877,6 +1175,7 @@ def main(argv=None):
                             smallest * multiplier,
                             seed_runs,
                             smallest,
+                            selected_methods,
                         )
                     )
 
@@ -909,6 +1208,7 @@ def main(argv=None):
         "seeds": args.seeds,
         "bootstrapIterations": args.bootstrap_iterations,
         "bootstrapSeedBase": base_seed,
+        "zeroEffectParticipantFraction": zero_effect_fraction,
         "smallestEffectOfInterestThroughput": smallest,
         "effectMultipliers": list(EFFECT_MULTIPLIERS),
         "noiseStandardDeviations": {
@@ -920,7 +1220,7 @@ def main(argv=None):
             "block": noise[5],
         },
         "driftAprimeRelativeChange": drift,
-        "methods": list(METHODS),
+        "methods": list(selected_methods),
         "criteria": {
             "p95ExcludesZero": "95% interval excludes zero",
             "pPositive": "relative effect at least the smallest effect and "
@@ -934,6 +1234,17 @@ def main(argv=None):
             "the enumerated null",
             "tInterval": "hierarchical t interval on participant means "
             "(session-level t for N-of-1)",
+            "zeroEffectPerPersonFalseClaimRate": "share of exactly-zero "
+            "participants whose own 95% interval excludes zero, pooled over "
+            "runs",
+            "zeroEffectAnyFalseClaimRunShare": "share of runs with at least "
+            "one exactly-zero participant falsely claimed",
+            "zeroEffectHolmPerPersonFalseClaimRate": "the same per-person "
+            "claim rate after Holm correction across the participants of "
+            "each run",
+            "topLevelRates": "the top-level p95ExcludesZero, pPositive, "
+            "pEquivalence and mean fields duplicate the bootstrap method and "
+            "are null when bootstrap is not selected",
         },
         "results": results,
     }
