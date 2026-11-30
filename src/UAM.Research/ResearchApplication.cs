@@ -43,6 +43,11 @@ public static class ResearchApplication
 
     private static readonly HashSet<string> ExportValues = ["db", "out"];
 
+    private static readonly HashSet<string> FreezeFlags = ["help"];
+
+    private static readonly HashSet<string> FreezeValues =
+        ["kind", "db", "out", "marker"];
+
     private static readonly HashSet<string> ValidateFlags =
         ["help", "allow-unverified"];
 
@@ -74,6 +79,13 @@ public static class ResearchApplication
         {
             PrintUsage();
             return 0;
+        }
+
+        if (args[0].Equals(FreezeGains.Command, StringComparison.OrdinalIgnoreCase))
+        {
+            return await RunFreezeAsync(
+                args.Skip(1),
+                cancellationToken);
         }
 
         if (args[0].Equals(
@@ -171,6 +183,59 @@ public static class ResearchApplication
             $"{Path.GetFullPath(outputDirectory)}.");
 
         return 0;
+    }
+
+    /// <summary>
+    /// Writes the freezer's stored output through the audited freezer. The
+    /// command refuses a broken precondition by name and exits non-zero, so a
+    /// freeze can never quietly write gains the study gate would reject.
+    /// </summary>
+    private static async Task<int> RunFreezeAsync(
+        IEnumerable<string> args,
+        CancellationToken cancellationToken)
+    {
+        Dictionary<string, string?> options;
+
+        try
+        {
+            options = ParseOptions(args, FreezeFlags, FreezeValues);
+        }
+        catch (ResearchUsageException exception)
+        {
+            Console.Error.WriteLine($"error: {exception.Message}");
+            return 1;
+        }
+
+        if (options.ContainsKey("help"))
+        {
+            PrintUsage();
+            return 0;
+        }
+
+        try
+        {
+            var result = await FreezeGains.FreezeAsync(
+                new FreezeGainsOptions
+                {
+                    Kind = options.GetValueOrDefault("kind") ?? string.Empty,
+                    DatabasePath = options.GetValueOrDefault("db")
+                        ?? string.Empty,
+                    MarkerPath = options.GetValueOrDefault("marker"),
+                    OutputPath = options.GetValueOrDefault("out")
+                },
+                cancellationToken);
+
+            Console.WriteLine(FreezeGains.Describe(result));
+
+            return 0;
+        }
+        catch (Exception exception) when (
+            exception is FreezeGainsException or IOException or JsonException
+                or ArgumentException or InvalidOperationException)
+        {
+            Console.Error.WriteLine($"error: {exception.Message}");
+            return 1;
+        }
     }
 
     /// <summary>
@@ -638,6 +703,8 @@ public static class ResearchApplication
 
             Usage:
               UAM.Research export-blocks --db <path> --out <directory>
+              UAM.Research freeze-gains --kind (frozen|pilot) --db <path>
+                  [--marker <json>] [--out <json>]
               UAM.Research validate-capture (--document <json> |
                   --timestamps <txt>) --nominal-hz <rate>
                   [--thresholds <json>] [--marker <json>]
@@ -648,6 +715,13 @@ public static class ResearchApplication
 
             export-blocks writes one canonical training document and the
             block-metrics CSV per stored block, ready for offline analysis.
+
+            freeze-gains writes the gains file the desktop app loads, from the
+            calibration rows in --db. --kind frozen needs a registration
+            marker and refuses to overwrite an existing freeze; --kind pilot
+            is refused once a marker exists. --db has no default. Without
+            --out it writes docs/research/v0.4-frozen-gains.json or
+            docs/research/v0.4-pilot-gains.json.
 
             Export options:
               --db <path>    SQLite database path (default: uam.db)

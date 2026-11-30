@@ -5,15 +5,20 @@ namespace UAM.Research.Tests;
 /// <summary>
 /// Protocol section 14: research code must stay outside the shipped product.
 /// No production project may reference UAM.Research, and UAM.Research may only
-/// reference the domain, analytics and data layers. It must never reach the
-/// adaptive engine, the application services, a UI or the CLI.
+/// reference the domain, analytics, data and application layers. It must never
+/// reach the adaptive engine directly, a UI or the CLI.
+///
+/// UAM.Application is allowed for one reason: the <c>freeze-gains</c> command
+/// must call <see cref="UAM.Application.LabGainFreezer"/> and
+/// <see cref="UAM.Application.LabGainFiles"/> rather than re-implementing the
+/// fit, so a CLI freeze and the app are the same audited computation (protocol
+/// section 14.8). The engine stays forbidden: the freezer reaches it.
 /// </summary>
 public sealed class ResearchArchitectureTests
 {
     private static readonly string[] ForbiddenReferences =
     [
         "UAM.AdaptiveEngine",
-        "UAM.Application",
         "UAM.Desktop",
         "UAM.Desktop.Shared",
         "UAM.Desktop.ViewModels",
@@ -43,12 +48,12 @@ public sealed class ResearchArchitectureTests
     }
 
     [Fact]
-    public void ResearchReferencesOnlyCoreAnalyticsAndData()
+    public void ResearchReferencesOnlyTheLayersItUses()
     {
         var references = ProjectReferences(ResearchProjectPath());
 
         Assert.Equal(
-            ["UAM.Analytics", "UAM.Core", "UAM.Data"],
+            ["UAM.Analytics", "UAM.Application", "UAM.Core", "UAM.Data"],
             references.Order(StringComparer.Ordinal).ToArray());
     }
 

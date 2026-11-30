@@ -54,6 +54,23 @@ never be loaded as study gains. Pilot mode is only reachable while no marker
 exists; everything it records is tagged `isPilot` and study import refuses it
 with `PilotDataImportException`.
 
+## Freeze the gains
+
+```bash
+dotnet run --project src/UAM.Research -- \
+  freeze-gains --kind frozen --db uam.db
+```
+
+Writes `docs/research/v0.4-frozen-gains.json` (or `--out <path>`) through the
+audited freezer and prints the gains hash, the marker hash, the session ids that
+entered the fit and the resolved output path. `--kind frozen` needs the
+registration marker and refuses when it is missing, when the protocol hash no
+longer matches it, or when the output file already exists: a freeze is one-time.
+`--kind pilot` is refused once a marker exists and writes
+`docs/research/v0.4-pilot-gains.json`, which is git-ignored because it belongs to
+rehearsal only. `--db` has no default, so a pilot cannot silently read a study
+database. Exit code 1 means a refusal or no eligible calibration sessions.
+
 ## Export research data
 
 ```bash
