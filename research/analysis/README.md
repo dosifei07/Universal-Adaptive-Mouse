@@ -78,27 +78,38 @@ times the smallest effect of interest in the config.
 ```bash
 python3 research/analysis/simulate.py \
   --config research/analysis/config.example.json \
-  --participants 1,3,6,9,12 \
-  --sessions-per-participant 4,6,8,12 \
-  --trials-per-block 48,96,192 \
+  --participants 1,6,12,24 \
+  --sessions-per-participant 4,8,12 \
+  --trials-per-block 96 \
   --seeds 1000 \
-  --bootstrap-iterations 2000 \
+  --methods tInterval,permutation \
+  --jobs 12 \
   --output /tmp/v0.4-simulation.json
 ```
 
-This is the final pre-registration run: 60 N x sessions x trials cells, five
-planted effects each, 1000 seeds and 2000 bootstrap iterations. Measured on
-the development machine at 2000 iterations with all three methods, one seed
-over the whole grid takes about 155 seconds, so the full run takes roughly
-**43 hours** (runtime scales linearly with `--seeds` and
-`--bootstrap-iterations`; the permutation test enumerates signs and adds no
-iteration cost). Use fewer seeds while developing; the fixture tests run a
-small version of the command. Pass a single session count (for example
-`--sessions-per-participant 4`) to keep the original 15-cell grid.
+This is the final pre-registration run: 12 participant x session cells at the
+protocol's 96 analysed trials per block, five planted effects each, 1000 seeds,
+and the two methods the registration reports. The bootstrap still runs with
+`--methods bootstrap`; without it no resampling happens, so
+`--bootstrap-iterations` is neither needed nor used.
 
-The grid axes are `--participants` (default 1,3,6,9,12),
-`--sessions-per-participant` (default 4,6,8,12) and `--trials-per-block`
-(default 48,96,192). Each cell records its `sessionsPerParticipant`.
+Runtime, measured on the development machine (12 cores, `--jobs 12`, seeded
+clock):
+
+- one seed over this grid takes about **2 minutes** of wall time, so 1000 seeds
+  take roughly **33 hours**;
+- the exact permutation test enumerates `2 ** N` sign patterns over the
+  participant means, so the three N=24 cells dominate: the same one-seed run
+  with `--participants 1,6,12` takes about **1.4 seconds** (roughly 23 minutes
+  at 1000 seeds).
+
+Runtime scales linearly with `--seeds`; `--jobs` spreads the seeds over N stdlib
+worker processes and results are merged in seed order, so the report is
+identical for any N. Use fewer seeds while developing; the fixture tests run a
+small version of the command. The grid axes are `--participants` (default
+1,3,6,9,12), `--sessions-per-participant` (default 4,6,8,12) and
+`--trials-per-block` (default 48,96,192). Each cell records its
+`sessionsPerParticipant`.
 
 The simulation terms are required config values with no defaults, and a missing
 value stops the run:
@@ -144,6 +155,13 @@ on the same runs:
 - `tInterval`: hierarchical t interval on the participant means (session-level
   t for one participant), using Student t critical values with a normal
   approximation above 30 degrees of freedom.
+
+`--methods` takes a comma list from `bootstrap`, `permutation` and `tInterval`
+and defaults to `tInterval,permutation`. Each selected method produces identical
+numbers whether or not the bootstrap is also selected; when the bootstrap is
+not selected the legacy top-level rates (`p95ExcludesZero`, `pPositive`,
+`pEquivalence`, `meanRelativeChange`, `meanCi95Low`), which duplicate that
+method, are `null` and `bootstrapIterations` is `null`.
 
 All three use the same paired differences and the same smallest effect of
 interest, so power and false-positive rates are directly comparable per cell.

@@ -92,6 +92,7 @@ public sealed class SimulationTests : IDisposable
             "--sessions-per-participant", "4",
             "--trials-per-block", "16",
             "--seeds", "2",
+            "--methods", "bootstrap,permutation,tInterval",
             "--bootstrap-iterations", "50");
 
         Assert.True(exitCode == 0, $"simulate.py failed: {stderr}{stdout}");
@@ -247,6 +248,7 @@ public sealed class SimulationTests : IDisposable
             "--sessions-per-participant", "4",
             "--trials-per-block", "16",
             "--seeds", "2",
+            "--methods", "bootstrap,permutation,tInterval",
             "--bootstrap-iterations", "20",
             "--jobs", "1");
 
@@ -302,6 +304,7 @@ public sealed class SimulationTests : IDisposable
             "--sessions-per-participant", "4",
             "--trials-per-block", "48",
             "--seeds", "10",
+            "--methods", "bootstrap,permutation,tInterval",
             "--bootstrap-iterations", "200",
             "--jobs", "1"));
 
@@ -358,6 +361,7 @@ public sealed class SimulationTests : IDisposable
             "--sessions-per-participant", "4",
             "--trials-per-block", "48",
             "--seeds", "6",
+            "--methods", "bootstrap,permutation,tInterval",
             "--bootstrap-iterations", "100",
             "--jobs", "1"));
 
@@ -609,6 +613,7 @@ public sealed class SimulationTests : IDisposable
             "--sessions-per-participant", "4",
             "--trials-per-block", "16",
             "--seeds", "3",
+            "--methods", "bootstrap,permutation,tInterval",
             "--bootstrap-iterations", "100",
             "--jobs", "1");
 
@@ -683,6 +688,7 @@ public sealed class SimulationTests : IDisposable
             "--sessions-per-participant", "4",
             "--trials-per-block", "48",
             "--seeds", "40",
+            "--methods", "bootstrap,permutation,tInterval",
             "--bootstrap-iterations", "200",
             "--jobs", "1");
 
@@ -896,6 +902,132 @@ public sealed class SimulationTests : IDisposable
     }
 
     [Fact]
+    public void Methods_DefaultSkipsBootstrapAndNeedsNoIterationCount()
+    {
+        var output = Path.Combine(_directory, "default-methods.json");
+
+        var (exitCode, stdout, stderr) = Run(
+            output,
+            Path.Combine(
+                RepositoryRoot(),
+                "research",
+                "analysis",
+                "config.example.json"),
+            "--participants", "3",
+            "--sessions-per-participant", "4",
+            "--trials-per-block", "16",
+            "--seeds", "2",
+            "--jobs", "1");
+
+        Assert.True(exitCode == 0, $"simulate.py failed: {stderr}{stdout}");
+
+        using var report = JsonDocument.Parse(File.ReadAllText(output));
+        var root = report.RootElement;
+
+        Assert.Equal(
+            ["permutation", "tInterval"],
+            root.GetProperty("methods")
+                .EnumerateArray()
+                .Select(x => x.GetString()!)
+                .ToList());
+        Assert.Equal(
+            JsonValueKind.Null,
+            root.GetProperty("bootstrapIterations").ValueKind);
+
+        var effect = root.GetProperty("results")[0]
+            .GetProperty("byEffectMultiple")[0];
+
+        Assert.Equal(
+            2,
+            effect.GetProperty("methods").EnumerateObject().Count());
+        Assert.Equal(
+            JsonValueKind.Null,
+            effect.GetProperty("p95ExcludesZero").ValueKind);
+    }
+
+    [Fact]
+    public void Methods_SelectedMethodsAreIdenticalWithAndWithoutBootstrap()
+    {
+        var common = new[]
+        {
+            "--participants", "3",
+            "--sessions-per-participant", "4",
+            "--trials-per-block", "16",
+            "--seeds", "3",
+            "--jobs", "1"
+        };
+
+        using var withBootstrap = JsonDocument.Parse(SimulateWith(
+            _ => { },
+            common.Concat(new[]
+            {
+                "--methods", "bootstrap,permutation,tInterval",
+                "--bootstrap-iterations", "40"
+            }).ToArray()));
+        using var withoutBootstrap = JsonDocument.Parse(SimulateWith(
+            _ => { },
+            common.Concat(new[] { "--methods", "tInterval,permutation" })
+                .ToArray()));
+
+        var first = withBootstrap.RootElement.GetProperty("results")
+            .EnumerateArray()
+            .ToList();
+        var second = withoutBootstrap.RootElement.GetProperty("results")
+            .EnumerateArray()
+            .ToList();
+
+        Assert.Equal(first.Count, second.Count);
+
+        for (var cell = 0; cell < first.Count; cell++)
+        {
+            var a = first[cell].GetProperty("byEffectMultiple")
+                .EnumerateArray()
+                .ToList();
+            var b = second[cell].GetProperty("byEffectMultiple")
+                .EnumerateArray()
+                .ToList();
+
+            Assert.Equal(a.Count, b.Count);
+
+            for (var effect = 0; effect < a.Count; effect++)
+            {
+                foreach (var name in new[] { "permutation", "tInterval" })
+                {
+                    Assert.Equal(
+                        a[effect].GetProperty("methods")
+                            .GetProperty(name)
+                            .GetRawText(),
+                        b[effect].GetProperty("methods")
+                            .GetProperty(name)
+                            .GetRawText());
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void Methods_RejectAnUnknownName()
+    {
+        var output = Path.Combine(_directory, "unknown-method.json");
+
+        var (exitCode, _, stderr) = Run(
+            output,
+            Path.Combine(
+                RepositoryRoot(),
+                "research",
+                "analysis",
+                "config.example.json"),
+            "--participants", "1",
+            "--trials-per-block", "16",
+            "--seeds", "1",
+            "--methods", "bootstrap,holm");
+
+        Assert.NotEqual(0, exitCode);
+        Assert.Contains("holm", stderr);
+        Assert.False(File.Exists(output));
+    }
+
+    [Fact]
     public void Documentation_GivesTheFinalRunCommand()
     {
         var text = File.ReadAllText(Path.Combine(
@@ -905,10 +1037,12 @@ public sealed class SimulationTests : IDisposable
             "README.md"));
 
         Assert.Contains("simulate.py", text);
-        Assert.Contains("--participants 1,3,6,9,12", text);
-        Assert.Contains("--trials-per-block 48,96,192", text);
+        Assert.Contains("--participants 1,6,12,24", text);
+        Assert.Contains("--sessions-per-participant 4,8,12", text);
+        Assert.Contains("--trials-per-block 96", text);
         Assert.Contains("--seeds 1000", text);
-        Assert.Contains("--bootstrap-iterations 2000", text);
+        Assert.Contains("--methods tInterval,permutation", text);
+        Assert.Contains("--jobs 12", text);
         Assert.Contains("runtime", text, StringComparison.OrdinalIgnoreCase);
     }
 

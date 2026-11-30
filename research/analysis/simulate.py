@@ -1016,6 +1016,24 @@ def run_tasks(tasks, jobs):
         return list(pool.imap(run_task, tasks))
 
 
+def parse_methods(value):
+    names = [item.strip() for item in value.split(",") if item.strip()]
+
+    if not names:
+        raise SystemExit(
+            "--methods must name at least one of " + ", ".join(METHODS)
+        )
+
+    unknown = [name for name in names if name not in METHODS]
+
+    if unknown:
+        raise SystemExit(
+            "--methods has unknown names: " + ", ".join(unknown)
+        )
+
+    return tuple(name for name in METHODS if name in names)
+
+
 def read_simulation_terms(config):
     missing = [key for key in NOISE_KEYS if key not in config]
 
@@ -1071,7 +1089,18 @@ def main(argv=None):
         help="Comma-separated analysed trials per block.",
     )
     parser.add_argument("--seeds", type=int, default=200)
-    parser.add_argument("--bootstrap-iterations", type=int, default=500)
+    parser.add_argument(
+        "--methods",
+        default="tInterval,permutation",
+        help="Comma list from " + ", ".join(METHODS) + ".",
+    )
+    parser.add_argument(
+        "--bootstrap-iterations",
+        type=int,
+        default=None,
+        help="Resampling draws; needed only when bootstrap is selected "
+        "(default 500).",
+    )
     parser.add_argument(
         "--jobs",
         type=int,
@@ -1092,13 +1121,22 @@ def main(argv=None):
     )
 
     args = parser.parse_args(argv)
-    selected_methods = METHODS
-    iterations = args.bootstrap_iterations
+    selected_methods = parse_methods(args.methods)
 
-    if args.seeds <= 0 or args.bootstrap_iterations <= 0 or args.jobs <= 0:
-        raise SystemExit(
-            "--seeds, --bootstrap-iterations and --jobs must be positive"
-        )
+    if args.seeds <= 0 or args.jobs <= 0:
+        raise SystemExit("--seeds and --jobs must be positive")
+
+    if "bootstrap" in selected_methods:
+        if args.bootstrap_iterations is None:
+            iterations = 500
+        elif args.bootstrap_iterations <= 0:
+            raise SystemExit("--bootstrap-iterations must be positive")
+        else:
+            iterations = args.bootstrap_iterations
+    else:
+        # Bootstrap is not selected, so no resampling runs at all and the
+        # flag is not required even when it is absent.
+        iterations = None
 
     with open(args.config, "r", encoding="utf-8") as handle:
         config = json.load(handle)
@@ -1206,7 +1244,7 @@ def main(argv=None):
         .replace("+00:00", "Z"),
         "configFile": os.path.abspath(args.config),
         "seeds": args.seeds,
-        "bootstrapIterations": args.bootstrap_iterations,
+        "bootstrapIterations": iterations,
         "bootstrapSeedBase": base_seed,
         "zeroEffectParticipantFraction": zero_effect_fraction,
         "smallestEffectOfInterestThroughput": smallest,
