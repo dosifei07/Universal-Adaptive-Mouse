@@ -1,10 +1,16 @@
 # Universal Adaptive Mouse (UAM)
 
-**UAM v0.3** — a provider-independent engine for learning a player's aiming
-bias and generating conservative, game-specific optimization profiles, with an
-Avalonia desktop app and a versioned, provenance-carrying import pipeline.
+**UAM v0.4 in progress** — a provider-independent engine for learning a player's
+aiming bias and generating conservative, game-specific optimization profiles,
+with an Avalonia desktop app and a versioned, provenance-carrying import
+pipeline.
 
-This milestone does **not** intercept mouse input, install drivers, or integrate
+The v0.4 study protocol is a **draft** (revision 3) and is **not registered**.
+No v0.4 study data has been collected. The v0.3 feature set below is
+implemented; the v0.4 research tooling exists but the study itself has not
+started.
+
+This project does **not** intercept mouse input, install drivers, or integrate
 with a game. The mathematics can be developed, tested, and validated without
 those dependencies.
 
@@ -36,9 +42,10 @@ Implemented through v0.3:
 - UAM Lab: a first-party 2D pointer capture task whose completed trials are
   imported automatically and appear in the dashboard and history with no manual
   JSON handling.
-- 211 automated tests covering the engine, analytics, validation, storage,
-  serialization, import identity, provider gating, the Lab pipeline, and the
-  desktop view models.
+- 458 automated tests across three test projects, covering the engine,
+  analytics, validation, storage, serialization, import identity, provider
+  gating, the Lab pipeline, the desktop view models and the v0.4 research
+  tooling.
 
 Deliberately not included yet:
 
@@ -47,6 +54,69 @@ Deliberately not included yet:
 - Automatic Aimlabs integration (research only; terms permission requested).
 - Anti-cheat-sensitive game integrations.
 - Packaged installers or code signing.
+
+---
+
+## v0.4 research (in progress)
+
+v0.4 is a within-subject study of directional and speed sensitivity adjustment
+in UAM Lab, in progress. The protocol is
+[`docs/research/v0.4-protocol.md`](docs/research/v0.4-protocol.md), revision 3,
+status **DRAFT**, not registered. The operational notes for registration,
+freezing and analysis are in [`docs/research/README.md`](docs/research/README.md).
+
+What exists in the repository today:
+
+- **Training document schema 1.1**, adding study metadata: condition, applied
+  gains and gains hash, block and trial indices, random seed, Latin-square row,
+  `studyId`, gain-selection window, and hardware/display metadata. Schema 1.0
+  documents remain valid.
+- **Seeded Williams Latin-square schedule** for the four experimental
+  conditions, with a seeded shuffle that assigns the four rows to a
+  participant's four sessions and a separate seeded stream for the negative
+  control.
+- **Windowed motion transform**: gain selection uses a trailing window of input
+  (proposed 40 ms) rather than a single delta, derives direction from net window
+  displacement and speed from path length over the window, and never reads the
+  target position. Sub-pixel movement is carried between samples.
+- **Study session panel** on the Integrations page for the three protocol
+  phases: instrument check, calibration and experimental. It collects
+  participant id, per-session consent and acceleration attestation, then starts
+  a generated plan through the normal validated import path.
+- **Gain freezer with a hash-bound registration marker**: frozen gains are
+  computed once by the audited freezer from eligible calibration rows and
+  written to `docs/research/v0.4-frozen-gains.json`; the freeze is refused if
+  the protocol file no longer matches the marker's SHA-256.
+- **Pilot mode**: a rehearsal path that exists only before a marker does,
+  writes `docs/research/v0.4-pilot-gains.json`, and tags everything it records
+  as pilot data.
+- **`UAM.Research` commands**: `export-blocks`, `freeze-gains` and
+  `validate-capture`.
+- **Offline analysis**: `research/analysis/analyze.py` for protocol sections 8,
+  9 and 15, `research/analysis/simulate.py` for the pre-registration
+  simulation, and committed synthetic fixtures with known, zero and
+  negative-control effects.
+
+### Safeguards
+
+- Analysis scripts refuse to run without a registration marker unless
+  `--allow-unverified` is passed, and then mark the report `UNVERIFIED`.
+- Pilot sessions carry `isPilot`; study import rejects them.
+- `docs/research/*-pilot-gains.json` is git-ignored.
+- Frozen gains cannot be overwritten: a freeze is one-time.
+- Pilot mode is unavailable once a registration marker exists.
+
+### Not yet decided
+
+Nothing below should be read as a settled design. The protocol still has open
+decisions, including:
+
+- per-person versus population framing;
+- the equivalence margin;
+- the primary analysis method and its bootstrap parameters;
+- the Lab arena and scale rule;
+- every remaining item in
+  [protocol section 18](docs/research/v0.4-protocol.md#18-open-decisions-checklist-resolve-before-registration).
 
 ---
 
@@ -69,17 +139,40 @@ noise floor are non-actionable and never reach the approval gate.
 
 ### 3. The engine is independent of the mouse input mechanism
 
-`UAM.Analytics` and `UAM.AdaptiveEngine` depend only on `UAM.Core` models. They
-have no knowledge of operating systems, drivers, games, or input APIs. This is
-enforced by project references:
+`UAM.Analytics` and `UAM.AdaptiveEngine` depend only on `UAM.Core` models (and
+`UAM.AdaptiveEngine` on `UAM.Analytics`). They have no knowledge of operating
+systems, drivers, games, or input APIs. The reference graph is:
 
 ```text
-UAM.Core            domain models, validation, serialization
-   ↑        ↑
-UAM.Analytics   UAM.AdaptiveEngine → UAM.Analytics
-   ↑        ↑
-UAM.Data    UAM.Cli → UAM.Data
+UAM.Core                  (no project references)
+UAM.Analytics             → Core
+UAM.AdaptiveEngine        → Core, Analytics
+UAM.Data                  → Core
+UAM.Desktop.Shared        → Core
+UAM.Application           → Core, Analytics, AdaptiveEngine, Data
+UAM.Cli                   → Core, Analytics, AdaptiveEngine, Application, Data
+UAM.Research              → Core, Analytics, Application, Data
+UAM.Desktop.ViewModels    → Core, Application, Desktop.Shared
+UAM.Desktop               → Core, Application, ViewModels, Desktop.Shared
+
+tests/
+  UAM.AdaptiveEngine.Tests
+  UAM.Desktop.Tests
+  UAM.Research.Tests
 ```
+
+Research code stays outside the shipped product. `ResearchArchitectureTests`
+enforces three separate rules:
+
+- `NoProductionProjectReferencesResearch`: no project under `src/` other than
+  `UAM.Research` may reference `UAM.Research`.
+- `ResearchReferencesOnlyTheLayersItUses`: `UAM.Research` may reference exactly
+  `UAM.Core`, `UAM.Analytics`, `UAM.Application` and `UAM.Data`. `UAM.Application`
+  is allowed because `freeze-gains` must call the audited `LabGainFreezer`
+  rather than reimplement the fit.
+- `ResearchAssemblyDoesNotLoadForbiddenAssemblies`: the compiled
+  `UAM.Research` assembly must not reference `UAM.AdaptiveEngine`, `UAM.Desktop`,
+  `UAM.Desktop.Shared`, `UAM.Desktop.ViewModels` or `UAM.Cli`.
 
 A future input layer or desktop UI can consume the same engine without changing
 the mathematics.
@@ -127,6 +220,10 @@ dotnet restore
 dotnet build
 dotnet test
 ```
+
+`dotnet test UAM.slnx` currently passes 458 tests: 75 in
+`UAM.AdaptiveEngine.Tests`, 296 in `UAM.Desktop.Tests`, and 87 in
+`UAM.Research.Tests`.
 
 ---
 
@@ -213,6 +310,38 @@ Import options:
 
 The shorthand `UAM.Cli session.json` remains supported.
 
+### UAM.Research commands
+
+The research CLI supports the v0.4 operations. `--help` prints this usage:
+
+```text
+UAM.Research export-blocks --db <path> --out <directory>
+UAM.Research freeze-gains --kind (frozen|pilot) --db <path>
+    [--marker <json>] [--out <json>]
+UAM.Research validate-capture (--document <json> |
+    --timestamps <txt>) --nominal-hz <rate>
+    [--thresholds <json>] [--marker <json>]
+    [--allow-unverified]
+    [--latency-ms <ms> --latency-method <name>]
+    [--out <json>]
+UAM.Research --help
+```
+
+- `export-blocks` writes one canonical training document per stored block plus
+  `block-metrics.csv` (participant, session, block, condition, warm-up
+  exclusion, throughput, movement time, hit rate, absolute error and per-sector
+  bias).
+- `freeze-gains` writes the gains file the desktop app loads. `--kind frozen`
+  requires a registration marker and refuses to overwrite an existing freeze;
+  `--kind pilot` is refused once a marker exists. `--db` has no default. Without
+  `--out` it writes `docs/research/v0.4-frozen-gains.json` or
+  `docs/research/v0.4-pilot-gains.json`.
+- `validate-capture` reads Lab trajectory timestamps from a canonical document
+  (or a plain timestamp list with `--timestamps`) and applies gates only from
+  `--thresholds`. Without a marker it refuses to run unless
+  `--allow-unverified` is passed, and the report is marked `UNVERIFIED`. Exit
+  codes: `0` passed or ungated, `2` a gate failed, `1` usage or input error.
+
 ---
 
 ## How the v0.1 model works
@@ -251,20 +380,35 @@ src/
   UAM.Analytics/       directional/speed performance analysis
   UAM.AdaptiveEngine/  recommendations, approval boundary
   UAM.Data/            EF Core + SQLite storage, import records
-  UAM.Application/     import, provider health, watched folder, UAM Lab engine
+  UAM.Application/     import, provider health, watched folder, UAM Lab engine,
+                       study freezer and gain gate
   UAM.Cli/             end-to-end test interface
+  UAM.Research/        v0.4 research commands: export, freeze, capture validation
   UAM.Desktop/         Avalonia shell and composition root
   UAM.Desktop.ViewModels/  page view models (no Avalonia, no data layer)
   UAM.Desktop.Shared/  MVVM primitives, formatting, navigation catalog
 tests/
   UAM.AdaptiveEngine.Tests/   engine, analytics, validation, data, serialization
-  UAM.Desktop.Tests/          view models, workflow, import, Lab
+  UAM.Desktop.Tests/          view models, workflow, import, Lab, registration
+  UAM.Research.Tests/         research commands, freezer, analysis scripts,
+                              simulation, research architecture
+research/
+  analysis/
+    analyze.py                  offline analysis (protocol 8, 9, 15)
+    simulate.py                 pre-registration simulation
+    config.example.json         proposed [DECISION] defaults, no built-ins
+    fixtures/                   known-effect, zero-effect, negative-control data
 samples/
   training-session.json          2-row serialization smoke test
   training-session-extended.json 80-row synthetic pipeline fixture
   training-document.json         canonical versioned import sample
 docs/
   architecture.md
+  research/
+    v0.4-protocol.md            draft study protocol (not registered)
+    v0.4-registration.example.json
+    capture-thresholds.example.json
+    README.md                   registration, freeze and capture operations
 ```
 
 ---
@@ -287,8 +431,16 @@ docs/
   acceleration. Lab results must not be treated as game sensitivity measurements.
 - Aimlabs and other third-party providers remain research/planned. Integration
   code is not written until their terms are recorded as `Permitted`.
-- Evaluation is offline. There is no controlled experiment yet proving that the
-  proposed gains improve aim.
+- Evaluation is offline. The v0.4 protocol exists as a draft (revision 3) but is
+  not registered, no study data has been collected, and there is no completed
+  controlled experiment showing that the proposed gains improve aim.
+- The real pointer is not yet confined to the Lab canvas on X11. The OS cursor
+  is hidden, but it is not grabbed or re-centred, so pointer deltas can stop
+  arriving or the participant can run out of physical pointer room before the
+  on-canvas cursor reaches an edge.
+- The Lab canvas mapping (source arena size and the uniform scale/letterbox
+  rule) is a display implementation, not a registered protocol decision; it is
+  still pending registration.
 
 ---
 
@@ -299,7 +451,7 @@ docs/
 | v0.1 | Core models, analytics, recommendations, CLI |
 | v0.2 | Avalonia desktop app: dashboard, directional heatmap, profiles, history, approval workflow |
 | v0.3 | Canonical versioned imports, provenance, idempotency, watched folder, provider registry and terms gate, UAM Lab capture |
-| v0.4 | Controlled validation of directional and velocity models |
+| v0.4 | UAM Lab study of directional and speed adjustment, with preregistration tooling: schema 1.1 study metadata, Williams-square conditions, capture validation, hash-bound frozen gains, offline analysis and pre-registration simulation (protocol still draft; not registered) |
 | v0.5 | Input sandbox independent of games and anti-cheat |
 | v1.0 | Windows release, supported input integration, additional providers |
 
