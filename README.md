@@ -42,7 +42,7 @@ Implemented through v0.3:
 - UAM Lab: a first-party 2D pointer capture task whose completed trials are
   imported automatically and appear in the dashboard and history with no manual
   JSON handling.
-- 458 automated tests across three test projects, covering the engine,
+- 459 automated tests across three test projects, covering the engine,
   analytics, validation, storage, serialization, import identity, provider
   gating, the Lab pipeline, the desktop view models and the v0.4 research
   tooling.
@@ -79,6 +79,12 @@ What exists in the repository today:
   (proposed 40 ms) rather than a single delta, derives direction from net window
   displacement and speed from path length over the window, and never reads the
   target position. Sub-pixel movement is carried between samples.
+- **Fixed Lab canvas**: a 640 × 640 logical canvas for every session. Plans are
+  generated in that same coordinate space, so target distances and diameters
+  keep their protocol pixel values and the source-to-canvas scale is exactly
+  1.0. The required minimum for the current targets (300 px maximum distance,
+  26 px diameter) is 626 × 626; a smaller canvas is refused with that size in
+  the message rather than silently scaled.
 - **Study session panel** on the Integrations page for the three protocol
   phases: instrument check, calibration and experimental. It collects
   participant id, per-session consent and acceleration attestation, then starts
@@ -114,7 +120,6 @@ decisions, including:
 - per-person versus population framing;
 - the equivalence margin;
 - the primary analysis method and its bootstrap parameters;
-- the Lab arena and scale rule;
 - every remaining item in
   [protocol section 18](docs/research/v0.4-protocol.md#18-open-decisions-checklist-resolve-before-registration).
 
@@ -221,8 +226,8 @@ dotnet build
 dotnet test
 ```
 
-`dotnet test UAM.slnx` currently passes 458 tests: 75 in
-`UAM.AdaptiveEngine.Tests`, 296 in `UAM.Desktop.Tests`, and 87 in
+`dotnet test UAM.slnx` currently passes 459 tests: 75 in
+`UAM.AdaptiveEngine.Tests`, 297 in `UAM.Desktop.Tests`, and 87 in
 `UAM.Research.Tests`.
 
 ---
@@ -438,9 +443,11 @@ docs/
   is hidden, but it is not grabbed or re-centred, so pointer deltas can stop
   arriving or the participant can run out of physical pointer room before the
   on-canvas cursor reaches an edge.
-- The Lab canvas mapping (source arena size and the uniform scale/letterbox
-  rule) is a display implementation, not a registered protocol decision; it is
-  still pending registration.
+- The Lab canvas is now a fixed 640 × 640 logical size and plans are generated
+  at that size, so the mapping scale is 1.0. The mapping remains as a safety
+  net. The physical canvas size is recorded per session; a separate logical size
+  and display scale factor would need new `DisplayMetadata` fields, which would
+  be a schema change and is therefore not stored yet.
 
 ---
 
