@@ -50,9 +50,9 @@ public sealed record LabSessionGeneratorOptions
 
     public double TargetDiameterPixels { get; init; } = 26;
 
-    public double CanvasWidth { get; init; } = LabCanvasMapping.DefaultArenaWidth;
+    public double CanvasWidth { get; init; } = LabCanvasMapping.DefaultCanvasWidth;
 
-    public double CanvasHeight { get; init; } = LabCanvasMapping.DefaultArenaHeight;
+    public double CanvasHeight { get; init; } = LabCanvasMapping.DefaultCanvasHeight;
 
     /// <summary>Row of the Williams Latin square, 0 through 3.</summary>
     public int LatinSquareRow { get; init; }
@@ -700,6 +700,22 @@ public sealed class LabSessionGenerator
             throw new ArgumentOutOfRangeException(
                 nameof(options),
                 "Canvas dimensions must be positive.");
+        }
+
+        var required = LabCanvasMapping.MinimumCanvasForTargets(
+            options.DistancesPixels.Max(),
+            options.TargetDiameterPixels);
+
+        if (options.CanvasWidth < required.Width ||
+            options.CanvasHeight < required.Height)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(options),
+                $"Canvas {options.CanvasWidth:R} x {options.CanvasHeight:R} is " +
+                $"too small for a {options.TargetDiameterPixels:R}-pixel " +
+                $"target at {options.DistancesPixels.Max():R} pixels. The Lab " +
+                $"canvas must be at least {required.Width:R} x " +
+                $"{required.Height:R}.");
         }
 
         if (options.WarmUpTrials < 0)

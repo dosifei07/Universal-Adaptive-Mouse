@@ -37,9 +37,22 @@ public readonly record struct LabBounds(
 /// </summary>
 public sealed class LabCanvasMapping
 {
-    public const double DefaultArenaWidth = 1280;
+    /// <summary>
+    /// The fixed Lab canvas used for every study block. It is intentionally a
+    /// constant, not the arranged page size, so a window resize can never
+    /// change the mapping during a session.
+    /// </summary>
+    public const double DefaultCanvasWidth = 640;
 
-    public const double DefaultArenaHeight = 720;
+    public const double DefaultCanvasHeight = 640;
+
+    /// <summary>
+    /// The arena of a plan generated for the fixed Lab canvas. Plans are
+    /// generated at the canvas size so the source-to-canvas scale is 1.0.
+    /// </summary>
+    public const double DefaultArenaWidth = DefaultCanvasWidth;
+
+    public const double DefaultArenaHeight = DefaultCanvasHeight;
 
     public LabCanvasMapping(
         LabBounds arena,
@@ -116,6 +129,35 @@ public sealed class LabCanvasMapping
             LabBounds.FromSize(canvasWidth, canvasHeight),
             canvasWidth,
             canvasHeight);
+
+    /// <summary>
+    /// The smallest square canvas that fits every target circle around the
+    /// canvas centre in all eight directions. A target at distance d with
+    /// diameter w extends d + w/2 from the centre, so each side needs twice
+    /// that extent.
+    /// </summary>
+    public static LabBounds MinimumCanvasForTargets(
+        double maxDistancePixels,
+        double targetDiameterPixels)
+    {
+        if (!double.IsFinite(maxDistancePixels) || maxDistancePixels < 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(maxDistancePixels),
+                "The maximum target distance must be finite and non-negative.");
+        }
+
+        if (!IsFinitePositive(targetDiameterPixels))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(targetDiameterPixels),
+                "The target diameter must be finite and positive.");
+        }
+
+        var side = 2.0 * (maxDistancePixels + targetDiameterPixels / 2.0);
+
+        return LabBounds.FromSize(side, side);
+    }
 
     private static bool IsFinitePositive(double value) =>
         double.IsFinite(value) && value > 0;
