@@ -125,7 +125,9 @@ public sealed class StudySessionViewModelTests : IDisposable
         PointerAccelerationState acceleration,
         FrozenLabGains? frozen,
         PilotLabGains? pilot,
-        Func<StudyRegistration?> registrationSource)
+        Func<StudyRegistration?> registrationSource,
+        string? frozenGainsPath = null,
+        string? pilotGainsPath = null)
     {
         var lab = new LabViewModel(
             new LabSessionService(_importService),
@@ -138,7 +140,9 @@ public sealed class StudySessionViewModelTests : IDisposable
             new StubProbe(acceleration),
             seedSource: () => Seed,
             pilotGains: pilot,
-            registrationSource: registrationSource);
+            registrationSource: registrationSource,
+            frozenGainsPath: frozenGainsPath,
+            pilotGainsPath: pilotGainsPath);
     }
 
     private StudySessionViewModel Create(
@@ -791,6 +795,24 @@ public sealed class StudySessionViewModelTests : IDisposable
         Assert.NotNull(vm.Study);
         Assert.Equal(3, vm.Study.PlanTypes.Count);
         Assert.Same(vm.Lab, vm.Study.Lab);
+    }
+
+    [Fact]
+    public void ExperimentalGainSource_ShowsTheFilePathThatWasLoaded()
+    {
+        var marker = Registration();
+        var study = CreateRaw(
+            PointerAccelerationState.Disabled,
+            Frozen(marker),
+            Pilot(),
+            () => marker,
+            frozenGainsPath: "/repo/docs/research/v0.4-frozen-gains.json",
+            pilotGainsPath: "/repo/docs/research/v0.4-pilot-gains.json");
+
+        Assert.Contains(
+            "/repo/docs/research/v0.4-frozen-gains.json",
+            study.GainSourceText,
+            StringComparison.Ordinal);
     }
 
     [Fact]

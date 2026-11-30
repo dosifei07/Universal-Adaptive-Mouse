@@ -30,8 +30,12 @@ internal static class AppComposition
         // The freezer's stored output. Missing files are normal before the
         // freeze and before registration; a present but inconsistent file
         // throws rather than letting an unverified gain set reach a session.
-        var frozenGains = LabGainFiles.TryLoadFrozenDefault();
-        var pilotGains = LabGainFiles.TryLoadPilotDefault();
+        var frozenGainsPath = LabGainFiles.FindDefaultPath(
+            LabGainFiles.FrozenRelativePath);
+        var pilotGainsPath = LabGainFiles.FindDefaultPath(
+            LabGainFiles.PilotRelativePath);
+        var frozenGains = LabGainFiles.TryLoadFrozen(frozenGainsPath);
+        var pilotGains = LabGainFiles.TryLoadPilot(pilotGainsPath);
 
         var watcher = options.WatchImports
             ? new WatchedFolderImportService(importService, options.ImportFolderPath)
@@ -48,7 +52,9 @@ internal static class AppComposition
                 labService,
                 healthService,
                 frozenGains,
-                pilotGains),
+                pilotGains,
+                frozenGainsPath: frozenGainsPath,
+                pilotGainsPath: pilotGainsPath),
             new SettingsViewModel(options, dashboardService)
         ]);
 

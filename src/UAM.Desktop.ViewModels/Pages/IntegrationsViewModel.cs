@@ -31,7 +31,9 @@ public sealed class IntegrationsViewModel : PageViewModelBase
         IProviderHealthService? healthService,
         FrozenLabGains? frozenGains = null,
         PilotLabGains? pilotGains = null,
-        Func<StudyRegistration?>? registrationSource = null)
+        Func<StudyRegistration?>? registrationSource = null,
+        string? frozenGainsPath = null,
+        string? pilotGainsPath = null)
         : base(PageKey.Integrations)
     {
         _healthService = healthService;
@@ -40,7 +42,9 @@ public sealed class IntegrationsViewModel : PageViewModelBase
             Lab,
             frozenGains: frozenGains,
             pilotGains: pilotGains,
-            registrationSource: registrationSource);
+            registrationSource: registrationSource,
+            frozenGainsPath: frozenGainsPath,
+            pilotGainsPath: pilotGainsPath);
 
         Providers =
         [

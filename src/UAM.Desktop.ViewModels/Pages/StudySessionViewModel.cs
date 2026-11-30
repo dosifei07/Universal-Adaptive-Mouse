@@ -61,6 +61,8 @@ public sealed class StudySessionViewModel : ObservableObject
     private readonly FrozenLabGains? _frozenGains;
     private readonly PilotLabGains? _pilotGains;
     private readonly Func<StudyRegistration?> _registrationSource;
+    private readonly string? _frozenGainsPath;
+    private readonly string? _pilotGainsPath;
 
     private StudyPlanType _planType;
     private string _participantId = string.Empty;
@@ -80,12 +82,16 @@ public sealed class StudySessionViewModel : ObservableObject
         LabSessionGenerator? generator = null,
         Func<long>? seedSource = null,
         PilotLabGains? pilotGains = null,
-        Func<StudyRegistration?>? registrationSource = null)
+        Func<StudyRegistration?>? registrationSource = null,
+        string? frozenGainsPath = null,
+        string? pilotGainsPath = null)
     {
         _lab = lab ?? throw new ArgumentNullException(nameof(lab));
         _options = options ?? new LabSessionGeneratorOptions();
         _frozenGains = frozenGains;
         _pilotGains = pilotGains;
+        _frozenGainsPath = frozenGainsPath;
+        _pilotGainsPath = pilotGainsPath;
         _registrationSource =
             registrationSource ?? StudyRegistrationFile.TryLoadDefault;
         _probe = probe ?? new EnvironmentPointerAccelerationProbe();
@@ -270,7 +276,13 @@ public sealed class StudySessionViewModel : ObservableObject
                 ? StudyGainGate.ForPilot(_pilotGains, _registrationSource())
                 : StudyGainGate.ForStudy(_frozenGains, _registrationSource());
 
-            return decision.Label;
+            // The path the loader actually resolved, so a stale file found in
+            // a parent directory is visible rather than implied.
+            var path = _isPilotMode ? _pilotGainsPath : _frozenGainsPath;
+
+            return path is null
+                ? decision.Label
+                : $"{decision.Label} (loaded from '{path}')";
         }
     }
 
