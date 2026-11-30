@@ -6,13 +6,20 @@ using UAM.Desktop.ViewModels;
 namespace UAM.Desktop.Tests;
 
 /// <summary>
-/// Regression coverage for targets drawn outside the Lab canvas. The protocol
-/// generates targets in arena pixels; the view must map them into the canvas's
-/// own local coordinate space and keep the whole circle inside the same bounds
-/// the drawn cursor is clamped to.
+/// Protocol sections 5 and 6: plans are generated in the real Lab canvas
+/// coordinate space, so the mapping scale is exactly 1.0 and target diameters
+/// and distances keep their stated pixel values. The mapping remains only as a
+/// safety net; a canvas that would scale or clip the plan is refused, never
+/// silently rescaled.
 /// </summary>
-public sealed class V06LabTargetMappingTests
+public sealed class V04LabTargetMappingTests
 {
+    private const double ExpectedCanvasWidth = 640;
+    private const double ExpectedCanvasHeight = 640;
+
+    // 2 * (largest distance 300 + radius 13).
+    private const double RequiredCanvasSide = 626;
+
     private static LabSessionGeneratorOptions Options(long seed, int row = 0) => new()
     {
         TrialsPerBlock = 24,
@@ -65,31 +72,62 @@ public sealed class V06LabTargetMappingTests
         }
     }
 
-    [Theory]
-    [InlineData(520, 320)]
-    [InlineData(640, 360)]
-    [InlineData(800, 450)]
-    [InlineData(1280, 720)]
-    [InlineData(300, 300)]
-    [InlineData(1000, 400)]
-    public void EveryGeneratedTargetIsDrawnInsideTheCanvas(
-        double canvasWidth,
-        double canvasHeight)
+    [Fact]
+    public void DefaultPlansUseTheFixedLabCanvasAsTheirArena()
+    {
+        foreach (var (name, plan) in Plans())
+        {
+            Assert.Equal(ExpectedCanvasWidth, plan.Arena.Width);
+            Assert.Equal(ExpectedCanvasHeight, plan.Arena.Height);
+
+            foreach (var trial in plan.Trials)
+            {
+                Assert.True(
+                    trial.Target.X - trial.Target.Radius >= plan.Arena.Left &&
+                    trial.Target.Y - trial.Target.Radius >= plan.Arena.Top &&
+                    trial.Target.X + trial.Target.Radius <= plan.Arena.Right &&
+                    trial.Target.Y + trial.Target.Radius <= plan.Arena.Bottom,
+                    $"{name}: target {trial.Target.Index} is outside the plan arena.");
+            }
+        }
+    }
+
+    [Fact]
+    public void EveryPlanTypeAndConditionMapsAtExactlyScaleOne()
     {
         foreach (var (name, plan) in Plans())
         {
             var vm = new LabViewModel(
                 new NoopLabService(),
-                new DisabledAccelerationProbe(),
-                canvasWidth,
-                canvasHeight);
+                new DisabledAccelerationProbe());
 
             vm.StartPlannedSession(plan, "participant-1", participantConsented: true);
 
-            Assert.Equal(0, vm.CanvasMapping.Canvas.Left);
-            Assert.Equal(0, vm.CanvasMapping.Canvas.Top);
-            Assert.Equal(canvasWidth, vm.SurfaceWidth);
-            Assert.Equal(canvasHeight, vm.SurfaceHeight);
+            Assert.Equal(1.0, vm.CanvasMapping.Scale);
+            Assert.Equal(0, vm.CanvasMapping.OffsetX);
+            Assert.Equal(0, vm.CanvasMapping.OffsetY);
+            Assert.Equal(ExpectedCanvasWidth, vm.SurfaceWidth);
+            Assert.Equal(ExpectedCanvasHeight, vm.SurfaceHeight);
+
+            foreach (var trial in plan.Trials)
+            {
+                Assert.Equal(
+                    trial.Target.Radius * 2,
+                    vm.CanvasMapping.MapLength(trial.Target.Radius * 2));
+            }
+        }
+    }
+
+    [Fact]
+    public void EveryGeneratedTargetIsDrawnInsideTheCanvasAndEveryMappedCentreIsAHit()
+    {
+        foreach (var (name, plan) in Plans())
+        {
+            var vm = new LabViewModel(
+                new NoopLabService(),
+                new DisabledAccelerationProbe());
+
+            vm.StartPlannedSession(plan, "participant-1", participantConsented: true);
 
             var hitCount = 0;
 
@@ -119,12 +157,92 @@ public sealed class V06LabTargetMappingTests
                     new LabPoint(mapped.X, mapped.Y),
                     vm.CanvasMapping.ClampCursor(new LabPoint(mapped.X, mapped.Y)));
 
-                vm.RecordClick(vm.CurrentTargetX, vm.CurrentTargetY);
+                vm.RecordClick(mapped.X, mapped.Y);
 
                 hitCount++;
                 Assert.Equal(hitCount, vm.HitCount);
             }
         }
+    }
+
+    [Fact]
+    public void StartRefusesATooSmallCanvasAndNamesTheRequiredSize()
+    {
+        var plan = Plans().First().Plan;
+        var vm = new LabViewModel(
+            new NoopLabService(),
+            new DisabledAccelerationProbe(),
+            RequiredCanvasSide - 1,
+            RequiredCanvasSide - 1);
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            vm.StartPlannedSession(plan, "participant-1", participantConsented: true));
+
+        Assert.Contains(RequiredCanvasSide.ToString("R"), error.Message);
+        Assert.Contains("too small", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.False(vm.IsRunning);
+    }
+
+    [Fact]
+    public void StartRefusesACanvasThatWouldScaleInsteadOfRenderingAtScaleOne()
+    {
+        var plan = Plans().First().Plan;
+        var vm = new LabViewModel(
+            new NoopLabService(),
+            new DisabledAccelerationProbe(),
+            800,
+            800);
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            vm.StartPlannedSession(plan, "participant-1", participantConsented: true));
+
+        Assert.Contains("scale", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("1.0", error.Message);
+        Assert.False(vm.IsRunning);
+    }
+
+    [Fact]
+    public void GeneratingAPlanForATooSmallCanvasIsRefusedAndNamesTheRequiredSize()
+    {
+        var options = Options(20261130) with
+        {
+            CanvasWidth = RequiredCanvasSide - 1,
+            CanvasHeight = RequiredCanvasSide - 1
+        };
+
+        var error = Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new LabSessionGenerator().Generate("too-small", options));
+
+        Assert.Contains(RequiredCanvasSide.ToString("R"), error.Message);
+        Assert.Contains("at least", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task CompletedSessionsRecordThePhysicalCanvasSize()
+    {
+        var plan = Plans().First().Plan;
+        var service = new CapturingLabService();
+        var vm = new LabViewModel(
+            service,
+            new DisabledAccelerationProbe());
+
+        vm.StartPlannedSession(plan, "participant-1", participantConsented: true);
+
+        for (var index = 0; index < vm.TargetCount; index++)
+        {
+            vm.RecordClick(vm.CurrentTargetX, vm.CurrentTargetY);
+        }
+
+        await vm.CompleteSessionAsync();
+
+        Assert.NotNull(service.Capture);
+        Assert.NotNull(service.Capture!.Display);
+        Assert.Equal(
+            ExpectedCanvasWidth,
+            service.Capture.Display!.CanvasWidthPixels);
+        Assert.Equal(
+            ExpectedCanvasHeight,
+            service.Capture.Display.CanvasHeightPixels);
     }
 
     [Fact]
@@ -283,6 +401,34 @@ public sealed class V06LabTargetMappingTests
             CancellationToken cancellationToken = default)
         {
             throw new NotSupportedException();
+        }
+    }
+
+    private sealed class CapturingLabService : ILabSessionService
+    {
+        public LabSessionCapture? Capture { get; private set; }
+
+        public Task<LabSessionResult> CompleteAsync(
+            LabSessionCapture capture,
+            CancellationToken cancellationToken = default)
+        {
+            Capture = capture;
+
+            var document = new LabSessionEngine().BuildDocument(capture);
+
+            return Task.FromResult(new LabSessionResult
+            {
+                Document = document,
+                Import = new ImportResult
+                {
+                    Outcome = ImportOutcome.Imported,
+                    Document = document
+                },
+                Documents = [document],
+                Imports = [],
+                TrialCount = capture.Trials.Count,
+                HitCount = capture.Trials.Count(x => x.Hit)
+            });
         }
     }
 }
