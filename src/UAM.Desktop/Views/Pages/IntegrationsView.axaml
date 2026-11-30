@@ -29,14 +29,14 @@
                         <Button Content="Reset" Command="{Binding Lab.ResetCommand}" />
                     </WrapPanel>
 
-                    <Grid ColumnDefinitions="130,*">
-                        <TextBlock Classes="muted" Text="Progress" />
-                        <TextBlock Grid.Column="1" Text="{Binding Lab.ProgressText}" />
-                        <TextBlock Grid.Row="1" Classes="muted" Text="Trials" />
+                    <Grid ColumnDefinitions="130,*" RowDefinitions="Auto,Auto,Auto,Auto">
+                        <TextBlock Grid.Row="0" Grid.Column="0" Classes="muted" Text="Progress" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding Lab.ProgressText}" />
+                        <TextBlock Grid.Row="1" Grid.Column="0" Classes="muted" Text="Trials" />
                         <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Lab.TrialCount}" />
-                        <TextBlock Grid.Row="2" Classes="muted" Text="Hit rate" />
+                        <TextBlock Grid.Row="2" Grid.Column="0" Classes="muted" Text="Hit rate" />
                         <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding Lab.HitRateText}" />
-                        <TextBlock Grid.Row="3" Classes="muted" Text="Session" />
+                        <TextBlock Grid.Row="3" Grid.Column="0" Classes="muted" Text="Session" />
                         <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding Lab.SessionId}" />
                     </Grid>
 

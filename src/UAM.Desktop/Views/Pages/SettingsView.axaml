@@ -14,10 +14,10 @@
             <Border Classes="card">
                 <StackPanel Spacing="8">
                     <TextBlock Text="Identity" FontWeight="SemiBold" />
-                    <Grid ColumnDefinitions="200,*">
-                        <TextBlock Classes="muted" Text="Player id" />
-                        <TextBlock Grid.Column="1" Text="{Binding PlayerId}" />
-                        <TextBlock Grid.Row="1" Classes="muted" Text="Approved by" />
+                    <Grid ColumnDefinitions="200,*" RowDefinitions="Auto,Auto">
+                        <TextBlock Grid.Row="0" Grid.Column="0" Classes="muted" Text="Player id" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding PlayerId}" />
+                        <TextBlock Grid.Row="1" Grid.Column="0" Classes="muted" Text="Approved by" />
                         <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ApprovedBy}" />
                     </Grid>
                 </StackPanel>
@@ -26,10 +26,10 @@
             <Border Classes="card">
                 <StackPanel Spacing="8">
                     <TextBlock Text="Local database" FontWeight="SemiBold" />
-                    <Grid ColumnDefinitions="200,*">
-                        <TextBlock Classes="muted" Text="Path" />
-                        <TextBlock Grid.Column="1" Text="{Binding DatabasePath}" TextWrapping="Wrap" />
-                        <TextBlock Grid.Row="1" Classes="muted" Text="Status" />
+                    <Grid ColumnDefinitions="200,*" RowDefinitions="Auto,Auto">
+                        <TextBlock Grid.Row="0" Grid.Column="0" Classes="muted" Text="Path" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding DatabasePath}" TextWrapping="Wrap" />
+                        <TextBlock Grid.Row="1" Grid.Column="0" Classes="muted" Text="Status" />
                         <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding DatabaseStatus}"
                                    FontWeight="SemiBold" />
                     </Grid>
