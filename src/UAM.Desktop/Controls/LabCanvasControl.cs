@@ -6,15 +6,17 @@ using Avalonia.Input;
 using Avalonia.Media;
 using UAM.Application;
 using UAM.Core.Models;
+using UAM.Desktop.Platform;
 using UAM.Desktop.ViewModels;
 
 namespace UAM.Desktop.Controls;
 
 /// <summary>
-/// The first-party Lab canvas. The OS cursor is hidden and all pointer movement
-/// is treated as relative deltas with timestamps; <see cref="LabPointerSurface"/>
-/// applies the frozen gains and clamps the drawn cursor to the canvas. The
-/// control never reads the target position to choose a gain.
+/// The first-party Lab canvas. During a block the OS cursor is hidden, Avalonia
+/// pointer capture keeps receiving events outside the control, and on X11 the
+/// hidden pointer is recentred when it reaches the edge. The drawn cursor is
+/// driven only by the accumulated relative deltas; recentre echoes are dropped
+/// and counted. The control never reads the target position to choose a gain.
 /// </summary>
 /// <remarks>
 /// Hosted on top of the Lab canvas in <c>IntegrationsView</c>: the target is
@@ -24,19 +26,32 @@ namespace UAM.Desktop.Controls;
 /// </remarks>
 public sealed class LabCanvasControl : Control
 {
+    private const double RecentreMargin = 16;
+
+    private static readonly Cursor HiddenCursor =
+        new(StandardCursorType.None);
+
     private readonly Stopwatch _clock = new();
+    private readonly LabPointerDeltaTracker _deltas = new();
     private LabPointerSurface? _surface;
     private LabViewModel? _lab;
-    private Point? _lastPosition;
+    private WindowBase? _window;
+    private X11PointerWarp? _warp;
+    private IPointer? _capturedPointer;
+    private bool _isAttached;
+    private bool _isConfinementActive;
+    private bool _isReleasingCapture;
     private int _trajectoryCheckpoint;
+    private int _sessionDropped;
+    private string _confinementDetail = "Pointer confinement is not active.";
     private LabGainSet _gains = LabGainSet.Neutral();
-    private double _window = MotionGainTransform.DefaultWindowMilliseconds;
+    private double _windowMs = MotionGainTransform.DefaultWindowMilliseconds;
 
     public LabCanvasControl()
     {
-        Cursor = new Cursor(StandardCursorType.None);
         ClipToBounds = true;
         _clock.Start();
+        PointerCaptureLost += OnPointerCaptureLost;
     }
 
     /// <summary>The running Lab session this canvas feeds.</summary>
@@ -64,6 +79,7 @@ public sealed class LabCanvasControl : Control
             }
 
             ResetSurface();
+            UpdateSessionState();
         }
     }
 
@@ -74,11 +90,32 @@ public sealed class LabCanvasControl : Control
     public void ResetSurface()
     {
         _surface = null;
-        _lastPosition = null;
+        _deltas.Reset();
+        _sessionDropped = 0;
         _trajectoryCheckpoint = 0;
 
         InvalidateVisual();
         InvalidateArrange();
+    }
+
+    protected override void OnAttachedToVisualTree(
+        VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        _isAttached = true;
+        AttachWindow();
+        UpdateSessionState();
+    }
+
+    protected override void OnDetachedFromVisualTree(
+        VisualTreeAttachmentEventArgs e)
+    {
+        EndConfinement("The Lab canvas left the visual tree.");
+        DetachWindow();
+        _warp?.Dispose();
+        _warp = null;
+        _isAttached = false;
+        base.OnDetachedFromVisualTree(e);
     }
 
     protected override Size ArrangeOverride(Size finalSize)
@@ -100,13 +137,16 @@ public sealed class LabCanvasControl : Control
                 mapping,
                 new MotionGainTransform(
                     _gains,
-                    windowMilliseconds: _window),
+                    windowMilliseconds: _windowMs),
                 (mapping.Canvas.Left + mapping.Canvas.Right) / 2,
                 (mapping.Canvas.Top + mapping.Canvas.Bottom) / 2);
 
-            _lastPosition = null;
+            _deltas.Reset();
+            _sessionDropped = 0;
             _trajectoryCheckpoint = 0;
         }
+
+        UpdateSessionState();
 
         return size;
     }
@@ -120,25 +160,47 @@ public sealed class LabCanvasControl : Control
             return;
         }
 
-        var position = e.GetPosition(this);
+        if (_lab?.IsRunning == true && e.Pointer.Captured != this)
+        {
+            CapturePointer(e.Pointer);
+        }
 
-        if (_lastPosition is { } last)
+        var position = e.GetPosition(this);
+        var here = new LabPoint(position.X, position.Y);
+
+        var recentreTo = _isConfinementActive && ShouldRecentre(position)
+            ? CanvasCentre()
+            : (LabPoint?)null;
+
+        var emitted = _deltas.TryReadDelta(
+            here,
+            recentreTo,
+            out var delta,
+            out var requested);
+
+        if (emitted)
         {
             _surface.ApplyDelta(
-                position.X - last.X,
-                position.Y - last.Y,
+                delta.X,
+                delta.Y,
                 _clock.Elapsed.TotalMilliseconds);
 
             InvalidateVisual();
         }
 
-        _lastPosition = position;
-    }
+        if (requested is { } target)
+        {
+            if (!TryWarpTo(target))
+            {
+                // Keep the tracker aligned with where the pointer really is
+                // after a failed warp, then stop claiming confinement.
+                _deltas.Reset(here);
+                EndConfinement(
+                    _warpError ?? "The X11 pointer warp failed.");
+            }
+        }
 
-    protected override void OnPointerExited(PointerEventArgs e)
-    {
-        _lastPosition = null;
-        base.OnPointerExited(e);
+        ReportDroppedEvents();
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -148,6 +210,11 @@ public sealed class LabCanvasControl : Control
         if (_surface is null || _lab is null || !_lab.HasCurrentTarget)
         {
             return;
+        }
+
+        if (_lab.IsRunning && e.Pointer.Captured != this)
+        {
+            CapturePointer(e.Pointer);
         }
 
         var trajectory = _surface.Trajectory
@@ -187,6 +254,240 @@ public sealed class LabCanvasControl : Control
             4);
     }
 
+    private void AttachWindow()
+    {
+        DetachWindow();
+
+        _window = TopLevel.GetTopLevel(this) as WindowBase;
+
+        if (_window is null)
+        {
+            return;
+        }
+
+        _window.Deactivated += OnWindowDeactivated;
+        _window.Activated += OnWindowActivated;
+    }
+
+    private void DetachWindow()
+    {
+        if (_window is null)
+        {
+            return;
+        }
+
+        _window.Deactivated -= OnWindowDeactivated;
+        _window.Activated -= OnWindowActivated;
+        _window = null;
+    }
+
+    private void OnWindowDeactivated(object? sender, EventArgs e)
+    {
+        EndConfinement("The Lab window lost focus.");
+    }
+
+    private void OnWindowActivated(object? sender, EventArgs e)
+    {
+        UpdateSessionState();
+    }
+
+    private void UpdateSessionState()
+    {
+        if (!_isAttached || _lab is null)
+        {
+            EndConfinement("The Lab is not attached.");
+            return;
+        }
+
+        var focused = _window?.IsActive ?? true;
+
+        if (!LabPointerCursorPolicy.ShouldHideOsCursor(
+                _lab.IsRunning,
+                focused))
+        {
+            EndConfinement(
+                _lab.IsRunning
+                    ? "The Lab window lost focus."
+                    : "The session is not running.");
+
+            return;
+        }
+
+        Cursor = HiddenCursor;
+
+        if (_surface is null)
+        {
+            // The surface is created by the next arrange pass. Do not claim
+            // confinement failed just because layout has not completed yet.
+            return;
+        }
+
+        if (!BeginConfinement())
+        {
+            // Keep the drawn cursor available even when the OS pointer cannot
+            // be confined; the warning explains why the session is tagged.
+            _lab.ReportPointerConfinement(
+                false,
+                _confinementDetail,
+                _sessionDropped);
+
+            return;
+        }
+
+        _lab.ReportPointerConfinement(
+            true,
+            _confinementDetail,
+            _sessionDropped);
+    }
+
+    private bool BeginConfinement()
+    {
+        if (_isConfinementActive)
+        {
+            return true;
+        }
+
+        if (_warp is null)
+        {
+            _warp = X11PointerWarp.TryCreate(out var detail);
+
+            if (_warp is null)
+            {
+                _confinementDetail = detail;
+                return false;
+            }
+        }
+
+        _confinementDetail = _warp.Detail;
+        _isConfinementActive = true;
+        return true;
+    }
+
+    private void EndConfinement(string reason)
+    {
+        var wasActive = _isConfinementActive;
+        var dropped = _sessionDropped;
+
+        _isConfinementActive = false;
+        _confinementDetail = reason;
+        Cursor = null;
+        ReleaseCapture();
+        _deltas.ResetPosition();
+        _sessionDropped = dropped;
+
+        if (wasActive || _lab?.IsRunning == true)
+        {
+            _lab?.ReportPointerConfinement(false, reason, dropped);
+        }
+    }
+
+    private void CapturePointer(IPointer pointer)
+    {
+        pointer.Capture(this);
+        _capturedPointer = pointer;
+    }
+
+    private void ReleaseCapture()
+    {
+        if (_capturedPointer is null)
+        {
+            return;
+        }
+
+        _isReleasingCapture = true;
+
+        try
+        {
+            _capturedPointer.Capture(null);
+        }
+        finally
+        {
+            _capturedPointer = null;
+            _isReleasingCapture = false;
+        }
+    }
+
+    private void OnPointerCaptureLost(
+        object? sender,
+        PointerCaptureLostEventArgs e)
+    {
+        if (_isReleasingCapture)
+        {
+            return;
+        }
+
+        _capturedPointer = null;
+
+        if (_lab?.IsRunning == true)
+        {
+            EndConfinement("Avalonia pointer capture was lost.");
+        }
+    }
+
+    private bool ShouldRecentre(Point position)
+    {
+        return position.X <= RecentreMargin ||
+               position.Y <= RecentreMargin ||
+               position.X >= Bounds.Width - RecentreMargin ||
+               position.Y >= Bounds.Height - RecentreMargin;
+    }
+
+    private LabPoint CanvasCentre()
+    {
+        var canvas = _surface?.Mapping.Canvas ??
+                     LabBounds.FromSize(Bounds.Width, Bounds.Height);
+
+        return new LabPoint(
+            (canvas.Left + canvas.Right) / 2,
+            (canvas.Top + canvas.Bottom) / 2);
+    }
+
+    private string? _warpError;
+
+    private bool TryWarpTo(LabPoint target)
+    {
+        if (_warp is null)
+        {
+            _warpError = "No X11 pointer warp is available.";
+            return false;
+        }
+
+        var screen = this.PointToScreen(new Point(target.X, target.Y));
+
+        if (_warp.TryWarp(screen.X, screen.Y, out var error))
+        {
+            _warpError = null;
+            return true;
+        }
+
+        _warpError = error;
+        return false;
+    }
+
+    private void ReportDroppedEvents()
+    {
+        var dropped = _deltas.DroppedEventCount;
+
+        if (dropped <= _sessionDropped)
+        {
+            return;
+        }
+
+        _sessionDropped = dropped;
+
+        Trace.WriteLine(
+            $"Lab pointer confinement dropped recentre echo " +
+            $"#{dropped}; it is not a trajectory sample.");
+
+        if (_lab is not null)
+        {
+            _lab.ReportPointerConfinement(
+                _isConfinementActive,
+                _confinementDetail,
+                dropped);
+        }
+    }
+
     private void OnLabPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (sender is not LabViewModel lab)
@@ -197,6 +498,11 @@ public sealed class LabCanvasControl : Control
         if (e.PropertyName == nameof(LabViewModel.SessionId))
         {
             ResetSurface();
+            UpdateSessionState();
+        }
+        else if (e.PropertyName == nameof(LabViewModel.IsRunning))
+        {
+            UpdateSessionState();
         }
         else if (e.PropertyName is
                  nameof(LabViewModel.CurrentAppliedGains) or
@@ -209,12 +515,12 @@ public sealed class LabCanvasControl : Control
     private void SyncGains()
     {
         _gains = _lab?.CurrentAppliedGains ?? LabGainSet.Neutral();
-        _window = _lab?.CurrentGainWindowMilliseconds ??
-                  MotionGainTransform.DefaultWindowMilliseconds;
+        _windowMs = _lab?.CurrentGainWindowMilliseconds ??
+                    MotionGainTransform.DefaultWindowMilliseconds;
 
         _surface?.UpdateTransform(
             new MotionGainTransform(
                 _gains,
-                windowMilliseconds: _window));
+                windowMilliseconds: _windowMs));
     }
 }
