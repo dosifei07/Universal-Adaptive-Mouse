@@ -76,6 +76,26 @@ public sealed class V06LabPointerConfinementTests
     }
 
     [Fact]
+    public void DeltaTracker_DropsTheEchoOfAnInitialRecentre()
+    {
+        var tracker = new LabPointerDeltaTracker();
+        var recentre = new LabPoint(320, 320);
+
+        tracker.MarkRecentre(recentre);
+
+        Assert.False(tracker.TryReadDelta(recentre, null, out _, out _));
+        Assert.Equal(1, tracker.DroppedEventCount);
+        Assert.Equal(0, tracker.SampleCount);
+
+        Assert.True(tracker.TryReadDelta(
+            new LabPoint(325, 320),
+            null,
+            out var delta,
+            out _));
+        Assert.Equal(new LabPoint(5, 0), delta);
+    }
+
+    [Fact]
     public void DeltaTracker_AccumulatesOnlyRelativeDeltasAndNeverAddsWarpSamples()
     {
         var tracker = new LabPointerDeltaTracker();
