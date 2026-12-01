@@ -41,6 +41,7 @@ public sealed class LabCanvasControl : Control
     private bool _isAttached;
     private bool _isConfinementActive;
     private bool _isReleasingCapture;
+    private bool _releaseFromButtonUp;
     private int _trajectoryCheckpoint;
     private int _sessionDropped;
     private string _confinementDetail = "Pointer confinement is not active.";
@@ -162,11 +163,27 @@ public sealed class LabCanvasControl : Control
 
         if (_lab?.IsRunning == true && e.Pointer.Captured != this)
         {
-            CapturePointer(e.Pointer);
+            CapturePointer(e.Pointer, "pointer move");
         }
 
         var position = e.GetPosition(this);
         var here = new LabPoint(position.X, position.Y);
+        var canvas = _surface.Mapping.Canvas;
+
+        if (_isConfinementActive &&
+            !LabPointerConfinementPolicy.Contains(canvas, here.X, here.Y))
+        {
+            // The pointer was actually seen outside the canvas, so this is a
+            // confinement failure rather than a recoverable capture release.
+            _deltas.Reset(here);
+            EndConfinement(
+                LabPointerConfinementPolicy.DescribeOutside(
+                    canvas,
+                    here.X,
+                    here.Y));
+            ReportDroppedEvents();
+            return;
+        }
 
         var recentreTo = _isConfinementActive && ShouldRecentre(position)
             ? CanvasCentre()
@@ -197,7 +214,19 @@ public sealed class LabCanvasControl : Control
                 _deltas.Reset(here);
                 EndConfinement(
                     _warpError ?? "The X11 pointer warp failed.");
+                ReportDroppedEvents();
+                return;
             }
+        }
+
+        if (_isConfinementActive)
+        {
+            _lab?.ReportPointerMoved(
+                here.X,
+                here.Y,
+                canvas,
+                _confinementDetail,
+                _sessionDropped);
         }
 
         ReportDroppedEvents();
@@ -214,7 +243,7 @@ public sealed class LabCanvasControl : Control
 
         if (_lab.IsRunning && e.Pointer.Captured != this)
         {
-            CapturePointer(e.Pointer);
+            CapturePointer(e.Pointer, "pointer press");
         }
 
         var trajectory = _surface.Trajectory
@@ -230,6 +259,21 @@ public sealed class LabCanvasControl : Control
 
         e.Handled = true;
         InvalidateVisual();
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        base.OnPointerReleased(e);
+
+        if (_lab?.IsRunning != true)
+        {
+            return;
+        }
+
+        // Avalonia releases the implicit capture in MouseUp's finally block,
+        // after PointerReleased has been raised. Remember why the coming
+        // PointerCaptureLost is expected so it is not treated as a failure.
+        _releaseFromButtonUp = true;
     }
 
     public override void Render(DrawingContext context)
@@ -382,29 +426,67 @@ public sealed class LabCanvasControl : Control
 
     private void EndConfinement(string reason)
     {
-        var wasActive = _isConfinementActive;
         var dropped = _sessionDropped;
 
         _isConfinementActive = false;
         _confinementDetail = reason;
+        _releaseFromButtonUp = false;
         Cursor = null;
-        ReleaseCapture();
+        ReleaseCapture("confinement ended: " + reason);
         _deltas.ResetPosition();
         _sessionDropped = dropped;
 
-        if (wasActive || _lab?.IsRunning == true)
+        // Only a running session can be tagged. Reset and completion must not
+        // turn the "Not started" state into a confinement failure.
+        if (_lab?.IsRunning == true)
         {
-            _lab?.ReportPointerConfinement(false, reason, dropped);
+            _lab.ReportPointerConfinement(false, reason, dropped);
         }
     }
 
-    private void CapturePointer(IPointer pointer)
+    private void CapturePointer(IPointer pointer, string reason)
     {
+        if (pointer.Captured == this)
+        {
+            return;
+        }
+
         pointer.Capture(this);
         _capturedPointer = pointer;
+
+        var captured = pointer.Captured == this;
+
+        Trace.WriteLine(
+            $"Lab pointer capture gained ({reason}; captured={captured}).");
+
+        if (captured && _isConfinementActive)
+        {
+            _lab?.ReportPointerCaptureGained(
+                "X11 pointer capture and recentre.",
+                _sessionDropped);
+        }
     }
 
-    private void ReleaseCapture()
+    private void ReacquireCapture(IPointer pointer, string reason)
+    {
+        if (pointer.Captured == this)
+        {
+            return;
+        }
+
+        CapturePointer(pointer, "reacquired after " + reason);
+
+        if (pointer.Captured != this)
+        {
+            // The next pointer move makes one more attempt before the canvas
+            // decides whether the pointer has actually escaped.
+            Trace.WriteLine(
+                $"Lab pointer capture could not be reacquired after {reason}; " +
+                "the next move will try again.");
+        }
+    }
+
+    private void ReleaseCapture(string reason)
     {
         if (_capturedPointer is null)
         {
@@ -415,6 +497,8 @@ public sealed class LabCanvasControl : Control
 
         try
         {
+            Trace.WriteLine(
+                $"Lab pointer capture released by the app ({reason}).");
             _capturedPointer.Capture(null);
         }
         finally
@@ -433,11 +517,44 @@ public sealed class LabCanvasControl : Control
             return;
         }
 
+        var appInitiated = _releaseFromButtonUp;
+        _releaseFromButtonUp = false;
         _capturedPointer = null;
 
-        if (_lab?.IsRunning == true)
+        var windowFocused = _window?.IsActive ?? true;
+
+        if (_lab?.IsRunning != true)
         {
-            EndConfinement("Avalonia pointer capture was lost.");
+            Trace.WriteLine(
+                "Lab pointer capture lost (session is not running).");
+            return;
+        }
+
+        if (LabPointerConfinementPolicy.CaptureLossIsFailure(windowFocused))
+        {
+            Trace.WriteLine(
+                "Lab pointer capture lost (the Lab window lost focus).");
+            EndConfinement("The Lab window lost focus.");
+            return;
+        }
+
+        var reason = appInitiated
+            ? "the Lab's own button release"
+            : "the platform while the window remained focused";
+
+        Trace.WriteLine(
+            $"Lab pointer capture lost ({reason}); reacquiring because the " +
+            "session is still running and focused.");
+
+        _lab.ReportPointerCaptureLost(
+            "Avalonia pointer capture was released by " + reason + ".",
+            appInitiated,
+            windowFocused,
+            _sessionDropped);
+
+        if (LabPointerConfinementPolicy.ShouldReacquireCapture(windowFocused))
+        {
+            ReacquireCapture(e.Pointer, reason);
         }
     }
 
