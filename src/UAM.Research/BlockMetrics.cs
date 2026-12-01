@@ -64,6 +64,19 @@ public static class BlockMetrics
                 nameof(rows));
         }
 
+        // A tagged session never contributes metrics, including its warm-up and
+        // scored trials. The rows stay in the store; only analysis skips them.
+        var included = rows
+            .Where(x => string.IsNullOrWhiteSpace(x.ExclusionReason))
+            .ToList();
+
+        if (included.Count == 0)
+        {
+            throw new ArgumentException(
+                "A block needs at least one observation after exclusions.",
+                nameof(rows));
+        }
+
         if (warmUpTrialsPerBlock < 0)
         {
             throw new ArgumentOutOfRangeException(
@@ -71,7 +84,7 @@ public static class BlockMetrics
                 "Warm-upTrialsPerBlock cannot be negative.");
         }
 
-        var ordered = rows
+        var ordered = included
             .OrderBy(x => x.TrialIndex)
             .ThenBy(x => x.TimestampUtc)
             .ToList();

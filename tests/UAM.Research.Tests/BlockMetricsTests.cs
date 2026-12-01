@@ -119,6 +119,32 @@ public sealed class BlockMetricsTests : IDisposable
     }
 
     [Fact]
+    public void Compute_ExcludesRowsFromTaggedSessions()
+    {
+        var rows = TwentyTrials()
+            .Select(row => row with
+            {
+                ExclusionReason =
+                    StudyExclusionReasons.PointerConfinementUnavailable
+            })
+            .ToList();
+
+        var exception = Assert.Throws<ArgumentException>(
+            () => BlockMetrics.Compute(rows, warmUpTrialsPerBlock: 16));
+
+        Assert.Contains("exclusions", exception.Message);
+
+        rows[1] = rows[1] with { ExclusionReason = null };
+
+        // Even a single included trial keeps the block analysable; the tagged
+        // rows never contribute to the count.
+        var metrics = BlockMetrics.Compute(rows, warmUpTrialsPerBlock: 0);
+
+        Assert.Equal(1, metrics.TrialCount);
+        Assert.Equal(1, metrics.ScoredCount);
+    }
+
+    [Fact]
     public void Csv_WritesAHeaderAndInvariantRows()
     {
         var metrics = BlockMetrics.Compute(

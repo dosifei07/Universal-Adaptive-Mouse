@@ -441,6 +441,46 @@ public sealed class AnalysisScriptTests : IDisposable
     }
 
     [Fact]
+    public void TaggedDocuments_AreExcludedFromTheAnalysis()
+    {
+        var root = RepositoryRoot();
+        using var fixture = JsonDocument.Parse(File.ReadAllText(Path.Combine(
+            root,
+            "research",
+            "analysis",
+            "fixtures",
+            "known_effect.json")));
+
+        var observations = fixture.RootElement
+            .GetProperty("observations")
+            .GetRawText();
+        var expected = fixture.RootElement
+            .GetProperty("observations")
+            .GetArrayLength();
+
+        var input = Path.Combine(_directory, "exclusion-input");
+        Directory.CreateDirectory(input);
+
+        File.WriteAllText(
+            Path.Combine(input, "included.json"),
+            $$"""{"observations":{{observations}}}""");
+        File.WriteAllText(
+            Path.Combine(input, "tagged.json"),
+            $$"""
+            {
+              "exclusionReason": "pointer-confinement-unavailable",
+              "observations": {{observations}}
+            }
+            """);
+
+        using var report = AnalyzeFile(input, "exclusion-report.json");
+        var section15 = report.RootElement.GetProperty("section15");
+
+        Assert.Equal(1, section15.GetProperty("documentsExcluded").GetInt32());
+        Assert.Equal(expected, section15.GetProperty("observationsRead").GetInt32());
+    }
+
+    [Fact]
     public void ZeroEffect_IsReportedAsANegativeResult()
     {
         using var report = Analyze("zero_effect.json");

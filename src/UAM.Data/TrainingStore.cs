@@ -180,6 +180,10 @@ public sealed class TrainingStore : IAsyncDisposable
         ADD COLUMN "GainWindowMilliseconds" REAL NULL;
         """,
         """
+        ALTER TABLE "TrainingObservations"
+        ADD COLUMN "ExclusionReason" TEXT NULL;
+        """,
+        """
         ALTER TABLE "ImportRecords"
         ADD COLUMN "StudyId" TEXT NULL;
         """,
@@ -345,6 +349,7 @@ public sealed class TrainingStore : IAsyncDisposable
                     LatinSquareRow = observation.LatinSquareRow,
                     StudyId = observation.StudyId,
                     GainWindowMilliseconds = observation.GainWindowMilliseconds,
+                    ExclusionReason = observation.ExclusionReason,
                     TargetDistancePixels = observation.TargetDistancePixels,
                     TargetDiameterPixels = observation.TargetDiameterPixels
                 });
@@ -407,6 +412,7 @@ public sealed class TrainingStore : IAsyncDisposable
             LatinSquareRow = x.LatinSquareRow,
             StudyId = x.StudyId,
             GainWindowMilliseconds = x.GainWindowMilliseconds,
+            ExclusionReason = x.ExclusionReason,
             TargetDistancePixels = x.TargetDistancePixels,
             TargetDiameterPixels = x.TargetDiameterPixels
         };

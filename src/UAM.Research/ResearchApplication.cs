@@ -509,9 +509,16 @@ public static class ResearchApplication
         var observations = await store.LoadObservationsAsync(
             cancellationToken: cancellationToken);
 
+        // Tagged sessions are kept in the store but never exported for
+        // analysis. Their rows would otherwise enter the metrics and the
+        // offline report despite carrying an exclusion tag.
+        var included = observations
+            .Where(x => string.IsNullOrWhiteSpace(x.ExclusionReason))
+            .ToList();
+
         Directory.CreateDirectory(outputDirectory);
 
-        var blocks = observations
+        var blocks = included
             .GroupBy(x => new BlockKey(
                 x.SessionId,
                 x.BlockIndex,
@@ -554,6 +561,7 @@ public static class ResearchApplication
                 LatinSquareRow = first.LatinSquareRow,
                 StudyId = first.StudyId,
                 GainWindowMilliseconds = first.GainWindowMilliseconds,
+                ExclusionReason = first.ExclusionReason,
                 Observations = rows
             };
 
@@ -582,7 +590,7 @@ public static class ResearchApplication
         return new BlockExportResult
         {
             Files = files,
-            ObservationCount = observations.Count,
+            ObservationCount = included.Count,
             MetricsFile = Path.GetFullPath(metricsFile)
         };
     }

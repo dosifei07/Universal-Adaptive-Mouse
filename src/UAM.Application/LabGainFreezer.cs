@@ -74,8 +74,9 @@ public sealed record PilotLabGains
 /// from calibration data to the gains used by conditions B, C, D and N.
 ///
 /// Only rows tagged with the v0.4 study id, in condition A, in the calibration
-/// phase and with neutral (or absent) gains count. Earlier Lab data, imports
-/// and adjusted blocks never enter the fit. The unmodified
+/// phase, without a session exclusion tag and with neutral (or absent) gains
+/// count. Earlier Lab data, imports, excluded sessions and adjusted blocks never
+/// enter the fit. The unmodified
 /// <see cref="OptimizationEngine"/> computes the gains once; the result is
 /// deterministic and independent of observation order.
 /// </summary>
@@ -263,6 +264,7 @@ public static class LabGainFreezer
                    observation.StudyId,
                    StudyIds.UamV04,
                    StringComparison.Ordinal)
+               && string.IsNullOrWhiteSpace(observation.ExclusionReason)
                && observation.Condition == StudyCondition.A
                && observation.StudyPhase == StudyPhase.Calibration
                && (observation.AppliedGains is null ||

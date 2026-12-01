@@ -150,6 +150,51 @@ public sealed class FreezeGainsCommandTests : IDisposable
     };
 
     [Fact]
+    public async Task Frozen_DoesNotUseTaggedCalibrationSessions()
+    {
+        await WriteCalibrationAsync(
+            Observation("cal-a", 0),
+            Observation("cal-a", 1),
+            Observation("cal-b", 0),
+            Observation("cal-b", 1),
+            Tagged(Observation("tagged", 0)),
+            Tagged(Observation("tagged", 1)));
+
+        var markerPath = WriteMarker();
+
+        var result = await FreezeGains.FreezeAsync(
+            FrozenOptions(DatabasePath, markerPath, FrozenPath));
+
+        Assert.Equal(["cal-a", "cal-b"], result.SessionIds);
+        Assert.Equal(4, result.ObservationCount);
+    }
+
+    [Fact]
+    public async Task Pilot_DoesNotUseTaggedCalibrationSessions()
+    {
+        await WriteCalibrationAsync(
+            Observation("cal-a", 0),
+            Observation("cal-a", 1),
+            Observation("cal-b", 0),
+            Observation("cal-b", 1),
+            Tagged(Observation("tagged", 0)),
+            Tagged(Observation("tagged", 1)));
+
+        var result = await FreezeGains.FreezeAsync(
+            PilotOptions(DatabasePath, markerPath: null, PilotPath));
+
+        Assert.Equal(["cal-a", "cal-b"], result.SessionIds);
+        Assert.Equal(4, result.ObservationCount);
+    }
+
+    private static TrainingObservation Tagged(TrainingObservation observation) =>
+        observation with
+        {
+            ExclusionReason =
+                StudyExclusionReasons.PointerConfinementUnavailable
+        };
+
+    [Fact]
     public async Task Frozen_WithoutARegistrationMarker_RefusesNamingTheCheck()
     {
         await WriteTwoCalibrationSessionsAsync();

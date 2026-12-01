@@ -49,6 +49,7 @@ public sealed class UamDbContext : DbContext
         observation.Property(x => x.StudyPhase).HasConversion<int>();
         observation.Property(x => x.GainsHash).HasMaxLength(64);
         observation.Property(x => x.StudyId).HasMaxLength(100);
+        observation.Property(x => x.ExclusionReason).HasMaxLength(100);
         observation.HasIndex(x => new { x.SessionId, x.GameId });
         observation.HasIndex(x => new { x.GameId, x.TimestampUtc });
         observation.HasIndex(x => new { x.Condition, x.StudyPhase });

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace UAM.Core.Models;
 
 public enum MovementKind
@@ -84,6 +86,16 @@ public sealed record TrainingObservation
 
     /// <summary>Gain-selection window in milliseconds; null when not recorded.</summary>
     public double? GainWindowMilliseconds { get; init; }
+
+    /// <summary>
+    /// Session-level exclusion tag repeated on every stored row so consumers
+    /// that read observations without their source document can still exclude
+    /// the session. It is not part of the canonical JSON: documents carry the
+    /// tag once at document level, and serialising it on every row would
+    /// change existing content hashes.
+    /// </summary>
+    [JsonIgnore]
+    public string? ExclusionReason { get; init; }
 
     /// <summary>Distance from the trial start to the target centre.</summary>
     public double? TargetDistancePixels { get; init; }

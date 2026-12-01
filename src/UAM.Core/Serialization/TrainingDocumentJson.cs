@@ -383,7 +383,9 @@ public static class TrainingDocumentJson
                     StudyId = observation.StudyId ?? document.StudyId,
                     GainWindowMilliseconds =
                         observation.GainWindowMilliseconds ??
-                        document.GainWindowMilliseconds
+                        document.GainWindowMilliseconds,
+                    ExclusionReason =
+                        observation.ExclusionReason ?? document.ExclusionReason
                 };
             })
             .ToList();

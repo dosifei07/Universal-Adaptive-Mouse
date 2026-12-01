@@ -80,7 +80,10 @@ dotnet run --project src/UAM.Research -- \
 
 Writes one canonical training document per block plus `block-metrics.csv`
 (participant, session, block, condition, warm-up excluded, throughput,
-movement time, hit rate, absolute error and per-sector bias).
+movement time, hit rate, absolute error and per-sector bias). Blocks from a
+session carrying an exclusion tag are kept in the database but omitted from
+both the exported documents and the metrics. `analyze.py` also skips any
+document whose `exclusionReason` is set.
 
 ## Validate Lab capture timing
 

@@ -148,6 +148,61 @@ public sealed class ImportAndLabTests : IDisposable
     }
 
     [Fact]
+    public async Task TaggedDocument_KeepsItsExclusionOnStoredObservations()
+    {
+        var document = Document("tagged-session", 3) with
+        {
+            ExclusionReason =
+                StudyExclusionReasons.PointerConfinementUnavailable
+        };
+
+        var json = TrainingDocumentJson.Serialize(document);
+        var result = await _importService.ImportContentAsync(json);
+
+        Assert.Equal(ImportOutcome.Imported, result.Outcome);
+
+        await using var store = new TrainingStore(_databasePath);
+        await store.InitializeAsync();
+
+        var rows = await store.LoadObservationsAsync();
+        Assert.Equal(3, rows.Count);
+        Assert.All(
+            rows,
+            row => Assert.Equal(
+                StudyExclusionReasons.PointerConfinementUnavailable,
+                row.ExclusionReason));
+
+        // The tag is still written once at document level, not on every row.
+        using var parsed = System.Text.Json.JsonDocument.Parse(json);
+        var observation = parsed.RootElement
+            .GetProperty("observations")[0];
+        Assert.False(observation.TryGetProperty("exclusionReason", out _));
+    }
+
+    [Fact]
+    public async Task OldDocumentWithoutAnExclusionField_ImportsWithItsHashUnchanged()
+    {
+        var json = TrainingDocumentJson.Serialize(
+            Document("old-session", 2));
+        var hash = TrainingDocumentJson.ComputeContentHash(json);
+
+        Assert.DoesNotContain("exclusionReason", json);
+
+        var result = await _importService.ImportContentAsync(json);
+
+        Assert.Equal(ImportOutcome.Imported, result.Outcome);
+        Assert.Equal(hash, result.Record!.ContentHash);
+        Assert.Null(result.Document.ExclusionReason);
+
+        await using var store = new TrainingStore(_databasePath);
+        await store.InitializeAsync();
+
+        Assert.All(
+            await store.LoadObservationsAsync(),
+            row => Assert.Null(row.ExclusionReason));
+    }
+
+    [Fact]
     public async Task NotPermittedProvider_IsRefusedBeforeAnythingIsStored()
     {
         var json = TrainingDocumentJson.Serialize(

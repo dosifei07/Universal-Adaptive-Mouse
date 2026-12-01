@@ -81,6 +81,9 @@ public sealed class TrainingObservationEntity
 
     public double? GainWindowMilliseconds { get; set; }
 
+    /// <summary>Session-level exclusion tag; null for included data.</summary>
+    public string? ExclusionReason { get; set; }
+
     public double? TargetDistancePixels { get; set; }
 
     public double? TargetDiameterPixels { get; set; }

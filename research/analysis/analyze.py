@@ -51,6 +51,7 @@ def _iter_json(paths):
 
 def load_observations(paths):
     documents = 0
+    excluded_documents = 0
     observations = []
 
     for path in _iter_json(paths):
@@ -60,15 +61,29 @@ def load_observations(paths):
         documents += 1
 
         if isinstance(payload, list):
-            observations.extend(payload)
+            observations.extend(
+                row
+                for row in payload
+                if not (isinstance(row, dict) and row.get("exclusionReason"))
+            )
         elif isinstance(payload, dict) and isinstance(
             payload.get("observations"), list
         ):
-            observations.extend(payload["observations"])
+            if payload.get("exclusionReason"):
+                # The session is tagged for exclusion. Keep the document on
+                # disk but never let its rows enter the analysis.
+                excluded_documents += 1
+                continue
+
+            observations.extend(
+                row
+                for row in payload["observations"]
+                if not row.get("exclusionReason")
+            )
         else:
             raise SystemExit(f"no observations found in {path}")
 
-    return documents, observations
+    return documents, excluded_documents, observations
 
 
 def _enum(value, default):
@@ -887,7 +902,7 @@ def conclusion(primary, regression_result, negative_control, config):
 
 
 def build_report(paths, config, verification):
-    documents, raw = load_observations(paths)
+    documents, excluded_documents, raw = load_observations(paths)
     rows, excluded = normalise(raw, int(config["warmUpTrialsPerBlock"]))
     metrics = block_metrics(rows)
     iterations = int(config["bootstrapIterations"])
@@ -920,6 +935,7 @@ def build_report(paths, config, verification):
 
     section15 = {
         "documents": documents,
+        "documentsExcluded": excluded_documents,
         "observationsRead": len(raw),
         "observationsScored": len(rows),
         "observationsExcluded": excluded,

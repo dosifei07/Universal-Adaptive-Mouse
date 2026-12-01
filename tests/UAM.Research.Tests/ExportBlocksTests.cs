@@ -147,6 +147,41 @@ public sealed class ExportBlocksTests : IDisposable
     }
 
     [Fact]
+    public async Task ExportBlocks_OmitsTaggedSessionsFromDocumentsAndMetrics()
+    {
+        await using (var store = new TrainingStore(DatabasePath))
+        {
+            await store.InitializeAsync();
+            await store.SaveObservationsAsync(
+            [
+                Observation("included", 0, 0, StudyCondition.A,
+                    StudyPhase.Experimental),
+                Observation("tagged", 0, 0, StudyCondition.A,
+                    StudyPhase.Experimental) with
+                {
+                    ExclusionReason =
+                        StudyExclusionReasons.PointerConfinementUnavailable
+                }
+            ]);
+        }
+
+        var result = await ResearchApplication.ExportBlocksAsync(
+            DatabasePath,
+            OutputPath);
+
+        Assert.Single(result.Files);
+        Assert.Equal(1, result.ObservationCount);
+
+        var document = TrainingDocumentJson.Deserialize(
+            File.ReadAllText(result.Files[0]));
+        Assert.Equal("included", document.SourceSessionId);
+
+        var metrics = File.ReadAllText(result.MetricsFile!);
+        Assert.Contains("included", metrics, StringComparison.Ordinal);
+        Assert.DoesNotContain("tagged", metrics, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task RunAsync_ExportBlocksCommandSucceeds()
     {
         await using (var store = new TrainingStore(DatabasePath))
