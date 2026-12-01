@@ -42,7 +42,7 @@ Implemented through v0.3:
 - UAM Lab: a first-party 2D pointer capture task whose completed trials are
   imported automatically and appear in the dashboard and history with no manual
   JSON handling.
-- 459 automated tests across three test projects, covering the engine,
+- 473 automated tests across three test projects, covering the engine,
   analytics, validation, storage, serialization, import identity, provider
   gating, the Lab pipeline, the desktop view models and the v0.4 research
   tooling.
@@ -226,8 +226,8 @@ dotnet build
 dotnet test
 ```
 
-`dotnet test UAM.slnx` currently passes 459 tests: 75 in
-`UAM.AdaptiveEngine.Tests`, 297 in `UAM.Desktop.Tests`, and 87 in
+`dotnet test UAM.slnx` currently passes 473 tests: 75 in
+`UAM.AdaptiveEngine.Tests`, 311 in `UAM.Desktop.Tests`, and 87 in
 `UAM.Research.Tests`.
 
 ---
@@ -439,10 +439,12 @@ docs/
 - Evaluation is offline. The v0.4 protocol exists as a draft (revision 3) but is
   not registered, no study data has been collected, and there is no completed
   controlled experiment showing that the proposed gains improve aim.
-- The real pointer is not yet confined to the Lab canvas on X11. The OS cursor
-  is hidden, but it is not grabbed or re-centred, so pointer deltas can stop
-  arriving or the participant can run out of physical pointer room before the
-  on-canvas cursor reaches an edge.
+- During a Lab block the OS cursor is hidden, Avalonia pointer capture keeps
+  receiving events, and X11 recentres the hidden pointer at the canvas edge.
+  Recentre echoes are dropped and counted; every genuine event still produces
+  one trajectory sample. If confinement is unavailable (for example on
+  Wayland), the study panel warns and the session carries the
+  `pointer-confinement-unavailable` exclusion tag.
 - The Lab canvas is now a fixed 640 × 640 logical size and plans are generated
   at that size, so the mapping scale is 1.0. The mapping remains as a safety
   net. The physical canvas size is recorded per session; a separate logical size
