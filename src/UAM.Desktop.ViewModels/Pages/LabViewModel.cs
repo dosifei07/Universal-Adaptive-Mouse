@@ -505,6 +505,112 @@ public sealed class LabViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Records that the canvas captured the pointer for a running block. Capture
+    /// is part of the mechanism, not a new failure signal.
+    /// </summary>
+    public void ReportPointerCaptureGained(
+        string detail,
+        int droppedEvents = 0)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(detail);
+
+        if (!_isPointerConfinementActive)
+        {
+            return;
+        }
+
+        _pointerConfinementDetail = detail.Trim();
+        _droppedPointerEvents = Math.Max(0, droppedEvents);
+        RaisePointerConfinementChanged();
+    }
+
+    /// <summary>
+    /// Handles a lost Avalonia capture. A loss caused by the Lab's own button
+    /// release is expected and is recovered by reacquiring capture; it does not
+    /// tag the session. Losing the window is still a confinement failure.
+    /// </summary>
+    public void ReportPointerCaptureLost(
+        string detail,
+        bool appInitiated,
+        bool windowFocused,
+        int droppedEvents = 0)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(detail);
+
+        if (LabPointerConfinementPolicy.CaptureLossIsFailure(windowFocused))
+        {
+            ReportPointerConfinement(
+                false,
+                "The Lab window lost focus.",
+                droppedEvents);
+            return;
+        }
+
+        if (!_isPointerConfinementActive)
+        {
+            return;
+        }
+
+        // The app's own click handling releases Avalonia's implicit capture on
+        // button up. The canvas reacquires it, so confinement stays active.
+        _pointerConfinementDetail = detail.Trim();
+        _droppedPointerEvents = Math.Max(0, droppedEvents);
+        RaisePointerConfinementChanged();
+    }
+
+    /// <summary>
+    /// Observes one real pointer position while a block runs. A position outside
+    /// the canvas is an observed confinement failure; a position inside it keeps
+    /// the current confinement state. Returns true when confinement is active.
+    /// </summary>
+    public bool ReportPointerMoved(
+        double x,
+        double y,
+        LabBounds canvas,
+        string detail,
+        int droppedEvents = 0)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(detail);
+
+        if (IsRunning &&
+            _isPointerConfinementActive &&
+            !LabPointerConfinementPolicy.Contains(canvas, x, y))
+        {
+            ReportPointerConfinement(
+                false,
+                LabPointerConfinementPolicy.DescribeOutside(canvas, x, y),
+                droppedEvents);
+            return false;
+        }
+
+        if (!_isPointerConfinementActive)
+        {
+            return false;
+        }
+
+        _pointerConfinementDetail = detail.Trim();
+        _droppedPointerEvents = Math.Max(0, droppedEvents);
+        RaisePointerConfinementChanged();
+        return true;
+    }
+
+    private void RaisePointerConfinementChanged()
+    {
+        OnPropertyChanged(nameof(IsPointerConfinementActive));
+        OnPropertyChanged(nameof(DroppedPointerEvents));
+        OnPropertyChanged(nameof(HasPointerConfinementWarning));
+        OnPropertyChanged(nameof(PointerConfinementWarning));
+    }
+
+    private void ClearPointerConfinement()
+    {
+        _isPointerConfinementActive = false;
+        _pointerConfinementDetail = null;
+        _pointerConfinementExclusionReason = null;
+        _droppedPointerEvents = 0;
+    }
+
+    /// <summary>
     /// Refuses a plan whose target circles do not fit the fixed canvas. The
     /// message names the required size so the operator can correct the build
     /// instead of silently shrinking the protocol's pixel values.
@@ -567,10 +673,7 @@ public sealed class LabViewModel : ObservableObject
         _sessionDisplayScaleFactor = _displayScaleFactor;
         _plan = plan;
         _hardware = hardware;
-        _isPointerConfinementActive = false;
-        _pointerConfinementDetail = null;
-        _pointerConfinementExclusionReason = null;
-        _droppedPointerEvents = 0;
+        ClearPointerConfinement();
         _plannedTrials.AddRange(plannedTrials);
 
         foreach (var pair in plannedBlocks)
@@ -770,10 +873,7 @@ public sealed class LabViewModel : ObservableObject
         _plan = null;
         _hardware = null;
         _participantId = null;
-        _isPointerConfinementActive = false;
-        _pointerConfinementDetail = null;
-        _pointerConfinementExclusionReason = null;
-        _droppedPointerEvents = 0;
+        ClearPointerConfinement();
         _canvasMapping = LabCanvasMapping.ForCanvas(
             _surfaceWidth,
             _surfaceHeight);
