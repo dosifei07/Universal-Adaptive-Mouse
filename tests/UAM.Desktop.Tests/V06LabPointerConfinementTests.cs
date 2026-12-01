@@ -1,6 +1,7 @@
 using System.Xml.Linq;
 using UAM.Application;
 using UAM.Core.Models;
+using UAM.Core.Serialization;
 using UAM.Desktop.ViewModels;
 
 namespace UAM.Desktop.Tests;
@@ -134,7 +135,7 @@ public sealed class V06LabPointerConfinementTests
     }
 
     [Fact]
-    public void UnavailableConfinementWarnsAndTagsTheCompletedSession()
+    public async Task UnavailableConfinementWarnsAndTagsTheCompletedSession()
     {
         var lab = RunningLab(out var service);
 
@@ -156,21 +157,69 @@ public sealed class V06LabPointerConfinementTests
             lab.RecordClick(lab.CurrentTargetX, lab.CurrentTargetY);
         }
 
-        lab.CompleteSessionAsync().GetAwaiter().GetResult();
+        await lab.CompleteSessionAsync();
 
         Assert.NotNull(service.Capture);
         Assert.Equal(
             StudyExclusionReasons.PointerConfinementUnavailable,
             service.Capture!.ExclusionReason);
 
-        var document = new LabSessionEngine().BuildDocument(service.Capture);
-        Assert.Equal(
-            StudyExclusionReasons.PointerConfinementUnavailable,
-            document.ExclusionReason);
+        var documents = new LabSessionEngine().BuildDocuments(service.Capture);
+        Assert.NotEmpty(documents);
+        Assert.All(
+            documents,
+            document => Assert.Equal(
+                StudyExclusionReasons.PointerConfinementUnavailable,
+                document.ExclusionReason));
     }
 
     [Fact]
-    public void ConfinementRecoveringStillKeepsTheExclusionTag()
+    public void TheExclusionTagRoundTripsInTheCanonicalDocument()
+    {
+        var capture = new LabSessionCapture
+        {
+            SessionId = "tagged-session",
+            StartedUtc = new DateTime(
+                2026,
+                12,
+                1,
+                12,
+                0,
+                0,
+                DateTimeKind.Utc),
+            ExclusionReason =
+                StudyExclusionReasons.PointerConfinementUnavailable,
+            Trials =
+            [
+                new LabTrial
+                {
+                    Target = new LabTarget
+                    {
+                        Index = 0,
+                        X = 320,
+                        Y = 320,
+                        Radius = 13
+                    },
+                    Start = new LabPoint(300, 320),
+                    End = new LabPoint(320, 320),
+                    StartMilliseconds = 0,
+                    EndMilliseconds = 200,
+                    Hit = true
+                }
+            ]
+        };
+
+        var document = new LabSessionEngine().BuildDocument(capture);
+        var reloaded = TrainingDocumentJson.Deserialize(
+            TrainingDocumentJson.Serialize(document));
+
+        Assert.Equal(
+            StudyExclusionReasons.PointerConfinementUnavailable,
+            reloaded.ExclusionReason);
+    }
+
+    [Fact]
+    public async Task ConfinementRecoveringStillKeepsTheExclusionTag()
     {
         var lab = RunningLab(out var service);
 
@@ -188,7 +237,7 @@ public sealed class V06LabPointerConfinementTests
             lab.RecordClick(lab.CurrentTargetX, lab.CurrentTargetY);
         }
 
-        lab.CompleteSessionAsync().GetAwaiter().GetResult();
+        await lab.CompleteSessionAsync();
 
         Assert.Equal(
             StudyExclusionReasons.PointerConfinementUnavailable,
@@ -196,7 +245,7 @@ public sealed class V06LabPointerConfinementTests
     }
 
     [Fact]
-    public void AConfinedSessionHasNoWarningAndNoExclusionTag()
+    public async Task AConfinedSessionHasNoWarningAndNoExclusionTag()
     {
         var lab = RunningLab(out var service);
 
@@ -213,7 +262,7 @@ public sealed class V06LabPointerConfinementTests
             lab.RecordClick(lab.CurrentTargetX, lab.CurrentTargetY);
         }
 
-        lab.CompleteSessionAsync().GetAwaiter().GetResult();
+        await lab.CompleteSessionAsync();
 
         Assert.Null(service.Capture!.ExclusionReason);
     }
@@ -264,6 +313,21 @@ public sealed class V06LabPointerConfinementTests
                     "{Binding Study.PointerConfinementWarning}" &&
                     text.Attribute("IsVisible")?.Value ==
                     "{Binding Study.HasPointerConfinementWarning}");
+    }
+
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, false)]
+    public void TheOsCursorIsHiddenOnlyDuringAFocusedBlock(
+        bool isRunning,
+        bool isFocused,
+        bool expected)
+    {
+        Assert.Equal(
+            expected,
+            LabPointerCursorPolicy.ShouldHideOsCursor(isRunning, isFocused));
     }
 
     [Fact]
