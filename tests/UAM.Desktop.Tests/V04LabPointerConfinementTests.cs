@@ -15,7 +15,7 @@ namespace UAM.Desktop.Tests;
 /// When confinement is unavailable, the study panel warns and the session is
 /// tagged for exclusion.
 /// </summary>
-public sealed class V06LabPointerConfinementTests
+public sealed class V04LabPointerConfinementTests
 {
     private static LabSessionPlan Plan() =>
         new LabSessionGenerator().GenerateCalibration(
@@ -181,6 +181,93 @@ public sealed class V06LabPointerConfinementTests
         Assert.Equal(new LabPoint(2, -3), delta);
         Assert.Equal(1, tracker.DroppedEventCount);
         Assert.Equal(1, tracker.SampleCount);
+    }
+
+    [Fact]
+    public void DeltaTracker_DropsAnEchoThatArrivesAfterAClick()
+    {
+        var tracker = new LabPointerDeltaTracker();
+        var recentre = new LabPoint(320, 320);
+
+        tracker.Reset(new LabPoint(100, 100));
+
+        // The click's own movement is a genuine sample and asks the platform
+        // to recentre afterwards.
+        Assert.True(tracker.TryReadDelta(
+            new LabPoint(105, 100),
+            recentre,
+            out var click,
+            out var requested));
+        Assert.Equal(new LabPoint(5, 0), click);
+        Assert.Equal(recentre, requested);
+        Assert.Equal(1, tracker.SampleCount);
+
+        // The echo caused by that click's recentre arrives next and is dropped.
+        Assert.False(tracker.TryReadDelta(recentre, null, out _, out _));
+        Assert.Equal(1, tracker.DroppedEventCount);
+        Assert.Equal(1, tracker.SampleCount);
+
+        // The next real movement is still measured from the recentre point.
+        Assert.True(tracker.TryReadDelta(
+            new LabPoint(recentre.X + 1, recentre.Y),
+            null,
+            out var afterClick,
+            out _));
+        Assert.Equal(new LabPoint(1, 0), afterClick);
+        Assert.Equal(2, tracker.SampleCount);
+    }
+
+    [Fact]
+    public void Engine_RecordsDroppedEchoesPerBlockInTheCapture()
+    {
+        static LabTrial Trial(int blockIndex, int trialIndex, int dropped) => new()
+        {
+            Target = new LabTarget
+            {
+                Index = trialIndex,
+                X = 320,
+                Y = 320,
+                Radius = 13
+            },
+            Start = new LabPoint(300, 320),
+            End = new LabPoint(320, 320),
+            StartMilliseconds = trialIndex * 200,
+            EndMilliseconds = (trialIndex + 1) * 200,
+            Hit = true,
+            BlockIndex = blockIndex,
+            TrialIndex = trialIndex,
+            DroppedEchoes = dropped
+        };
+
+        var capture = new LabSessionCapture
+        {
+            SessionId = "dropped-echoes",
+            StartedUtc = new DateTime(
+                2026,
+                12,
+                1,
+                12,
+                0,
+                0,
+                DateTimeKind.Utc),
+            Trials =
+            [
+                Trial(1, 0, 2),
+                Trial(1, 1, 1),
+                Trial(2, 0, 3)
+            ]
+        };
+
+        var documents = new LabSessionEngine().BuildDocuments(capture);
+
+        Assert.Equal(
+            3,
+            documents.Single(x => x.BlockIndex == 1)
+                .Capture!.Value.GetProperty("droppedEchoes").GetInt32());
+        Assert.Equal(
+            3,
+            documents.Single(x => x.BlockIndex == 2)
+                .Capture!.Value.GetProperty("droppedEchoes").GetInt32());
     }
 
     [Fact]
@@ -355,6 +442,14 @@ public sealed class V06LabPointerConfinementTests
             document => Assert.Equal(
                 StudyExclusionReasons.PointerConfinementUnavailable,
                 document.ExclusionReason));
+
+        Assert.Equal(
+            2,
+            documents
+                .Where(x => x.Capture is not null)
+                .Sum(x => x.Capture!.Value
+                    .GetProperty("droppedEchoes")
+                    .GetInt32()));
     }
 
     [Fact]
@@ -449,6 +544,15 @@ public sealed class V06LabPointerConfinementTests
         await lab.CompleteSessionAsync();
 
         Assert.Null(service.Capture!.ExclusionReason);
+
+        var documents = new LabSessionEngine().BuildDocuments(service.Capture);
+        Assert.Equal(
+            3,
+            documents
+                .Where(x => x.Capture is not null)
+                .Sum(x => x.Capture!.Value
+                    .GetProperty("droppedEchoes")
+                    .GetInt32()));
     }
 
     [Fact]

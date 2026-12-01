@@ -48,6 +48,13 @@ public sealed record LabTrial
 
     public int? TrialIndex { get; init; }
 
+    /// <summary>
+    /// Recentre echoes dropped between the previous click and this one. They
+    /// are warp artefacts, not participant input, and are recorded per block in
+    /// the document capture payload so the exclusion is auditable.
+    /// </summary>
+    public int DroppedEchoes { get; init; }
+
     public LabGainSet? AppliedGains { get; init; }
 
     /// <summary>
@@ -332,7 +339,7 @@ public sealed class LabSessionEngine
             Observations = trials
                 .Select(x => ToObservation(capture, x))
                 .ToList(),
-            Capture = BuildTrajectoryCapture(trials)
+            Capture = BuildCapture(trials)
         };
     }
 
@@ -429,19 +436,24 @@ public sealed class LabSessionEngine
     }
 
     /// <summary>
-    /// Writes captured own-cursor trajectories into the document's raw capture
-    /// payload as <c>{ "trajectories": [ { "trialIndex", "points": [[x, y,
-    /// t], ...] } ] }</c>. Trials without a trajectory are omitted, so a
-    /// legacy capture produces no payload at all.
+    /// Writes the block's raw capture payload as
+    /// <c>{ "droppedEchoes": N, "trajectories": [ ... ] }</c>. The dropped echo
+    /// count is the number of recentre artefacts discarded for this block.
+    /// Trajectories and the count are omitted when absent, so a legacy capture
+    /// produces no payload at all. This is provider-specific capture data, not
+    /// a canonical document field, so it does not change the schema or an old
+    /// document's content hash.
     /// </summary>
-    private static JsonElement? BuildTrajectoryCapture(
+    private static JsonElement? BuildCapture(
         IReadOnlyList<ResolvedTrial> trials)
     {
+        var droppedEchoes = trials.Sum(x => Math.Max(0, x.Trial.DroppedEchoes));
+
         var withTrajectory = trials
             .Where(x => x.Trial.Trajectory is { Count: > 0 })
             .ToList();
 
-        if (withTrajectory.Count == 0)
+        if (withTrajectory.Count == 0 && droppedEchoes == 0)
         {
             return null;
         }
@@ -451,6 +463,7 @@ public sealed class LabSessionEngine
         using (var writer = new Utf8JsonWriter(buffer))
         {
             writer.WriteStartObject();
+            writer.WriteNumber("droppedEchoes", droppedEchoes);
             writer.WriteStartArray("trajectories");
 
             foreach (var entry in withTrajectory)

@@ -39,6 +39,7 @@ public sealed class LabViewModel : ObservableObject
     private string? _pointerConfinementDetail;
     private string? _pointerConfinementExclusionReason;
     private int _droppedPointerEvents;
+    private int _droppedEchoesAtLastClick;
 
     private int _currentIndex;
     private LabPoint _previousPoint;
@@ -608,6 +609,7 @@ public sealed class LabViewModel : ObservableObject
         _pointerConfinementDetail = null;
         _pointerConfinementExclusionReason = null;
         _droppedPointerEvents = 0;
+        _droppedEchoesAtLastClick = 0;
     }
 
     /// <summary>
@@ -735,6 +737,11 @@ public sealed class LabViewModel : ObservableObject
         var hit = Math.Sqrt(dx * dx + dy * dy) <= target.Radius;
 
         var endMs = Math.Max(_clock.Elapsed.TotalMilliseconds, 1);
+        var droppedEchoes = Math.Max(
+            0,
+            _droppedPointerEvents - _droppedEchoesAtLastClick);
+        _droppedEchoesAtLastClick = _droppedPointerEvents;
+
         var planned = _currentIndex < _plannedTrials.Count
             ? _plannedTrials[_currentIndex]
             : null;
@@ -747,7 +754,8 @@ public sealed class LabViewModel : ObservableObject
             StartMilliseconds = _previousEndMs,
             EndMilliseconds = endMs,
             Hit = hit,
-            Trajectory = trajectory?.ToList()
+            Trajectory = trajectory?.ToList(),
+            DroppedEchoes = droppedEchoes
         };
 
         if (planned is not null &&

@@ -146,10 +146,12 @@ Provider / UAM Lab / watched folder
   scaled, or target circles that do not fit, are refused at session start.
 - During a block the OS cursor is hidden. Avalonia pointer capture keeps events
   flowing outside the canvas, and on X11 the hidden pointer is recentred when it
-  reaches the edge. Recentre echoes are ignored and counted, so the drawn cursor
-  depends only on accumulated relative deltas. The cursor is restored on
-  completion, abort and focus loss. If confinement is unavailable, the study
-  panel warns and the document is tagged for exclusion; the data is kept.
+  reaches the edge. Recentre echoes are ignored and counted per block in the
+  document's capture payload, so the drawn cursor depends only on accumulated
+  relative deltas. The cursor is restored on completion, abort and focus loss.
+  If confinement is unavailable, the study panel warns and the document is
+  tagged for exclusion; the data is kept, but the freezer, exports, block
+  metrics and the offline analysis skip tagged sessions.
 - Each trial becomes one `TrainingObservation` labelled `gameId = uam-lab`,
   `captureMethod = 2d-canvas`.
 - `LabSessionService.CompleteAsync` converts the capture, builds the canonical

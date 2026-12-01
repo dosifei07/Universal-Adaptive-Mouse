@@ -42,7 +42,7 @@ Implemented through v0.3:
 - UAM Lab: a first-party 2D pointer capture task whose completed trials are
   imported automatically and appear in the dashboard and history with no manual
   JSON handling.
-- 480 automated tests across three test projects, covering the engine,
+- 489 automated tests across three test projects, covering the engine,
   analytics, validation, storage, serialization, import identity, provider
   gating, the Lab pipeline, the desktop view models and the v0.4 research
   tooling.
@@ -226,8 +226,8 @@ dotnet build
 dotnet test
 ```
 
-`dotnet test UAM.slnx` currently passes 480 tests: 75 in
-`UAM.AdaptiveEngine.Tests`, 318 in `UAM.Desktop.Tests`, and 87 in
+`dotnet test UAM.slnx` currently passes 489 tests: 75 in
+`UAM.AdaptiveEngine.Tests`, 322 in `UAM.Desktop.Tests`, and 92 in
 `UAM.Research.Tests`.
 
 ---
@@ -441,10 +441,12 @@ docs/
   controlled experiment showing that the proposed gains improve aim.
 - During a Lab block the OS cursor is hidden, Avalonia pointer capture keeps
   receiving events, and X11 recentres the hidden pointer at the canvas edge.
-  Recentre echoes are dropped and counted; every genuine event still produces
-  one trajectory sample. If confinement is unavailable (for example on
-  Wayland), the study panel warns and the session carries the
-  `pointer-confinement-unavailable` exclusion tag.
+  Recentre echoes are dropped and counted per block in the document's
+  provider-specific capture payload. If confinement is unavailable (for
+  example on Wayland), the study panel warns and the session carries the
+  `pointer-confinement-unavailable` exclusion tag, which study import
+  preserves on the stored rows and every analysis and export consumer
+  (freeze, export-blocks, block metrics and `analyze.py`) applies.
 - The Lab canvas is now a fixed 640 × 640 logical size and plans are generated
   at that size, so the mapping scale is 1.0. The mapping remains as a safety
   net. The physical canvas size is recorded per session; a separate logical size
