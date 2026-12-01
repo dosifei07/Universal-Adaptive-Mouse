@@ -295,6 +295,57 @@ public sealed class V04ScopeTests : IDisposable
     }
 
     [Fact]
+    public async Task LegacyObservationsWithoutExclusionColumn_KeepOldRowsAndAdmitATag()
+    {
+        var path = NewDatabasePath("legacy-exclusion.db");
+        await CreateVersionThreeDatabaseAsync(path);
+
+        await using (var store = new TrainingStore(path))
+        {
+            await store.InitializeAsync();
+
+            var legacy = Assert.Single(await store.LoadObservationsAsync());
+            Assert.Equal("legacy-session", legacy.SessionId);
+            Assert.Equal(0.12, legacy.SignedErrorRatio, 10);
+            Assert.Null(legacy.ExclusionReason);
+
+            var tagged = Observation(
+                "legacy-session",
+                1,
+                timestampUtc: Now.AddSeconds(1)) with
+            {
+                ExclusionReason =
+                    StudyExclusionReasons.PointerConfinementUnavailable
+            };
+
+            var save = await store.SaveObservationsAsync([tagged]);
+            Assert.Equal(1, save.SavedCount);
+        }
+
+        await using (var store = new TrainingStore(path))
+        {
+            await store.InitializeAsync();
+
+            var observations = await store.LoadObservationsAsync();
+            Assert.Equal(2, observations.Count);
+
+            var legacy = Assert.Single(
+                observations,
+                x => x.TrialIndex == 0);
+            Assert.Equal("legacy-session", legacy.SessionId);
+            Assert.Equal(0.12, legacy.SignedErrorRatio, 10);
+            Assert.Null(legacy.ExclusionReason);
+
+            var tagged = Assert.Single(
+                observations,
+                x => x.TrialIndex == 1);
+            Assert.Equal(
+                StudyExclusionReasons.PointerConfinementUnavailable,
+                tagged.ExclusionReason);
+        }
+    }
+
+    [Fact]
     public void WilliamsLatinSquare_IsBalanced()
     {
         Assert.Equal(4, LabLatinSquare.Count);

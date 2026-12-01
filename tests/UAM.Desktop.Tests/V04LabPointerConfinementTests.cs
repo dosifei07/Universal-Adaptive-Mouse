@@ -270,6 +270,181 @@ public sealed class V04LabPointerConfinementTests
                 .Capture!.Value.GetProperty("droppedEchoes").GetInt32());
     }
 
+    private static LabViewModel StartedTwoBlockLab(
+        out CapturingLabService service,
+        out LabSessionPlan plan)
+    {
+        plan = new LabSessionGenerator().GenerateInstrumentCheck(
+            "echo-block-boundary",
+            20261201,
+            new LabSessionGeneratorOptions
+            {
+                TrialsPerBlock = 8,
+                DistancesPixels = [100]
+            });
+        service = new CapturingLabService();
+        var lab = new LabViewModel(
+            service,
+            new StubAccelerationProbe(PointerAccelerationState.Disabled));
+
+        lab.StartPlannedSession(
+            plan,
+            "participant-1",
+            participantConsented: true);
+
+        return lab;
+    }
+
+    private static void ClickTargets(LabViewModel lab, int from, int to)
+    {
+        for (var index = from; index < to; index++)
+        {
+            lab.RecordClick(lab.CurrentTargetX, lab.CurrentTargetY);
+        }
+    }
+
+    private static int BlockDroppedEchoes(
+        IReadOnlyList<TrainingDocument> documents,
+        int blockIndex)
+    {
+        var capture = documents.Single(x => x.BlockIndex == blockIndex).Capture;
+
+        return capture is null
+            ? 0
+            : capture.Value.GetProperty("droppedEchoes").GetInt32();
+    }
+
+    [Fact]
+    public async Task EchoBetweenBlocksGoesToTheFinishedBlock()
+    {
+        var lab = StartedTwoBlockLab(out var service, out var plan);
+        var firstBlockTrials = plan.Blocks[0].Trials.Count;
+
+        ClickTargets(lab, 0, firstBlockTrials);
+
+        // The echo arrived after the last click but before the next block was
+        // armed, so it still belongs to the block that just finished.
+        lab.ReportPointerConfinement(
+            isActive: true,
+            detail: "X11 pointer capture and recentre.",
+            droppedEvents: 1);
+        lab.ArmCurrentBlock();
+
+        ClickTargets(lab, firstBlockTrials, lab.TargetCount);
+        await lab.CompleteSessionAsync();
+
+        var documents = new LabSessionEngine().BuildDocuments(service.Capture!);
+
+        Assert.Equal(1, BlockDroppedEchoes(documents, 0));
+        Assert.Equal(0, BlockDroppedEchoes(documents, 1));
+    }
+
+    [Fact]
+    public async Task EchoDuringTheFirstMovementOfTheNewBlockStaysWithItsFirstTrial()
+    {
+        var lab = StartedTwoBlockLab(out var service, out var plan);
+        var firstBlockTrials = plan.Blocks[0].Trials.Count;
+
+        ClickTargets(lab, 0, firstBlockTrials);
+        lab.ArmCurrentBlock();
+
+        // The next movement is part of the new block, so its dropped echo is
+        // attributed to that block's first trial.
+        lab.ReportPointerConfinement(
+            isActive: true,
+            detail: "X11 pointer capture and recentre.",
+            droppedEvents: 1);
+
+        ClickTargets(lab, firstBlockTrials, lab.TargetCount);
+        await lab.CompleteSessionAsync();
+
+        var documents = new LabSessionEngine().BuildDocuments(service.Capture!);
+
+        Assert.Equal(0, BlockDroppedEchoes(documents, 0));
+        Assert.Equal(1, BlockDroppedEchoes(documents, 1));
+    }
+
+    [Fact]
+    public async Task BlockStartRecentreEchoGoesToTheNewBlock()
+    {
+        var lab = StartedTwoBlockLab(out var service, out var plan);
+        var firstBlockTrials = plan.Blocks[0].Trials.Count;
+
+        ClickTargets(lab, 0, firstBlockTrials);
+        lab.ArmCurrentBlock();
+
+        // Arming happens before the block-start recentre, so the warp echo it
+        // causes is the new block's, not the finished block's.
+        lab.ReportPointerConfinement(
+            isActive: true,
+            detail: "X11 pointer capture and recentre.",
+            droppedEvents: 1);
+
+        ClickTargets(lab, firstBlockTrials, lab.TargetCount);
+        await lab.CompleteSessionAsync();
+
+        var documents = new LabSessionEngine().BuildDocuments(service.Capture!);
+
+        Assert.Equal(0, BlockDroppedEchoes(documents, 0));
+        Assert.Equal(1, BlockDroppedEchoes(documents, 1));
+    }
+
+    [Fact]
+    public async Task SingleBlockAndLegacySessionsKeepTheirEchoAttribution()
+    {
+        var twoBlocks = new LabSessionGenerator().GenerateInstrumentCheck(
+            "single-block-echo",
+            20261201,
+            new LabSessionGeneratorOptions
+            {
+                TrialsPerBlock = 8,
+                DistancesPixels = [100]
+            });
+        var singleBlock = twoBlocks with { Blocks = [twoBlocks.Blocks[1]] };
+
+        var plannedService = new CapturingLabService();
+        var planned = new LabViewModel(
+            plannedService,
+            new StubAccelerationProbe(PointerAccelerationState.Disabled));
+
+        planned.StartPlannedSession(
+            singleBlock,
+            "participant-1",
+            participantConsented: true);
+
+        ClickTargets(planned, 0, planned.TargetCount / 2);
+        planned.ReportPointerConfinement(
+            isActive: true,
+            detail: "X11 pointer capture and recentre.",
+            droppedEvents: 1);
+        ClickTargets(planned, planned.TargetCount / 2, planned.TargetCount);
+        await planned.CompleteSessionAsync();
+
+        var plannedDocuments =
+            new LabSessionEngine().BuildDocuments(plannedService.Capture!);
+
+        Assert.Single(plannedDocuments);
+        Assert.Equal(1, BlockDroppedEchoes(plannedDocuments, 1));
+
+        var legacyService = new CapturingLabService();
+        var legacy = new LabViewModel(
+            legacyService,
+            new StubAccelerationProbe(PointerAccelerationState.Disabled));
+
+        legacy.StartSession(6);
+        ClickTargets(legacy, 0, 3);
+        legacy.ReportPointerConfinement(
+            isActive: true,
+            detail: "X11 pointer capture and recentre.",
+            droppedEvents: 1);
+        ClickTargets(legacy, 3, legacy.TargetCount);
+        await legacy.CompleteSessionAsync();
+
+        var legacyTrials = legacyService.Capture!.Trials;
+        Assert.Equal(1, legacyTrials.Sum(x => x.DroppedEchoes));
+        Assert.All(legacyTrials, x => Assert.Equal(0, x.BlockIndex ?? 0));
+    }
+
     [Fact]
     public async Task ASimulatedClickSequenceKeepsConfinementActiveAndUntagged()
     {

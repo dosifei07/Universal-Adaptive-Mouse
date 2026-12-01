@@ -716,6 +716,56 @@ public sealed class LabViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Arms the block that holds the current target. A recentre echo that
+    /// arrived after the finished block's last click and before this event
+    /// belongs to that finished block, so it is flushed onto its last trial.
+    /// Echoes reported after this call, including the block-start recentre
+    /// echo, are left for the new block's first trial.
+    /// </summary>
+    public void ArmCurrentBlock()
+    {
+        if (_trials.Count == 0)
+        {
+            return;
+        }
+
+        var nextBlockIndex = _currentIndex < _plannedTrials.Count
+            ? _plannedTrials[_currentIndex].BlockIndex
+            : _trials[^1].BlockIndex;
+
+        if (_trials[^1].BlockIndex == nextBlockIndex)
+        {
+            return;
+        }
+
+        FlushPendingEchoesToLastTrial();
+    }
+
+    private void FlushPendingEchoesToLastTrial()
+    {
+        if (_trials.Count == 0)
+        {
+            return;
+        }
+
+        var pending = Math.Max(
+            0,
+            _droppedPointerEvents - _droppedEchoesAtLastClick);
+
+        if (pending == 0)
+        {
+            return;
+        }
+
+        var last = _trials[^1];
+        _trials[^1] = last with
+        {
+            DroppedEchoes = last.DroppedEchoes + pending
+        };
+        _droppedEchoesAtLastClick = _droppedPointerEvents;
+    }
+
+    /// <summary>
     /// Records one own-cursor click in canvas coordinates. The previous click
     /// is the start point for the next movement, which mirrors continuous aim.
     /// The trajectory is the surface's timestamped samples since the previous
@@ -737,14 +787,15 @@ public sealed class LabViewModel : ObservableObject
         var hit = Math.Sqrt(dx * dx + dy * dy) <= target.Radius;
 
         var endMs = Math.Max(_clock.Elapsed.TotalMilliseconds, 1);
-        var droppedEchoes = Math.Max(
-            0,
-            _droppedPointerEvents - _droppedEchoesAtLastClick);
-        _droppedEchoesAtLastClick = _droppedPointerEvents;
 
         var planned = _currentIndex < _plannedTrials.Count
             ? _plannedTrials[_currentIndex]
             : null;
+
+        var droppedEchoes = Math.Max(
+            0,
+            _droppedPointerEvents - _droppedEchoesAtLastClick);
+        _droppedEchoesAtLastClick = _droppedPointerEvents;
 
         var trial = new LabTrial
         {
@@ -826,6 +877,10 @@ public sealed class LabViewModel : ObservableObject
 
         try
         {
+            // Echoes after the final click have no later trial to receive
+            // them; count them on the block that was just completed.
+            FlushPendingEchoesToLastTrial();
+
             var capture = new LabSessionCapture
             {
                 SessionId = _sessionId,

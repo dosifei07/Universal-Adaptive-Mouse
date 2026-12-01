@@ -42,6 +42,8 @@ public sealed class LabCanvasControl : Control
     private bool _isConfinementActive;
     private bool _isReleasingCapture;
     private bool _releaseFromButtonUp;
+    private bool _blockArmPending;
+    private int _lastBlockNumber;
     private int _trajectoryCheckpoint;
     private int _sessionDropped;
     private string _confinementDetail = "Pointer confinement is not active.";
@@ -230,6 +232,7 @@ public sealed class LabCanvasControl : Control
         }
 
         ReportDroppedEvents();
+        ArmBlockIfPending();
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -240,6 +243,10 @@ public sealed class LabCanvasControl : Control
         {
             return;
         }
+
+        // A click can be the first event after a block change. Arm before the
+        // click so the finished block keeps any echo that preceded it.
+        ArmBlockIfPending();
 
         if (_lab.IsRunning && e.Pointer.Captured != this)
         {
@@ -631,6 +638,8 @@ public sealed class LabCanvasControl : Control
 
         if (e.PropertyName == nameof(LabViewModel.SessionId))
         {
+            _blockArmPending = false;
+            _lastBlockNumber = 0;
             ResetSurface();
             UpdateSessionState();
         }
@@ -638,12 +647,39 @@ public sealed class LabCanvasControl : Control
         {
             UpdateSessionState();
         }
+        else if (e.PropertyName == nameof(LabViewModel.CurrentBlockNumber))
+        {
+            var blockNumber = lab.CurrentBlockNumber;
+
+            if (blockNumber == _lastBlockNumber)
+            {
+                return;
+            }
+
+            _lastBlockNumber = blockNumber;
+
+            // The target has advanced into the next block. Arm it on the next
+            // pointer event, after that event's dropped echoes are counted, so
+            // an echo from the finished block stays with the finished block.
+            _blockArmPending = true;
+        }
         else if (e.PropertyName is
                  nameof(LabViewModel.CurrentAppliedGains) or
                  nameof(LabViewModel.CurrentGainWindowMilliseconds))
         {
             SyncGains();
         }
+    }
+
+    private void ArmBlockIfPending()
+    {
+        if (!_blockArmPending)
+        {
+            return;
+        }
+
+        _blockArmPending = false;
+        _lab?.ArmCurrentBlock();
     }
 
     private void SyncGains()
