@@ -155,6 +155,170 @@ public sealed class V06LabPointerConfinementTests
     }
 
     [Fact]
+    public void DeltaTracker_KeepsAGenuineMoveRightAfterARecentreWarp()
+    {
+        var tracker = new LabPointerDeltaTracker();
+        var recentre = new LabPoint(320, 320);
+
+        // Approach the edge, then ask the platform to recentre.
+        tracker.TryReadDelta(
+            new LabPoint(10, 10),
+            recentre,
+            out _,
+            out var requested);
+        Assert.Equal(recentre, requested);
+
+        // The warp echo is not a sample.
+        Assert.False(tracker.TryReadDelta(recentre, null, out _, out _));
+
+        // The participant's very next real movement is kept, measured from the
+        // recentre point rather than from the edge where the warp started.
+        Assert.True(tracker.TryReadDelta(
+            new LabPoint(recentre.X + 2, recentre.Y - 3),
+            null,
+            out var delta,
+            out _));
+        Assert.Equal(new LabPoint(2, -3), delta);
+        Assert.Equal(1, tracker.DroppedEventCount);
+        Assert.Equal(1, tracker.SampleCount);
+    }
+
+    [Fact]
+    public async Task ASimulatedClickSequenceKeepsConfinementActiveAndUntagged()
+    {
+        var lab = RunningLab(out var service);
+        var canvas = lab.CanvasMapping.Canvas;
+
+        lab.ReportPointerConfinement(
+            isActive: true,
+            detail: "X11 pointer capture and recentre.");
+
+        // Press: the canvas captures the pointer.
+        lab.ReportPointerCaptureGained("The Lab captured the pointer on press.");
+
+        // Release: Avalonia releases the implicit capture after PointerReleased.
+        // That is the app's own click handling, not a confinement failure.
+        lab.ReportPointerCaptureLost(
+            "Avalonia released capture after the Lab's own button release.",
+            appInitiated: true,
+            windowFocused: true);
+
+        Assert.True(lab.IsPointerConfinementActive);
+        Assert.False(lab.HasPointerConfinementWarning);
+        Assert.Empty(lab.PointerConfinementWarning);
+
+        // Next move: capture has been reacquired and the pointer is still in
+        // bounds, so confinement remains active.
+        Assert.True(lab.ReportPointerMoved(
+            canvas.Width / 2,
+            canvas.Height / 2,
+            canvas,
+            "X11 pointer capture and recentre."));
+
+        Assert.True(lab.IsPointerConfinementActive);
+        Assert.False(lab.HasPointerConfinementWarning);
+
+        for (var index = 0; index < lab.TargetCount; index++)
+        {
+            lab.RecordClick(lab.CurrentTargetX, lab.CurrentTargetY);
+        }
+
+        await lab.CompleteSessionAsync();
+
+        Assert.Null(service.Capture!.ExclusionReason);
+    }
+
+    [Fact]
+    public async Task CaptureLossFromWindowDeactivationStillTags()
+    {
+        var lab = RunningLab(out var service);
+
+        lab.ReportPointerConfinement(
+            isActive: true,
+            detail: "X11 pointer capture and recentre.");
+
+        lab.ReportPointerCaptureLost(
+            "The Lab window lost focus.",
+            appInitiated: false,
+            windowFocused: false);
+
+        Assert.False(lab.IsPointerConfinementActive);
+        Assert.True(lab.HasPointerConfinementWarning);
+        Assert.Contains("focus", lab.PointerConfinementWarning);
+
+        for (var index = 0; index < lab.TargetCount; index++)
+        {
+            lab.RecordClick(lab.CurrentTargetX, lab.CurrentTargetY);
+        }
+
+        await lab.CompleteSessionAsync();
+
+        Assert.Equal(
+            StudyExclusionReasons.PointerConfinementUnavailable,
+            service.Capture!.ExclusionReason);
+    }
+
+    [Fact]
+    public async Task APointerSeenOutsideTheCanvasStillTags()
+    {
+        var lab = RunningLab(out var service);
+        var canvas = lab.CanvasMapping.Canvas;
+
+        lab.ReportPointerConfinement(
+            isActive: true,
+            detail: "X11 pointer capture and recentre.");
+
+        Assert.False(lab.ReportPointerMoved(
+            canvas.Right + 1,
+            canvas.Height / 2,
+            canvas,
+            "X11 pointer capture and recentre."));
+
+        Assert.False(lab.IsPointerConfinementActive);
+        Assert.True(lab.HasPointerConfinementWarning);
+        Assert.Contains("outside", lab.PointerConfinementWarning);
+
+        for (var index = 0; index < lab.TargetCount; index++)
+        {
+            lab.RecordClick(lab.CurrentTargetX, lab.CurrentTargetY);
+        }
+
+        await lab.CompleteSessionAsync();
+
+        Assert.Equal(
+            StudyExclusionReasons.PointerConfinementUnavailable,
+            service.Capture!.ExclusionReason);
+    }
+
+    [Fact]
+    public void ResetAndANewSessionClearTheConfinementWarning()
+    {
+        var lab = RunningLab(out _);
+
+        lab.ReportPointerConfinement(
+            isActive: false,
+            detail: "Wayland does not expose an X11 pointer warp.");
+
+        Assert.True(lab.HasPointerConfinementWarning);
+
+        lab.Reset();
+
+        Assert.False(lab.IsRunning);
+        Assert.False(lab.IsPointerConfinementActive);
+        Assert.False(lab.HasPointerConfinementWarning);
+        Assert.Empty(lab.PointerConfinementWarning);
+
+        lab.StartPlannedSession(
+            Plan(),
+            "participant-1",
+            participantConsented: true);
+
+        Assert.True(lab.IsRunning);
+        Assert.False(lab.HasPointerConfinementWarning);
+        Assert.Empty(lab.PointerConfinementWarning);
+    }
+
+    [Fact]
     public async Task UnavailableConfinementWarnsAndTagsTheCompletedSession()
     {
         var lab = RunningLab(out var service);

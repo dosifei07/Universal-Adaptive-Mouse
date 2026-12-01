@@ -692,6 +692,27 @@ public sealed class StudySessionViewModelTests : IDisposable
     }
 
     [Fact]
+    public void Abort_ClearsThePointerConfinementWarning()
+    {
+        var study = Create();
+        study.ParticipantId = "participant-1";
+        study.ParticipantConsented = true;
+        study.Start();
+
+        study.Lab.ReportPointerConfinement(
+            isActive: false,
+            detail: "Wayland does not expose an X11 pointer warp.");
+
+        Assert.True(study.HasPointerConfinementWarning);
+
+        study.Abort();
+
+        Assert.False(study.IsRunning);
+        Assert.False(study.HasPointerConfinementWarning);
+        Assert.Empty(study.PointerConfinementWarning);
+    }
+
+    [Fact]
     public async Task Abort_DiscardsTheSessionWithoutImporting()
     {
         var study = Create();
