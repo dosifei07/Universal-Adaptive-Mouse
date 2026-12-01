@@ -1,10 +1,30 @@
 # v0.4 study operations
 
-The registered protocol lives in `v0.4-protocol.md` (revision 2). This file
-documents the operational commands that support it; it does not restate or
-change any protocol rule.
+The protocol lives in `v0.4-protocol.md` (revision 3, status **DRAFT**, not
+registered). This file documents the operational commands that support it; it
+does not restate or change any protocol rule.
+
+## Session identity and the Lab canvas
+
+- `droppedEchoes` and `exclusionReason` are part of each canonical document's
+  content hash. Two otherwise equivalent sessions recorded before and after
+  either field appears therefore have different import identities.
+- The Lab canvas is fixed at 640×640 logical pixels. The protocol's pixel
+  coordinates, target radius and boundaries are measured in that space; display
+  scale only changes the recorded physical size.
+- `droppedEchoes` sits in the capture payload and is counted per block. It is
+  the number of recentre echoes dropped since the previous block's last
+  completed trial: echoes before the next block is armed are flushed onto the
+  finished block's last trial, and echoes after arming, including the
+  block-start recentre echo, belong to the new block. Echoes after the final
+  click are flushed onto the last block at session end.
 
 ## Registration marker
+
+Every hash in the marker is the lower-case SHA-256 of the file's exact bytes.
+The files it binds are stored with LF line endings (see `.gitattributes`), so
+changing a file, including its line endings, after registration changes its
+hash and makes the freeze or analysis refuse to run.
 
 Freezing Lab gains requires the marker file:
 
