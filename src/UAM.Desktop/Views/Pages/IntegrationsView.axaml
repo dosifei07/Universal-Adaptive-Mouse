@@ -79,6 +79,10 @@
                                IsVisible="{Binding Study.IsGainValuesVisible}" />
                     <TextBlock Text="{Binding Study.StatusMessage}" Foreground="#067647"
                                IsVisible="{Binding Study.HasStatusMessage}" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding Study.PointerConfinementWarning}"
+                               Foreground="#B54708" FontWeight="Bold"
+                               IsVisible="{Binding Study.HasPointerConfinementWarning}"
+                               TextWrapping="Wrap" />
                     <TextBlock Text="{Binding Study.ErrorMessage}" Classes="error"
                                IsVisible="{Binding Study.HasError}" TextWrapping="Wrap" />
                 </StackPanel>

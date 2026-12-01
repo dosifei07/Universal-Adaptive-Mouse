@@ -305,6 +305,12 @@ public sealed class StudySessionViewModel : ObservableObject
 
     public bool IsGainValuesVisible => _lab.IsGainValuesVisible;
 
+    public bool HasPointerConfinementWarning =>
+        _lab.HasPointerConfinementWarning;
+
+    public string PointerConfinementWarning =>
+        _lab.PointerConfinementWarning;
+
     public string StatusMessage
     {
         get => _statusMessage ?? string.Empty;
@@ -569,6 +575,8 @@ public sealed class StudySessionViewModel : ObservableObject
         OnPropertyChanged(nameof(IsConditionVisible));
         OnPropertyChanged(nameof(GainText));
         OnPropertyChanged(nameof(IsGainValuesVisible));
+        OnPropertyChanged(nameof(HasPointerConfinementWarning));
+        OnPropertyChanged(nameof(PointerConfinementWarning));
         OnPropertyChanged(nameof(HasRegistrationMarker));
         OnPropertyChanged(nameof(CanEnterPilotMode));
         OnPropertyChanged(nameof(ShowsPilotLabel));

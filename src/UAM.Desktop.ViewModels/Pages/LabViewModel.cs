@@ -35,6 +35,10 @@ public sealed class LabViewModel : ObservableObject
     private LabSessionPlan? _plan;
     private HardwareMetadata? _hardware;
     private string? _participantId;
+    private bool _isPointerConfinementActive;
+    private string? _pointerConfinementDetail;
+    private string? _pointerConfinementExclusionReason;
+    private int _droppedPointerEvents;
 
     private int _currentIndex;
     private LabPoint _previousPoint;
@@ -136,6 +140,34 @@ public sealed class LabViewModel : ObservableObject
     }
 
     /// <summary>
+    /// True while the platform is hiding and recentring the OS pointer inside
+    /// the canvas. False on an idle page; it never changes the drawn cursor's
+    /// motion.
+    /// </summary>
+    public bool IsPointerConfinementActive => _isPointerConfinementActive;
+
+    /// <summary>
+    /// True when a running session could not confine the OS pointer. The study
+    /// panel shows this warning and the completed session is tagged so it can
+    /// be excluded.
+    /// </summary>
+    public bool HasPointerConfinementWarning =>
+        IsRunning &&
+        !_isPointerConfinementActive &&
+        !string.IsNullOrWhiteSpace(_pointerConfinementDetail);
+
+    public string PointerConfinementWarning => HasPointerConfinementWarning
+        ? $"Pointer confinement is unavailable ({_pointerConfinementDetail}). " +
+          "This session is tagged so it can be excluded from study analysis."
+        : string.Empty;
+
+    /// <summary>
+    /// Recentre echoes dropped during the current session. They are warp
+    /// artefacts, not participant input, and are logged as they are counted.
+    /// </summary>
+    public int DroppedPointerEvents => _droppedPointerEvents;
+
+    /// <summary>
     /// The session's target mapping and cursor-clamp bounds. It is captured
     /// when the session starts and deliberately not recomputed when the page
     /// resizes: changing the mapping mid-block would move targets and the
@@ -153,6 +185,8 @@ public sealed class LabViewModel : ObservableObject
                 OnPropertyChanged(nameof(CanStart));
                 OnPropertyChanged(nameof(HasCurrentTarget));
                 OnPropertyChanged(nameof(IsIdle));
+                OnPropertyChanged(nameof(HasPointerConfinementWarning));
+                OnPropertyChanged(nameof(PointerConfinementWarning));
                 StartCommand.RaiseCanExecuteChanged();
                 CompleteCommand.RaiseCanExecuteChanged();
             }
@@ -440,6 +474,37 @@ public sealed class LabViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Reports whether the platform could confine the OS pointer. A failure
+    /// while the session is running warns the operator and tags the whole
+    /// session for exclusion; a later recovery does not remove the tag because
+    /// some samples may already be incomplete.
+    /// </summary>
+    public void ReportPointerConfinement(
+        bool isActive,
+        string detail,
+        int droppedEvents = 0)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(detail);
+
+        _isPointerConfinementActive = isActive;
+        _pointerConfinementDetail = detail.Trim();
+        _droppedPointerEvents = Math.Max(0, droppedEvents);
+
+        if (!isActive &&
+            IsRunning &&
+            _pointerConfinementExclusionReason is null)
+        {
+            _pointerConfinementExclusionReason =
+                StudyExclusionReasons.PointerConfinementUnavailable;
+        }
+
+        OnPropertyChanged(nameof(IsPointerConfinementActive));
+        OnPropertyChanged(nameof(DroppedPointerEvents));
+        OnPropertyChanged(nameof(HasPointerConfinementWarning));
+        OnPropertyChanged(nameof(PointerConfinementWarning));
+    }
+
+    /// <summary>
     /// Refuses a plan whose target circles do not fit the fixed canvas. The
     /// message names the required size so the operator can correct the build
     /// instead of silently shrinking the protocol's pixel values.
@@ -502,6 +567,10 @@ public sealed class LabViewModel : ObservableObject
         _sessionDisplayScaleFactor = _displayScaleFactor;
         _plan = plan;
         _hardware = hardware;
+        _isPointerConfinementActive = false;
+        _pointerConfinementDetail = null;
+        _pointerConfinementExclusionReason = null;
+        _droppedPointerEvents = 0;
         _plannedTrials.AddRange(plannedTrials);
 
         foreach (var pair in plannedBlocks)
@@ -529,6 +598,8 @@ public sealed class LabViewModel : ObservableObject
 
         StatusMessage = string.Empty;
         ErrorMessage = string.Empty;
+        OnPropertyChanged(nameof(IsPointerConfinementActive));
+        OnPropertyChanged(nameof(DroppedPointerEvents));
         IsRunning = true;
         OnPropertyChanged(nameof(CurrentTarget));
         OnPropertyChanged(nameof(TargetCount));
@@ -655,6 +726,7 @@ public sealed class LabViewModel : ObservableObject
                 LatinSquareRow = _plan?.LatinSquareRow,
                 StudyId = _plan?.StudyId,
                 IsPilot = _plan?.IsPilot ?? false,
+                ExclusionReason = _pointerConfinementExclusionReason,
                 GainWindowMilliseconds = _plan?.GainWindowMilliseconds,
                 Hardware = _hardware,
                 Display = new DisplayMetadata
@@ -698,6 +770,10 @@ public sealed class LabViewModel : ObservableObject
         _plan = null;
         _hardware = null;
         _participantId = null;
+        _isPointerConfinementActive = false;
+        _pointerConfinementDetail = null;
+        _pointerConfinementExclusionReason = null;
+        _droppedPointerEvents = 0;
         _canvasMapping = LabCanvasMapping.ForCanvas(
             _surfaceWidth,
             _surfaceHeight);
@@ -718,6 +794,10 @@ public sealed class LabViewModel : ObservableObject
         OnPropertyChanged(nameof(BlockCount));
         OnPropertyChanged(nameof(IsProtocolSession));
         OnPropertyChanged(nameof(IsPilotSession));
+        OnPropertyChanged(nameof(IsPointerConfinementActive));
+        OnPropertyChanged(nameof(DroppedPointerEvents));
+        OnPropertyChanged(nameof(HasPointerConfinementWarning));
+        OnPropertyChanged(nameof(PointerConfinementWarning));
         OnPropertyChanged(nameof(SessionId));
         RaiseTargetChanged();
         RaiseProgressChanged();
