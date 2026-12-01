@@ -1,0 +1,118 @@
+namespace UAM.Application;
+
+/// <summary>
+/// Turns absolute pointer positions into relative deltas while the platform
+/// periodically recentres the hidden OS pointer. A recentre echo is not
+/// participant input: it is dropped and counted. Every other event produces
+/// exactly one delta, so the drawn cursor depends only on accumulated relative
+/// movement and never on the warp itself.
+/// </summary>
+public sealed class LabPointerDeltaTracker
+{
+    /// <summary>
+    /// A warp echo is reported at the recentre point. A small tolerance absorbs
+    /// platform rounding without swallowing a genuine sample.
+    /// </summary>
+    public const double RecenterTolerance = 0.01;
+
+    private LabPoint? _last;
+    private LabPoint? _pendingRecenter;
+
+    /// <summary>Number of recentre echoes that were ignored.</summary>
+    public int DroppedEventCount { get; private set; }
+
+    /// <summary>Number of genuine relative samples emitted.</summary>
+    public int SampleCount { get; private set; }
+
+    public LabPoint? LastPosition => _last;
+
+    /// <summary>
+    /// Starts a fresh session. Passing a position treats it as the origin of
+    /// the first relative movement.
+    /// </summary>
+    public void Reset(LabPoint? position = null)
+    {
+        ResetPosition(position);
+        DroppedEventCount = 0;
+        SampleCount = 0;
+    }
+
+    /// <summary>
+    /// Forgets the previous position without losing the session's dropped and
+    /// sample counts. Used when confinement is briefly released and reacquired.
+    /// </summary>
+    public void ResetPosition(LabPoint? position = null)
+    {
+        _last = position;
+        _pendingRecenter = null;
+    }
+
+    /// <summary>
+    /// Reads one absolute pointer position. When <paramref name="recenterTo"/>
+    /// is supplied, the caller must move the OS pointer there after this call.
+    /// </summary>
+    /// <returns>
+    /// True when <paramref name="delta"/> is a genuine sample; false for the
+    /// first event after a reset or for a recentre echo.
+    /// </returns>
+    public bool TryReadDelta(
+        LabPoint position,
+        LabPoint? recenterTo,
+        out LabPoint delta,
+        out LabPoint? recenterRequested)
+    {
+        if (!double.IsFinite(position.X) || !double.IsFinite(position.Y))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(position),
+                "Pointer positions must be finite.");
+        }
+
+        delta = default;
+        recenterRequested = null;
+
+        if (_pendingRecenter is { } pending &&
+            Distance(position, pending) <= RecenterTolerance)
+        {
+            _last = pending;
+            _pendingRecenter = null;
+            DroppedEventCount++;
+            return false;
+        }
+
+        var emitted = false;
+
+        if (_last is not { } previous)
+        {
+            _last = position;
+        }
+        else
+        {
+            delta = new LabPoint(
+                position.X - previous.X,
+                position.Y - previous.Y);
+            _last = position;
+            SampleCount++;
+            emitted = true;
+        }
+
+        if (recenterTo is { } target)
+        {
+            // The next real event is measured from the recentre point, not from
+            // the position the pointer occupied just before the warp.
+            _last = target;
+            _pendingRecenter = target;
+            recenterRequested = target;
+        }
+
+        return emitted;
+    }
+
+    private static double Distance(LabPoint left, LabPoint right)
+    {
+        var dx = left.X - right.X;
+        var dy = left.Y - right.Y;
+
+        return Math.Sqrt(dx * dx + dy * dy);
+    }
+}

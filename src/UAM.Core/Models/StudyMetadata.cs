@@ -12,6 +12,20 @@ public static class StudyIds
 }
 
 /// <summary>
+/// Stable session-level exclusion tags. A tag marks data for exclusion without
+/// deleting it, so the report can show results with and without exclusions.
+/// </summary>
+public static class StudyExclusionReasons
+{
+    /// <summary>
+    /// The OS pointer could not be captured and recentred inside the Lab
+    /// canvas, for example on Wayland. The samples may be incomplete.
+    /// </summary>
+    public const string PointerConfinementUnavailable =
+        "pointer-confinement-unavailable";
+}
+
+/// <summary>
 /// The conditions used by the v0.4 within-subject protocol. A is the original
 /// sensitivity, B is directional only, C is speed only, D combines both, and N
 /// is the sign-reversed negative control. A return to baseline is represented

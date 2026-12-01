@@ -112,6 +112,13 @@ public sealed record LabSessionCapture
     /// </summary>
     public bool IsPilot { get; init; }
 
+    /// <summary>
+    /// Session-level exclusion tag, for example when pointer confinement was
+    /// unavailable. The tag follows the capture into every canonical document;
+    /// the data is marked rather than deleted.
+    /// </summary>
+    public string? ExclusionReason { get; init; }
+
     public required IReadOnlyList<LabTrial> Trials { get; init; }
 }
 
@@ -318,6 +325,7 @@ public sealed class LabSessionEngine
             LatinSquareRow = capture.LatinSquareRow,
             StudyId = capture.StudyId,
             IsPilot = capture.IsPilot,
+            ExclusionReason = capture.ExclusionReason,
             GainWindowMilliseconds = capture.GainWindowMilliseconds,
             Hardware = capture.Hardware,
             Display = capture.Display,

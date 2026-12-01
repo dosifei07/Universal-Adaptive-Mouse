@@ -77,6 +77,14 @@ public sealed record TrainingDocument
     public bool IsPilot { get; init; }
 
     /// <summary>
+    /// Session-level exclusion tag. The data is kept and marked, never deleted,
+    /// so a report can include and exclude it. Omitted when the session has no
+    /// exclusion, which keeps existing documents and hashes unchanged.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExclusionReason { get; init; }
+
+    /// <summary>
     /// Trailing window, in milliseconds, used to select a gain for a movement
     /// sample. Must be positive when present.
     /// </summary>
