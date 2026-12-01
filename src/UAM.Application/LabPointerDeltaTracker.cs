@@ -48,6 +48,17 @@ public sealed class LabPointerDeltaTracker
     }
 
     /// <summary>
+    /// Records a deliberate recentre performed before any pointer event, for
+    /// example when a block starts. The resulting platform echo is dropped and
+    /// the first real movement is measured from <paramref name="target"/>.
+    /// </summary>
+    public void MarkRecentre(LabPoint target)
+    {
+        _last = target;
+        _pendingRecenter = target;
+    }
+
+    /// <summary>
     /// Reads one absolute pointer position. When <paramref name="recenterTo"/>
     /// is supplied, the caller must move the OS pointer there after this call.
     /// </summary>

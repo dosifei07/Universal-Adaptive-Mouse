@@ -360,7 +360,24 @@ public sealed class LabCanvasControl : Control
 
         _confinementDetail = _warp.Detail;
         _isConfinementActive = true;
-        return true;
+
+        // Bring the pointer to the canvas as soon as the block starts, rather
+        // than waiting for an event that might be generated outside it. The
+        // tracker marks the echo so it is not recorded as a movement sample.
+        var centre = CanvasCentre();
+        _deltas.MarkRecentre(centre);
+
+        if (TryWarpTo(centre))
+        {
+            return true;
+        }
+
+        _isConfinementActive = false;
+        _confinementDetail = _warpError ??
+                             "The initial X11 pointer recentre failed.";
+        _deltas.ResetPosition();
+
+        return false;
     }
 
     private void EndConfinement(string reason)
