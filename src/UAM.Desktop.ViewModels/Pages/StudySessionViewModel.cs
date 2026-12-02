@@ -480,7 +480,9 @@ public sealed class StudySessionViewModel : ObservableObject
 
         var sessionId = _lab.SessionId;
 
-        _lab.Reset();
+        // The Lab closes its block window first, so the cursor restore and
+        // capture release that follow cannot tag an aborted session.
+        _lab.AbortSession();
 
         ErrorMessage = string.Empty;
         StatusMessage = $"Session {sessionId} aborted. Nothing was imported.";

@@ -104,6 +104,10 @@
                         <Button Content="Reset" Command="{Binding Lab.ResetCommand}" />
                     </WrapPanel>
 
+                    <TextBlock Classes="muted"
+                               Text="{Binding Lab.AbortHint}"
+                               IsVisible="{Binding Lab.IsRunning}" />
+
                     <Grid ColumnDefinitions="130,*" RowDefinitions="Auto,Auto,Auto,Auto">
                         <TextBlock Grid.Row="0" Grid.Column="0" Classes="muted" Text="Progress" />
                         <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding Lab.ProgressText}" />

@@ -1,6 +1,7 @@
 using UAM.Analytics;
 using UAM.Core.Models;
 using UAM.Core.Validation;
+using UAM.Data;
 
 namespace UAM.Application;
 
@@ -57,7 +58,27 @@ public sealed class AnalysisService : IAnalysisService
         CancellationToken cancellationToken = default)
     {
         await using var store = await _storeFactory.CreateAsync(cancellationToken);
-        return await store.GetGameIdsAsync(cancellationToken);
+        return await GetIncludedGamesAsync(store, cancellationToken);
+    }
+
+    /// <summary>
+    /// The stored games that still have at least one usable observation. A
+    /// game whose every row is tagged is not offered, so the optimization page
+    /// cannot generate a recommendation from data that has been excluded.
+    /// </summary>
+    private static async Task<IReadOnlyList<string>> GetIncludedGamesAsync(
+        TrainingStore store,
+        CancellationToken cancellationToken)
+    {
+        var games = await store.GetGameIdsAsync(cancellationToken);
+        var observations = await store.LoadObservationsAsync(
+            cancellationToken: cancellationToken);
+        var included = observations
+            .Where(x => !x.IsExcluded())
+            .Select(x => x.GameId)
+            .ToHashSet(StringComparer.Ordinal);
+
+        return games.Where(included.Contains).ToList();
     }
 
     public async Task<AnalysisResult> AnalyzeAsync(
@@ -66,9 +87,11 @@ public sealed class AnalysisService : IAnalysisService
     {
         await using var store = await _storeFactory.CreateAsync(cancellationToken);
 
-        var games = await store.GetGameIdsAsync(cancellationToken);
-        var observations = await store.LoadObservationsAsync(
-            cancellationToken: cancellationToken);
+        var games = await GetIncludedGamesAsync(store, cancellationToken);
+        var observations = (await store.LoadObservationsAsync(
+                cancellationToken: cancellationToken))
+            .Where(x => !x.IsExcluded())
+            .ToList();
 
         var globalReport = _analyzer.AnalyzeWithDiagnostics(
             _options.PlayerId,

@@ -34,6 +34,7 @@ public sealed class LabCanvasControl : Control
 
     private readonly Stopwatch _clock = new();
     private readonly LabPointerDeltaTracker _deltas = new();
+    private readonly LabPointerRecentreGate _recentreGate = new();
     private LabPointerSurface? _surface;
     private LabViewModel? _lab;
     private WindowBase? _window;
@@ -53,6 +54,9 @@ public sealed class LabCanvasControl : Control
 
     public LabCanvasControl()
     {
+        // Keyboard focus lets the page see Escape and the scroll keys while a
+        // block runs; the pointer is captured, so nothing else competes.
+        Focusable = true;
         ClipToBounds = true;
         _clock.Start();
         PointerCaptureLost += OnPointerCaptureLost;
@@ -172,9 +176,26 @@ public sealed class LabCanvasControl : Control
         var position = e.GetPosition(this);
         var here = new LabPoint(position.X, position.Y);
         var canvas = _surface.Mapping.Canvas;
+        var insideCanvas = LabPointerConfinementPolicy.Contains(
+            canvas,
+            here.X,
+            here.Y);
 
         if (_isConfinementActive &&
-            !LabPointerConfinementPolicy.Contains(canvas, here.X, here.Y))
+            !_recentreGate.AllowsBoundsEvaluation(insideCanvas))
+        {
+            // This position was measured before the recentre warp took effect,
+            // typically a queued event arriving right after refocus. The
+            // pointer is about to be inside the canvas again, so this is not
+            // the pointer escaping.
+            UamTrace.Write(
+                $"Lab pointer position ignored while the recentre was pending " +
+                $"({here.X:R}, {here.Y:R}).");
+            ArmBlockIfPending();
+            return;
+        }
+
+        if (_isConfinementActive && !insideCanvas)
         {
             // The pointer was actually seen outside the canvas, so this is a
             // confinement failure rather than a recoverable capture release.
@@ -353,6 +374,8 @@ public sealed class LabCanvasControl : Control
 
         var focused = _window?.IsActive ?? true;
 
+        _lab.ReportWindowFocus(focused);
+
         if (!LabPointerCursorPolicy.ShouldHideOsCursor(
                 _lab.IsRunning,
                 focused))
@@ -423,6 +446,15 @@ public sealed class LabCanvasControl : Control
 
         if (TryWarpTo(centre))
         {
+            // The warp's own motion event can be overtaken by a position
+            // queued before it, so one stale out-of-bounds read is ignored.
+            _recentreGate.Arm();
+
+            if (_isAttached && !IsFocused)
+            {
+                Focus();
+            }
+
             UamTrace.Write(
                 $"Lab pointer confinement started ({_confinementDetail}).");
             return true;
@@ -449,6 +481,7 @@ public sealed class LabCanvasControl : Control
         Cursor = null;
         ReleaseCapture("confinement ended: " + reason);
         _deltas.ResetPosition();
+        _recentreGate.Reset();
         _sessionDropped = dropped;
 
         var running = _lab?.IsRunning == true;
@@ -607,9 +640,20 @@ public sealed class LabCanvasControl : Control
             return false;
         }
 
-        var screen = this.PointToScreen(new Point(target.X, target.Y));
+        // The canvas can be scrolled, or the window moved, since the block
+        // began. Its screen origin is therefore read now, at warp time, rather
+        // than reused from a value cached at block start.
+        var origin = this.PointToScreen(new Point(0, 0));
+        var renderScale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0;
+        var screen = LabWarpTarget.ToScreen(
+            target,
+            new LabPoint(origin.X, origin.Y),
+            renderScale);
 
-        if (_warp.TryWarp(screen.X, screen.Y, out var error))
+        if (_warp.TryWarp(
+                (int)Math.Round(screen.X),
+                (int)Math.Round(screen.Y),
+                out var error))
         {
             _warpError = null;
             return true;

@@ -38,6 +38,7 @@ public sealed class LabViewModel : ObservableObject
     private string? _participantId;
     private bool _isPointerConfinementActive;
     private bool _isBlockRunning;
+    private bool _isWindowFocused = true;
     private string? _pointerConfinementDetail;
     private string? _pointerConfinementExclusionReason;
     private int _droppedPointerEvents;
@@ -116,6 +117,11 @@ public sealed class LabViewModel : ObservableObject
 
     public string Limitation => LabSessionEngine.Limitation;
 
+    /// <summary>The hint shown beside the canvas while a block runs.</summary>
+    public const string AbortHintText = "Esc aborts the session";
+
+    public string AbortHint => AbortHintText;
+
     public double SurfaceWidth => _canvasMapping.Canvas.Width;
 
     public double SurfaceHeight => _canvasMapping.Canvas.Height;
@@ -191,6 +197,9 @@ public sealed class LabViewModel : ObservableObject
                 OnPropertyChanged(nameof(IsIdle));
                 OnPropertyChanged(nameof(HasPointerConfinementWarning));
                 OnPropertyChanged(nameof(PointerConfinementWarning));
+                OnPropertyChanged(nameof(IsScrollLocked));
+                OnPropertyChanged(nameof(CanAbortSession));
+                ResetCommand.RaiseCanExecuteChanged();
                 StartCommand.RaiseCanExecuteChanged();
                 CompleteCommand.RaiseCanExecuteChanged();
             }
@@ -205,6 +214,16 @@ public sealed class LabViewModel : ObservableObject
 
     public bool CanComplete =>
         !_isSaving && _service is not null && _trials.Count > 0;
+
+    /// <summary>
+    /// True while the page must not scroll: a block is running in a focused
+    /// window. Focus loss releases pointer confinement, so the page is
+    /// released with it; the session itself keeps running.
+    /// </summary>
+    public bool IsScrollLocked => _isRunning && _isWindowFocused;
+
+    /// <summary>True while Escape can discard the running session.</summary>
+    public bool CanAbortSession => _isRunning && !_isSaving;
 
     public bool HasCurrentTarget =>
         _isRunning && _currentIndex >= 0 && _currentIndex < _targets.Count;
@@ -538,6 +557,25 @@ public sealed class LabViewModel : ObservableObject
         _droppedPointerEvents = Math.Max(0, droppedEvents);
         RaisePointerConfinementChanged();
     }
+
+    /// <summary>
+    /// Records whether the Lab window has focus. The canvas reports this when
+    /// the window is activated or deactivated. Focus loss ends pointer
+    /// confinement, so the page may scroll again from that point.
+    /// </summary>
+    public void ReportWindowFocus(bool focused)
+    {
+        if (_isWindowFocused == focused)
+        {
+            return;
+        }
+
+        _isWindowFocused = focused;
+        OnPropertyChanged(nameof(IsWindowFocused));
+        OnPropertyChanged(nameof(IsScrollLocked));
+    }
+
+    public bool IsWindowFocused => _isWindowFocused;
 
     /// <summary>
     /// Handles a lost Avalonia capture. A loss caused by the Lab's own button
@@ -958,6 +996,35 @@ public sealed class LabViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// Ends a running session and discards its trials. Nothing is imported and
+    /// no exclusion tag is set: there is no data to tag. The block evaluation
+    /// window is closed before the canvas tears down, so restoring the cursor
+    /// and releasing capture during the abort cannot look like a confinement
+    /// failure.
+    /// </summary>
+    /// <returns>True when a running session was aborted.</returns>
+    public bool AbortSession()
+    {
+        // A capture being written is already on its way to import; aborting
+        // it would race the save instead of discarding a live block.
+        if (!_isRunning || _isSaving)
+        {
+            return false;
+        }
+
+        var sessionId = _sessionId;
+
+        _isBlockRunning = false;
+        Reset();
+
+        StatusMessage = $"Session {sessionId} aborted. Nothing was imported.";
+
+        UamTrace.Write($"Lab session aborted (session {sessionId}).");
+
+        return true;
+    }
+
     public void Reset()
     {
         _clock.Reset();
@@ -994,6 +1061,8 @@ public sealed class LabViewModel : ObservableObject
         OnPropertyChanged(nameof(HasPointerConfinementWarning));
         OnPropertyChanged(nameof(PointerConfinementWarning));
         OnPropertyChanged(nameof(SessionId));
+        OnPropertyChanged(nameof(IsScrollLocked));
+        OnPropertyChanged(nameof(CanAbortSession));
         RaiseTargetChanged();
         RaiseProgressChanged();
         OnPropertyChanged(nameof(TrialCount));

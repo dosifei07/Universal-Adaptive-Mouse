@@ -1,5 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using UAM.Application;
 using UAM.Desktop.ViewModels;
 
 namespace UAM.Desktop.Views.Pages;
@@ -10,6 +13,19 @@ public partial class IntegrationsView : UserControl
     {
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
+
+        // Tunnelling handlers run from the window down to the event source, so
+        // this page sees a wheel event before the ScrollViewer that would
+        // scroll it. The canvas alone cannot do this: it only sees events over
+        // itself and does not own the page's scrolling.
+        AddHandler(
+            PointerWheelChangedEvent,
+            OnPageWheel,
+            RoutingStrategies.Tunnel);
+        AddHandler(
+            KeyDownEvent,
+            OnPageKeyDown,
+            RoutingStrategies.Tunnel);
     }
 
     protected override void OnAttachedToVisualTree(
@@ -27,6 +43,76 @@ public partial class IntegrationsView : UserControl
             UpdateDisplayScale();
         }
     }
+
+    private LabViewModel? Lab =>
+        (DataContext as IntegrationsViewModel)?.Lab;
+
+    private void OnPageWheel(object? sender, PointerWheelEventArgs e)
+    {
+        // The page must not move under the canvas while a block runs.
+        if (Lab?.IsScrollLocked == true)
+        {
+            e.Handled = true;
+        }
+    }
+
+    private void OnPageKeyDown(object? sender, KeyEventArgs e)
+    {
+        var lab = Lab;
+
+        if (lab is null)
+        {
+            return;
+        }
+
+        if (e.Key == Key.Escape)
+        {
+            if (AbortRunningSession())
+            {
+                e.Handled = true;
+            }
+
+            return;
+        }
+
+        if (lab.IsScrollLocked &&
+            ScrollKeyFor(e.Key) is { } key &&
+            LabScrollLockPolicy.ShouldSwallowScrollKey(true, key))
+        {
+            e.Handled = true;
+        }
+    }
+
+    private bool AbortRunningSession()
+    {
+        if (DataContext is not IntegrationsViewModel viewModel)
+        {
+            return false;
+        }
+
+        // The study panel keeps its own status message, but both flows abort
+        // through the same Lab method: the session is discarded without
+        // importing and the pointer is released without an exclusion tag.
+        if (viewModel.Study.IsRunning)
+        {
+            viewModel.Study.Abort();
+            return true;
+        }
+
+        return viewModel.Lab.AbortSession();
+    }
+
+    private static LabScrollKey? ScrollKeyFor(Key key) => key switch
+    {
+        Key.Up => LabScrollKey.Up,
+        Key.Down => LabScrollKey.Down,
+        Key.PageUp => LabScrollKey.PageUp,
+        Key.PageDown => LabScrollKey.PageDown,
+        Key.Home => LabScrollKey.Home,
+        Key.End => LabScrollKey.End,
+        Key.Space => LabScrollKey.Space,
+        _ => null
+    };
 
     /// <summary>
     /// Records the canvas in physical pixels by keeping the display scale

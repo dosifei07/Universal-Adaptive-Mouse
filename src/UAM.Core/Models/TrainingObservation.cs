@@ -103,3 +103,17 @@ public sealed record TrainingObservation
     /// <summary>Target diameter in the same logical units as the canvas.</summary>
     public double? TargetDiameterPixels { get; init; }
 }
+
+public static class TrainingObservationExtensions
+{
+    /// <summary>
+    /// True when the row carries a session-level exclusion tag. The row stays
+    /// stored for the record, but no page may fit a model on it.
+    /// </summary>
+    public static bool IsExcluded(this TrainingObservation observation)
+    {
+        ArgumentNullException.ThrowIfNull(observation);
+
+        return !string.IsNullOrWhiteSpace(observation.ExclusionReason);
+    }
+}
