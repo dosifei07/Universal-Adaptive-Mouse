@@ -3,6 +3,7 @@ using System.Text.Json;
 using UAM.Core.Models;
 using UAM.Core.Serialization;
 using UAM.Data;
+using UAM.Research.Aimlabs;
 
 namespace UAM.Research;
 
@@ -30,6 +31,8 @@ public static class ResearchApplication
     public const string ExportBlocksCommand = "export-blocks";
 
     public const string ValidateCaptureCommand = "validate-capture";
+
+    public const string AimlabsReplayCommand = "aimlabs-replay";
 
     /// <summary>
     /// Capture method recorded on exported blocks. The rows originate from
@@ -61,6 +64,20 @@ public static class ResearchApplication
         "latency-method",
         "marker",
         "out"
+    ];
+
+    private static readonly HashSet<string> AimlabsFlags =
+        ["help", "no-track-fit"];
+
+    private static readonly HashSet<string> AimlabsValues =
+    [
+        "metadata",
+        "report",
+        "document",
+        "session",
+        "scenario",
+        "start-utc",
+        "pixels-per-degree"
     ];
 
     public static async Task<int> RunAsync(
@@ -127,6 +144,15 @@ public static class ResearchApplication
                 Console.Error.WriteLine($"error: {exception.Message}");
                 return 1;
             }
+        }
+
+        if (args[0].Equals(
+                AimlabsReplayCommand,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return await RunAimlabsAsync(
+                args.Skip(1).ToArray(),
+                cancellationToken);
         }
 
         if (!args[0].Equals(ExportBlocksCommand, StringComparison.OrdinalIgnoreCase))
@@ -404,6 +430,296 @@ public static class ResearchApplication
         }
 
         return report.Passed ? 0 : 2;
+    }
+
+    /// <summary>
+    /// Decodes an Aimlabs replay into a structural report and, optionally, a
+    /// canonical training document. The command never imports the result: the
+    /// provider registry still records Aimlabs as research/permission-requested,
+    /// so the terms gate remains in charge of whether replay data may be stored.
+    /// </summary>
+    private static async Task<int> RunAimlabsAsync(
+        IReadOnlyList<string> args,
+        CancellationToken cancellationToken)
+    {
+        if (args.Count == 0 || args[0] is "--help" or "-h" or "help")
+        {
+            PrintUsage();
+            return args.Count == 0 ? 1 : 0;
+        }
+
+        var replayPath = args[0];
+
+        if (replayPath.StartsWith("--", StringComparison.Ordinal))
+        {
+            Console.Error.WriteLine(
+                $"error: {AimlabsReplayCommand} requires a replay file.");
+            return 1;
+        }
+
+        Dictionary<string, string?> options;
+
+        try
+        {
+            options = ParseOptions(
+                args.Skip(1),
+                AimlabsFlags,
+                AimlabsValues);
+        }
+        catch (ResearchUsageException exception)
+        {
+            Console.Error.WriteLine($"error: {exception.Message}");
+            return 1;
+        }
+
+        if (options.ContainsKey("help"))
+        {
+            PrintUsage();
+            return 0;
+        }
+
+        try
+        {
+            if (!File.Exists(replayPath))
+            {
+                throw new ResearchUsageException(
+                    $"replay file not found: {replayPath}");
+            }
+
+            var metadata = options.GetValueOrDefault("metadata") is { } metadataPath
+                ? AimlabsSessionMetadata.FromJson(
+                    await File.ReadAllTextAsync(metadataPath, cancellationToken))
+                : null;
+
+            var report = AimlabsReplayDecoder.ReadFile(
+                replayPath,
+                metadata,
+                new AimlabsReplayDecodeOptions
+                {
+                    RunTrackFit = !options.ContainsKey("no-track-fit")
+                });
+
+            PrintAimlabsSummary(report);
+
+            if (options.GetValueOrDefault("report") is { } reportPath)
+            {
+                await WriteJsonAsync(
+                    reportPath,
+                    JsonSerializer.Serialize(
+                        report,
+                        AimlabsJsonOptions),
+                    cancellationToken);
+
+                Console.WriteLine(
+                    $"Structural report: {Path.GetFullPath(reportPath)}");
+            }
+
+            if (options.GetValueOrDefault("document") is { } documentPath)
+            {
+                var startUtc = ParseStartUtc(options.GetValueOrDefault("start-utc"));
+                var pixelsPerDegree = ParsePositiveDouble(
+                    options.GetValueOrDefault("pixels-per-degree"),
+                    1.0,
+                    "--pixels-per-degree");
+
+                var document = AimlabsReplayConverter.ToTrainingDocument(
+                    report,
+                    new AimlabsReplayConversionOptions
+                    {
+                        SessionId = options.GetValueOrDefault("session"),
+                        ScenarioId = options.GetValueOrDefault("scenario"),
+                        StartUtc = startUtc,
+                        PixelsPerDegree = pixelsPerDegree
+                    });
+
+                await WriteJsonAsync(
+                    documentPath,
+                    TrainingDocumentJson.Serialize(document),
+                    cancellationToken);
+
+                Console.WriteLine(
+                    $"Training document: {Path.GetFullPath(documentPath)} " +
+                    $"({document.Observations.Count} observation(s))");
+                Console.WriteLine(
+                    "Not imported: Aimlabs terms remain PermissionRequested.");
+            }
+
+            return 0;
+        }
+        catch (Exception exception) when (
+            exception is IOException or JsonException or ArgumentException or
+            InvalidOperationException or ResearchUsageException)
+        {
+            Console.Error.WriteLine($"error: {exception.Message}");
+            return 1;
+        }
+    }
+
+    private static readonly JsonSerializerOptions AimlabsJsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        WriteIndented = true,
+        Converters =
+        {
+            new System.Text.Json.Serialization.JsonStringEnumConverter(
+                JsonNamingPolicy.CamelCase)
+        }
+    };
+
+    private static void PrintAimlabsSummary(AimlabsReplayReport report)
+    {
+        Console.WriteLine();
+        Console.WriteLine("=== AIMLABS REPLAY ===");
+        Console.WriteLine(
+            $"File:            {report.FilePath} ({report.FileSize} bytes)");
+        Console.WriteLine($"Packed arrays:   {report.ArrayCount}");
+        Console.WriteLine($"Time/value pairs:{report.Series.Count}");
+
+        if (report.Camera is { } camera)
+        {
+            Console.WriteLine(
+                $"Camera:          offset {camera.TimeOffset}, " +
+                $"{camera.Count} samples, " +
+                $"{camera.StartSeconds:F2}-{camera.EndSeconds:F2} s");
+        }
+        else
+        {
+            Console.WriteLine("Camera:          not found");
+        }
+
+        Console.WriteLine($"Target tracks:   {report.TargetTracks.Count}");
+        Console.WriteLine($"Scalar series:   {report.ScalarSeries.Count}");
+        Console.WriteLine(
+            $"Unmapped bytes:  {report.UnknownRanges.Sum(x => x.Length)} " +
+            $"in {report.UnknownRanges.Count} range(s)");
+        Console.WriteLine($"Movement samples:{report.Movement.Count}");
+
+        if (report.TrackFit is { } fit)
+        {
+            Console.WriteLine();
+            Console.WriteLine("Track fit (target endpoints vs camera):");
+            Console.WriteLine(
+                $"  yaw column {fit.YawColumn}, pitch column {fit.PitchColumn}, " +
+                $"pitch sign {fit.PitchSign:+0;-0}");
+            Console.WriteLine(
+                $"  camera position " +
+                $"({fit.CameraX:F2}, {fit.CameraY:F2}, {fit.CameraZ:F2})");
+            Console.WriteLine(
+                $"  median error {fit.MedianAngularErrorDegrees:F2} deg; " +
+                $"within 3 deg {fit.FractionWithin3Degrees:P0}, " +
+                $"within 6 deg {fit.FractionWithin6Degrees:P0}");
+            Console.WriteLine($"  {fit.Interpretation}");
+        }
+
+        if (report.Metadata is { } metadata)
+        {
+            Console.WriteLine();
+            Console.WriteLine("Companion metadata:");
+            Console.WriteLine($"  task:     {metadata.TaskName ?? "(not found)"}");
+            Console.WriteLine(
+                $"  duration: {FormatNullable(metadata.DurationSeconds)} s");
+            Console.WriteLine(
+                $"  shots:    {FormatNullable(metadata.Shots)}");
+            Console.WriteLine(
+                $"  hits:     {FormatNullable(metadata.Hits)}");
+            Console.WriteLine(
+                $"  accuracy: {FormatNullable(metadata.Accuracy)}");
+            Console.WriteLine(
+                $"  kills:    {FormatNullable(metadata.Kills)}");
+        }
+
+        if (report.ScalarSeries.Count > 0)
+        {
+            Console.WriteLine();
+            Console.WriteLine("Scalar series candidates:");
+
+            foreach (var scalar in report.ScalarSeries.Take(12))
+            {
+                var range = scalar.Components[0];
+                Console.WriteLine(
+                    $"  offset {scalar.TimeOffset}, {scalar.Count} samples, " +
+                    $"range {range.Minimum:F4}-{range.Maximum:F4}" +
+                    $"{(range.IsIntegerValued ? ", integer-valued" : string.Empty)}");
+            }
+
+            if (report.ScalarSeries.Count > 12)
+            {
+                Console.WriteLine(
+                    $"  ... and {report.ScalarSeries.Count - 12} more");
+            }
+        }
+
+        foreach (var warning in report.Warnings)
+        {
+            Console.WriteLine($"warning: {warning}");
+        }
+    }
+
+    private static string FormatNullable(double? value)
+    {
+        return value?.ToString("0.####", CultureInfo.InvariantCulture) ?? "?";
+    }
+
+    private static DateTime ParseStartUtc(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        }
+
+        if (!DateTime.TryParse(
+                value,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AdjustToUniversal |
+                DateTimeStyles.AssumeUniversal,
+                out var parsed))
+        {
+            throw new ResearchUsageException(
+                $"--start-utc is not a valid timestamp: {value}");
+        }
+
+        return DateTime.SpecifyKind(parsed, DateTimeKind.Utc);
+    }
+
+    private static double ParsePositiveDouble(
+        string? value,
+        double fallback,
+        string option)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return fallback;
+        }
+
+        if (!double.TryParse(
+                value,
+                NumberStyles.Float,
+                CultureInfo.InvariantCulture,
+                out var parsed) ||
+            !double.IsFinite(parsed) ||
+            parsed <= 0)
+        {
+            throw new ResearchUsageException(
+                $"{option} must be a positive number.");
+        }
+
+        return parsed;
+    }
+
+    private static async Task WriteJsonAsync(
+        string path,
+        string content,
+        CancellationToken cancellationToken)
+    {
+        var fullPath = Path.GetFullPath(path);
+        var directory = Path.GetDirectoryName(fullPath);
+
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        await File.WriteAllTextAsync(fullPath, content, cancellationToken);
     }
 
     private static void PrintValidation(CaptureValidationReport report)
@@ -719,6 +1035,13 @@ public static class ResearchApplication
                   [--allow-unverified]
                   [--latency-ms <ms> --latency-method <name>]
                   [--out <json>]
+              UAM.Research aimlabs-replay <replay.avro>
+                  [--metadata <session.json>]
+                  [--report <report.json>]
+                  [--document <training-document.json>]
+                  [--session <id>] [--scenario <name>]
+                  [--start-utc <iso8601>] [--pixels-per-degree <n>]
+                  [--no-track-fit]
               UAM.Research --help
 
             export-blocks writes one canonical training document and the
@@ -739,6 +1062,13 @@ public static class ResearchApplication
             canonical document (or a plain timestamp list) and applies gates
             only from --thresholds. Without it the report is ungated.
             Exit codes: 0 passed or ungated, 2 a gate failed, 1 usage error.
+
+            aimlabs-replay scans an Aimlabs replay for packed float32 arrays,
+            classifies the camera and target-track (time[], vec3[]) pairs,
+            tests target endpoints against the camera stream, and reports
+            byte ranges it cannot map. --report writes the structural report;
+            --document writes a best-effort canonical document. The document is
+            never imported: the Aimlabs provider stays behind the terms gate.
             """);
     }
 

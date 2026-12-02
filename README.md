@@ -42,7 +42,7 @@ Implemented through v0.3:
 - UAM Lab: a first-party 2D pointer capture task whose completed trials are
   imported automatically and appear in the dashboard and history with no manual
   JSON handling.
-- 510 automated tests across three test projects, covering the engine,
+- 531 automated tests across three test projects, covering the engine,
   analytics, validation, storage, serialization, import identity, provider
   gating, the Lab pipeline, the desktop view models and the v0.4 research
   tooling.
@@ -102,6 +102,12 @@ What exists in the repository today:
   9 and 15, `research/analysis/simulate.py` for the pre-registration
   simulation, and committed synthetic fixtures with known, zero and
   negative-control effects.
+- **Aimlabs replay research decoder**: `UAM.Research aimlabs-replay` scans a
+  replay for its packed float32 camera/target/scalar streams, reports unknown
+  byte ranges and tests target endpoints against the camera orientation. It can
+  write a structural report and a best-effort canonical document, but the
+  document is not imported while Aimlabs terms remain `PermissionRequested`.
+  See [`docs/research/aimlabs-replay.md`](docs/research/aimlabs-replay.md).
 
 ### Safeguards
 
@@ -226,8 +232,8 @@ dotnet build
 dotnet test
 ```
 
-`dotnet test UAM.slnx` currently passes 510 tests: 75 in
-`UAM.AdaptiveEngine.Tests`, 343 in `UAM.Desktop.Tests`, and 92 in
+`dotnet test UAM.slnx` currently passes 531 tests: 75 in
+`UAM.AdaptiveEngine.Tests`, 358 in `UAM.Desktop.Tests`, and 98 in
 `UAM.Research.Tests`.
 
 ---
@@ -329,6 +335,11 @@ UAM.Research validate-capture (--document <json> |
     [--allow-unverified]
     [--latency-ms <ms> --latency-method <name>]
     [--out <json>]
+UAM.Research aimlabs-replay <replay.avro>
+    [--metadata <json>] [--report <json>]
+    [--document <json>] [--session <id>] [--scenario <name>]
+    [--start-utc <iso8601>] [--pixels-per-degree <n>]
+    [--no-track-fit]
 UAM.Research --help
 ```
 
@@ -346,6 +357,12 @@ UAM.Research --help
   `--thresholds`. Without a marker it refuses to run unless
   `--allow-unverified` is passed, and the report is marked `UNVERIFIED`. Exit
   codes: `0` passed or ungated, `2` a gate failed, `1` usage or input error.
+- `aimlabs-replay` scans an Aimlabs `.avro` replay for packed float32 arrays,
+  groups the `(time[], value[])` pairs, classifies camera/target/scalar streams,
+  reports byte ranges it cannot map, and tests target endpoints against the
+  camera orientation. `--report` writes the structural report and `--document`
+  writes a best-effort canonical document. The document is not imported while
+  Aimlabs remains `PermissionRequested`.
 
 ---
 
@@ -413,6 +430,7 @@ docs/
     v0.4-protocol.md            draft study protocol (not registered)
     v0.4-registration.example.json
     capture-thresholds.example.json
+    aimlabs-replay.md           replay decoder, track fit and open questions
     README.md                   registration, freeze and capture operations
 ```
 
@@ -484,3 +502,9 @@ through legitimate telemetry or supported integration points:
 
 The analytics layer is deliberately provider-neutral so a second data source can
 be added without making Aimlabs a hard dependency.
+
+The current replay decoder and its limitations are documented in
+[`docs/research/aimlabs-replay.md`](docs/research/aimlabs-replay.md). It recovers
+camera orientation and target tracks for research; shot events, hit flags and
+signed endpoint error are not decoded yet, so Aimlabs data stays outside the
+import path.
