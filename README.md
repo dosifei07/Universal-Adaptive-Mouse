@@ -42,7 +42,7 @@ Implemented through v0.3:
 - UAM Lab: a first-party 2D pointer capture task whose completed trials are
   imported automatically and appear in the dashboard and history with no manual
   JSON handling.
-- 494 automated tests across three test projects, covering the engine,
+- 510 automated tests across three test projects, covering the engine,
   analytics, validation, storage, serialization, import identity, provider
   gating, the Lab pipeline, the desktop view models and the v0.4 research
   tooling.
@@ -226,8 +226,8 @@ dotnet build
 dotnet test
 ```
 
-`dotnet test UAM.slnx` currently passes 494 tests: 75 in
-`UAM.AdaptiveEngine.Tests`, 327 in `UAM.Desktop.Tests`, and 92 in
+`dotnet test UAM.slnx` currently passes 510 tests: 75 in
+`UAM.AdaptiveEngine.Tests`, 343 in `UAM.Desktop.Tests`, and 92 in
 `UAM.Research.Tests`.
 
 ---
@@ -446,7 +446,12 @@ docs/
   example on Wayland), the study panel warns and the session carries the
   `pointer-confinement-unavailable` exclusion tag, which study import
   preserves on the stored rows and every analysis and export consumer
-  (freeze, export-blocks, block metrics and `analyze.py`) applies.
+  (freeze, export-blocks, block metrics and `analyze.py`) applies. A failure
+  is only evaluated while a block runs: cursor restore, capture release, a
+  pointer outside the canvas on its way to Save & import, and a focus change
+  after the final target never tag a session. Set `UAM_TRACE` to log capture,
+  confinement, tag and save events with UTC timestamps to `~/uam-trace.log`
+  (override with `UAM_TRACE_FILE`); tracing is off by default.
 - The Lab canvas is now a fixed 640 × 640 logical size and plans are generated
   at that size, so the mapping scale is 1.0. The mapping remains as a safety
   net. The physical canvas size is recorded per session; a separate logical size

@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using UAM.Application;
 using UAM.Core.Models;
+using UAM.Desktop.Shared.Diagnostics;
 using UAM.Desktop.Shared.Formatting;
 using UAM.Desktop.Shared.Mvvm;
 
@@ -36,6 +37,7 @@ public sealed class LabViewModel : ObservableObject
     private HardwareMetadata? _hardware;
     private string? _participantId;
     private bool _isPointerConfinementActive;
+    private bool _isBlockRunning;
     private string? _pointerConfinementDetail;
     private string? _pointerConfinementExclusionReason;
     private int _droppedPointerEvents;
@@ -148,12 +150,13 @@ public sealed class LabViewModel : ObservableObject
     public bool IsPointerConfinementActive => _isPointerConfinementActive;
 
     /// <summary>
-    /// True when a running session could not confine the OS pointer. The study
+    /// True when a running block could not confine the OS pointer. The study
     /// panel shows this warning and the completed session is tagged so it can
-    /// be excluded.
+    /// be excluded. It is false outside a block, so teardown after the final
+    /// target never looks like a failure.
     /// </summary>
     public bool HasPointerConfinementWarning =>
-        IsRunning &&
+        _isBlockRunning &&
         !_isPointerConfinementActive &&
         !string.IsNullOrWhiteSpace(_pointerConfinementDetail);
 
@@ -475,10 +478,13 @@ public sealed class LabViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Reports whether the platform could confine the OS pointer. A failure
-    /// while the session is running warns the operator and tags the whole
-    /// session for exclusion; a later recovery does not remove the tag because
-    /// some samples may already be incomplete.
+    /// Reports whether the platform could confine the OS pointer. A failure is
+    /// evaluated only while a block is running: it warns the operator and tags
+    /// the whole session for exclusion, and a later recovery does not remove
+    /// the tag because some samples may already be incomplete. Teardown after
+    /// the final target (cursor restore, capture release, a pointer outside the
+    /// canvas on its way to Save &amp; import, a focus change) is recorded as
+    /// state but never tags the session.
     /// </summary>
     public void ReportPointerConfinement(
         bool isActive,
@@ -491,18 +497,26 @@ public sealed class LabViewModel : ObservableObject
         _pointerConfinementDetail = detail.Trim();
         _droppedPointerEvents = Math.Max(0, droppedEvents);
 
-        if (!isActive &&
-            IsRunning &&
-            _pointerConfinementExclusionReason is null)
+        if (!isActive)
         {
-            _pointerConfinementExclusionReason =
-                StudyExclusionReasons.PointerConfinementUnavailable;
+            if (!_isBlockRunning)
+            {
+                UamTrace.Write(
+                    "Lab confinement failure ignored (no block is running): " +
+                    _pointerConfinementDetail);
+            }
+            else if (_pointerConfinementExclusionReason is null)
+            {
+                _pointerConfinementExclusionReason =
+                    StudyExclusionReasons.PointerConfinementUnavailable;
+
+                UamTrace.Write(
+                    $"Lab session tagged {_pointerConfinementExclusionReason} " +
+                    $"(reason: {_pointerConfinementDetail}).");
+            }
         }
 
-        OnPropertyChanged(nameof(IsPointerConfinementActive));
-        OnPropertyChanged(nameof(DroppedPointerEvents));
-        OnPropertyChanged(nameof(HasPointerConfinementWarning));
-        OnPropertyChanged(nameof(PointerConfinementWarning));
+        RaisePointerConfinementChanged();
     }
 
     /// <summary>
@@ -573,7 +587,7 @@ public sealed class LabViewModel : ObservableObject
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(detail);
 
-        if (IsRunning &&
+        if (_isBlockRunning &&
             _isPointerConfinementActive &&
             !LabPointerConfinementPolicy.Contains(canvas, x, y))
         {
@@ -606,6 +620,7 @@ public sealed class LabViewModel : ObservableObject
     private void ClearPointerConfinement()
     {
         _isPointerConfinementActive = false;
+        _isBlockRunning = false;
         _pointerConfinementDetail = null;
         _pointerConfinementExclusionReason = null;
         _droppedPointerEvents = 0;
@@ -705,6 +720,10 @@ public sealed class LabViewModel : ObservableObject
         ErrorMessage = string.Empty;
         OnPropertyChanged(nameof(IsPointerConfinementActive));
         OnPropertyChanged(nameof(DroppedPointerEvents));
+
+        // The first block starts with the session, so confinement failures are
+        // evaluated from here until the final target.
+        _isBlockRunning = true;
         IsRunning = true;
         OnPropertyChanged(nameof(CurrentTarget));
         OnPropertyChanged(nameof(TargetCount));
@@ -738,6 +757,7 @@ public sealed class LabViewModel : ObservableObject
             return;
         }
 
+        UamTrace.Write($"Lab block armed (block {nextBlockIndex + 1}).");
         FlushPendingEchoesToLastTrial();
     }
 
@@ -838,6 +858,9 @@ public sealed class LabViewModel : ObservableObject
 
         if (_currentIndex >= _targets.Count)
         {
+            // Close the block's evaluation window before the session stops
+            // running, so the canvas's teardown cannot tag the saved session.
+            _isBlockRunning = false;
             IsRunning = false;
             StatusMessage = "All targets completed. Save the session to import it.";
         }
@@ -873,6 +896,11 @@ public sealed class LabViewModel : ObservableObject
         _isSaving = true;
         ErrorMessage = string.Empty;
         StatusMessage = string.Empty;
+
+        // The capture is written now. A block window that is still open (a save
+        // before the final target) must not let teardown around the Save button
+        // or a focus change tag the session being written.
+        _isBlockRunning = false;
         RaiseCommandState();
 
         try
@@ -880,6 +908,10 @@ public sealed class LabViewModel : ObservableObject
             // Echoes after the final click have no later trial to receive
             // them; count them on the block that was just completed.
             FlushPendingEchoesToLastTrial();
+
+            UamTrace.Write(
+                $"Lab session save (session {_sessionId}, exclusion " +
+                $"{_pointerConfinementExclusionReason ?? "none"}).");
 
             var capture = new LabSessionCapture
             {

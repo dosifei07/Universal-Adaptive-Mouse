@@ -7,6 +7,7 @@ using Avalonia.Media;
 using UAM.Application;
 using UAM.Core.Models;
 using UAM.Desktop.Platform;
+using UAM.Desktop.Shared.Diagnostics;
 using UAM.Desktop.ViewModels;
 
 namespace UAM.Desktop.Controls;
@@ -405,6 +406,8 @@ public sealed class LabCanvasControl : Control
             if (_warp is null)
             {
                 _confinementDetail = detail;
+                UamTrace.Write(
+                    $"Lab pointer confinement unavailable ({detail}).");
                 return false;
             }
         }
@@ -420,6 +423,8 @@ public sealed class LabCanvasControl : Control
 
         if (TryWarpTo(centre))
         {
+            UamTrace.Write(
+                $"Lab pointer confinement started ({_confinementDetail}).");
             return true;
         }
 
@@ -427,6 +432,9 @@ public sealed class LabCanvasControl : Control
         _confinementDetail = _warpError ??
                              "The initial X11 pointer recentre failed.";
         _deltas.ResetPosition();
+
+        UamTrace.Write(
+            $"Lab pointer confinement unavailable ({_confinementDetail}).");
 
         return false;
     }
@@ -443,11 +451,17 @@ public sealed class LabCanvasControl : Control
         _deltas.ResetPosition();
         _sessionDropped = dropped;
 
-        // Only a running session can be tagged. Reset and completion must not
+        var running = _lab?.IsRunning == true;
+
+        UamTrace.Write(
+            $"Lab pointer confinement ended ({reason}; " +
+            $"block running={running}).");
+
+        // Only a running block can be tagged. Reset and completion must not
         // turn the "Not started" state into a confinement failure.
-        if (_lab?.IsRunning == true)
+        if (running)
         {
-            _lab.ReportPointerConfinement(false, reason, dropped);
+            _lab!.ReportPointerConfinement(false, reason, dropped);
         }
     }
 
@@ -463,7 +477,7 @@ public sealed class LabCanvasControl : Control
 
         var captured = pointer.Captured == this;
 
-        Trace.WriteLine(
+        UamTrace.Write(
             $"Lab pointer capture gained ({reason}; captured={captured}).");
 
         if (captured && _isConfinementActive)
@@ -487,7 +501,7 @@ public sealed class LabCanvasControl : Control
         {
             // The next pointer move makes one more attempt before the canvas
             // decides whether the pointer has actually escaped.
-            Trace.WriteLine(
+            UamTrace.Write(
                 $"Lab pointer capture could not be reacquired after {reason}; " +
                 "the next move will try again.");
         }
@@ -504,8 +518,8 @@ public sealed class LabCanvasControl : Control
 
         try
         {
-            Trace.WriteLine(
-                $"Lab pointer capture released by the app ({reason}).");
+            UamTrace.Write(
+                $"Lab pointer capture lost by the app ({reason}).");
             _capturedPointer.Capture(null);
         }
         finally
@@ -532,14 +546,14 @@ public sealed class LabCanvasControl : Control
 
         if (_lab?.IsRunning != true)
         {
-            Trace.WriteLine(
-                "Lab pointer capture lost (session is not running).");
+            UamTrace.Write(
+                "Lab pointer capture lost (no block is running).");
             return;
         }
 
         if (LabPointerConfinementPolicy.CaptureLossIsFailure(windowFocused))
         {
-            Trace.WriteLine(
+            UamTrace.Write(
                 "Lab pointer capture lost (the Lab window lost focus).");
             EndConfinement("The Lab window lost focus.");
             return;
@@ -549,7 +563,7 @@ public sealed class LabCanvasControl : Control
             ? "the Lab's own button release"
             : "the platform while the window remained focused";
 
-        Trace.WriteLine(
+        UamTrace.Write(
             $"Lab pointer capture lost ({reason}); reacquiring because the " +
             "session is still running and focused.");
 
@@ -679,6 +693,7 @@ public sealed class LabCanvasControl : Control
         }
 
         _blockArmPending = false;
+        UamTrace.Write($"Lab block arming (block {_lab?.CurrentBlockNumber}).");
         _lab?.ArmCurrentBlock();
     }
 

@@ -2,6 +2,7 @@ using System.Xml.Linq;
 using UAM.Application;
 using UAM.Core.Models;
 using UAM.Core.Serialization;
+using UAM.Desktop.Shared.Diagnostics;
 using UAM.Desktop.ViewModels;
 
 namespace UAM.Desktop.Tests;
@@ -813,6 +814,323 @@ public sealed class V04LabPointerConfinementTests
         Assert.Contains("StandardCursorType.None", source);
         Assert.Contains("PointerCaptureLost", source);
         Assert.Contains("X11", source);
+    }
+
+    private const string ConfinedDetail = "X11 pointer capture and recentre.";
+
+    [Fact]
+    public async Task AFullSessionWithoutAFailureSavesUntagged()
+    {
+        var lab = RunningLab(out var service);
+
+        lab.ReportPointerConfinement(true, ConfinedDetail);
+
+        ClickTargets(lab, 0, lab.TargetCount);
+
+        Assert.True(lab.IsComplete);
+        Assert.False(lab.IsRunning);
+
+        await lab.CompleteSessionAsync();
+
+        Assert.Null(service.Capture!.ExclusionReason);
+    }
+
+    [Fact]
+    public async Task PointerExitAndCaptureReleaseAfterTheFinalTargetSaveUntagged()
+    {
+        var lab = RunningLab(out var service);
+        var canvas = lab.CanvasMapping.Canvas;
+
+        lab.ReportPointerConfinement(true, ConfinedDetail);
+
+        ClickTargets(lab, 0, lab.TargetCount);
+
+        // Teardown after the final target: the cursor is restored, Avalonia
+        // releases capture, the pointer travels to Save & import (outside the
+        // canvas) and the window can lose focus. None of it is a failure.
+        lab.ReportPointerConfinement(
+            false,
+            "The session ended; the OS cursor was restored.");
+        lab.ReportPointerCaptureLost(
+            "Avalonia released capture when the session completed.",
+            appInitiated: true,
+            windowFocused: true);
+        Assert.False(lab.ReportPointerMoved(
+            canvas.Right + 60,
+            canvas.Height / 2,
+            canvas,
+            "The pointer left the canvas on its way to Save & import."));
+        lab.ReportPointerCaptureLost(
+            "The Lab window lost focus.",
+            appInitiated: false,
+            windowFocused: false);
+
+        Assert.False(lab.HasPointerConfinementWarning);
+
+        await lab.CompleteSessionAsync();
+
+        Assert.Null(service.Capture!.ExclusionReason);
+    }
+
+    [Fact]
+    public async Task AFailureDuringABlockStillTagsTheSession()
+    {
+        var lab = RunningLab(out var service);
+        var half = lab.TargetCount / 2;
+
+        lab.ReportPointerConfinement(true, ConfinedDetail);
+        ClickTargets(lab, 0, half);
+
+        lab.ReportPointerConfinement(
+            false,
+            "The initial X11 pointer recentre failed.");
+
+        Assert.True(lab.IsRunning);
+        Assert.True(lab.HasPointerConfinementWarning);
+
+        ClickTargets(lab, half, lab.TargetCount);
+        await lab.CompleteSessionAsync();
+
+        Assert.Equal(
+            StudyExclusionReasons.PointerConfinementUnavailable,
+            service.Capture!.ExclusionReason);
+    }
+
+    [Fact]
+    public async Task FocusLossDuringABlockStillTagsTheSession()
+    {
+        var lab = RunningLab(out var service);
+        var half = lab.TargetCount / 2;
+
+        lab.ReportPointerConfinement(true, ConfinedDetail);
+        ClickTargets(lab, 0, half);
+
+        lab.ReportPointerCaptureLost(
+            "The Lab window lost focus.",
+            appInitiated: false,
+            windowFocused: false);
+
+        Assert.True(lab.HasPointerConfinementWarning);
+
+        ClickTargets(lab, half, lab.TargetCount);
+        await lab.CompleteSessionAsync();
+
+        Assert.Equal(
+            StudyExclusionReasons.PointerConfinementUnavailable,
+            service.Capture!.ExclusionReason);
+    }
+
+    [Fact]
+    public async Task FocusLossAfterTheFinalTargetDoesNotTagTheSession()
+    {
+        var lab = RunningLab(out var service);
+
+        lab.ReportPointerConfinement(true, ConfinedDetail);
+        ClickTargets(lab, 0, lab.TargetCount);
+
+        lab.ReportPointerCaptureLost(
+            "The Lab window lost focus.",
+            appInitiated: false,
+            windowFocused: false);
+
+        Assert.False(lab.HasPointerConfinementWarning);
+
+        await lab.CompleteSessionAsync();
+
+        Assert.Null(service.Capture!.ExclusionReason);
+    }
+
+    [Fact]
+    public async Task TheStudyPanelCalibrationFlowTagsExactlyLikeThePlainLabFlow()
+    {
+        var plain = RunningLab(out var plainService);
+
+        plain.ReportPointerConfinement(true, ConfinedDetail);
+        ClickTargets(plain, 0, plain.TargetCount);
+        plain.ReportPointerConfinement(
+            false,
+            "The session ended; the OS cursor was restored.");
+        plain.ReportPointerCaptureLost(
+            "The Lab window lost focus.",
+            appInitiated: false,
+            windowFocused: false);
+        await plain.CompleteSessionAsync();
+
+        Assert.Null(plainService.Capture!.ExclusionReason);
+
+        // The study panel runs the same LabViewModel, so the same sequence must
+        // reach the same verdict for a calibration session.
+        var (study, studyService) = CalibrationStudy();
+
+        study.Start();
+
+        Assert.True(study.IsRunning, study.ErrorMessage);
+
+        var lab = study.Lab;
+
+        lab.ReportPointerConfinement(true, ConfinedDetail);
+        ClickTargets(lab, 0, lab.TargetCount);
+        lab.ReportPointerConfinement(
+            false,
+            "The session ended; the OS cursor was restored.");
+        lab.ReportPointerCaptureLost(
+            "The Lab window lost focus.",
+            appInitiated: false,
+            windowFocused: false);
+        await lab.CompleteSessionAsync();
+
+        Assert.Equal(
+            plainService.Capture.ExclusionReason,
+            studyService.Capture!.ExclusionReason);
+        Assert.Null(studyService.Capture.ExclusionReason);
+        Assert.All(
+            new LabSessionEngine().BuildDocuments(studyService.Capture),
+            document => Assert.Null(document.ExclusionReason));
+    }
+
+    [Fact]
+    public async Task AStudyPanelCalibrationFailureDuringABlockStillTags()
+    {
+        var (study, service) = CalibrationStudy();
+
+        study.Start();
+
+        var lab = study.Lab;
+        var half = lab.TargetCount / 2;
+
+        lab.ReportPointerConfinement(true, ConfinedDetail);
+        ClickTargets(lab, 0, half);
+
+        lab.ReportPointerCaptureLost(
+            "The Lab window lost focus.",
+            appInitiated: false,
+            windowFocused: false);
+
+        Assert.True(study.HasPointerConfinementWarning, study.ErrorMessage);
+
+        ClickTargets(lab, half, lab.TargetCount);
+        await lab.CompleteSessionAsync();
+
+        Assert.Equal(
+            StudyExclusionReasons.PointerConfinementUnavailable,
+            service.Capture!.ExclusionReason);
+    }
+
+    private static (StudySessionViewModel Study, CapturingLabService Service) CalibrationStudy()
+    {
+        var service = new CapturingLabService();
+        var lab = new LabViewModel(
+            service,
+            new StubAccelerationProbe(PointerAccelerationState.Disabled));
+        var study = new StudySessionViewModel(
+            lab,
+            new LabSessionGeneratorOptions
+            {
+                TrialsPerBlock = 8,
+                WarmUpTrials = 8,
+                DistancesPixels = [100]
+            },
+            probe: new StubAccelerationProbe(PointerAccelerationState.Disabled),
+            seedSource: () => 20261201);
+
+        study.SelectedPlanType = study.PlanTypes.Single(
+            x => x.Kind == StudySessionKind.Calibration);
+        study.ParticipantId = "participant-1";
+
+        return (study, service);
+    }
+
+    [Fact]
+    public async Task TheTraceSinkWritesTimestampedEventsOnlyWhenEnabled()
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(),
+            "uam-trace-tests",
+            Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(directory, UamTrace.DefaultFileName);
+
+        UamTrace.DetachListener();
+
+        try
+        {
+            Environment.SetEnvironmentVariable(UamTrace.EnableVariable, "1");
+            Environment.SetEnvironmentVariable(UamTrace.FileVariable, path);
+
+            var lab = StartedTwoBlockLab(out _, out var plan);
+            var firstBlockTrials = plan.Blocks[0].Trials.Count;
+
+            lab.ReportPointerConfinement(true, ConfinedDetail);
+            ClickTargets(lab, 0, firstBlockTrials);
+            lab.ArmCurrentBlock();
+            lab.ReportPointerConfinement(
+                false,
+                "The initial X11 pointer recentre failed.");
+
+            ClickTargets(lab, firstBlockTrials, lab.TargetCount);
+            await lab.CompleteSessionAsync();
+
+            Assert.True(UamTrace.IsEnabled);
+
+            var lines = File.ReadAllLines(path);
+
+            Assert.NotEmpty(lines);
+            Assert.All(
+                lines,
+                line => Assert.Matches(
+                    @"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z ",
+                    line));
+            Assert.Contains(
+                lines,
+                line => line.Contains("Lab block armed", StringComparison.Ordinal));
+            Assert.Contains(
+                lines,
+                line => line.Contains(
+                    StudyExclusionReasons.PointerConfinementUnavailable,
+                    StringComparison.Ordinal));
+            Assert.Contains(
+                lines,
+                line => line.Contains("Lab session save", StringComparison.Ordinal));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(UamTrace.EnableVariable, null);
+            Environment.SetEnvironmentVariable(UamTrace.FileVariable, null);
+            UamTrace.DetachListener();
+
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void TheTraceSinkStaysOffUnlessTheEnvironmentEnablesIt()
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(),
+            "uam-trace-tests",
+            Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(directory, UamTrace.DefaultFileName);
+
+        UamTrace.DetachListener();
+
+        try
+        {
+            Environment.SetEnvironmentVariable(UamTrace.EnableVariable, null);
+            Environment.SetEnvironmentVariable(UamTrace.FileVariable, path);
+
+            UamTrace.Write("this line must not reach the file");
+
+            Assert.False(UamTrace.IsEnabled);
+            Assert.False(File.Exists(path));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(UamTrace.EnableVariable, null);
+            Environment.SetEnvironmentVariable(UamTrace.FileVariable, null);
+            UamTrace.DetachListener();
+        }
     }
 
     private static string FindRepositoryRoot()

@@ -45,7 +45,7 @@
 
                         <StackPanel IsVisible="{Binding !IsEditing}" Spacing="8">
                             <TextBlock Text="{Binding SelectedProfile.GameId}" FontSize="18" FontWeight="SemiBold" />
-                            <Grid ColumnDefinitions="180,*">
+                            <Grid ColumnDefinitions="180,*" RowDefinitions="Auto,Auto,Auto,Auto">
                                 <TextBlock Classes="muted" Text="Approved by" />
                                 <TextBlock Grid.Column="1" Text="{Binding SelectedProfile.ApprovedBy}" />
                                 <TextBlock Grid.Row="1" Classes="muted" Text="Approved at" />
