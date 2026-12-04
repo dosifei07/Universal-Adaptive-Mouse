@@ -30,7 +30,18 @@ public sealed record DirectionalEstimate
 
     public int SampleCount { get; init; }
 
+    public int SessionCount { get; init; }
+
     public double MeanErrorRatio { get; init; }
+
+    /// <summary>Population variance of signed error ratio in this bucket.</summary>
+    public double Variance { get; init; }
+
+    /// <summary>
+    /// One-way intraclass correlation of this bucket's mean across sessions,
+    /// in [0, 1]. Zero when reliability cannot be estimated.
+    /// </summary>
+    public double CrossSessionReliability { get; init; }
 
     /// <summary>
     /// Statistical confidence in [0, 1). Zero when the sample count is below
@@ -45,7 +56,18 @@ public sealed record SpeedEstimate
 
     public int SampleCount { get; init; }
 
+    public int SessionCount { get; init; }
+
     public double MeanErrorRatio { get; init; }
+
+    /// <summary>Population variance of signed error ratio in this bucket.</summary>
+    public double Variance { get; init; }
+
+    /// <summary>
+    /// One-way intraclass correlation of this bucket's mean across sessions,
+    /// in [0, 1]. Zero when reliability cannot be estimated.
+    /// </summary>
+    public double CrossSessionReliability { get; init; }
 
     public double Confidence { get; init; }
 }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using UAM.Core.Models;
@@ -63,18 +64,69 @@ public sealed class TrainingStore : IAsyncDisposable
     {
         await _db.Database.EnsureCreatedAsync(cancellationToken);
 
-        // EnsureCreated only creates a brand-new database. An existing UAM
-        // database from an earlier release needs the import table added, so
-        // upgrade-additive SQL keeps old files usable.
-        await _db.Database.ExecuteSqlRawAsync(ImportRecordsUpgradeSql, cancellationToken);
+        // EnsureCreated only creates a brand-new database. Existing UAM
+        // databases need additive columns/tables, so these upgrade statements
+        // keep old files usable without a destructive migration.
+        foreach (var sql in SchemaCreateStatements)
+        {
+            await _db.Database.ExecuteSqlRawAsync(sql, cancellationToken);
+        }
+
+        // Ask SQLite which columns already exist instead of attempting every
+        // ALTER on every open and swallowing the resulting exceptions. A freshly
+        // created database therefore runs no failing statements at all.
+        foreach (var group in AdditiveColumns.GroupBy(x => x.Table))
+        {
+            var existing = await GetTableColumnsAsync(
+                group.Key,
+                cancellationToken);
+
+            foreach (var column in group)
+            {
+                if (existing.Contains(column.Column))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    // Table, column and definition are compile-time constants,
+                    // not user input; SQLite does not parameterize identifiers.
+#pragma warning disable EF1003
+                    await _db.Database.ExecuteSqlRawAsync(
+                        $"ALTER TABLE \"{column.Table}\" " +
+                        $"ADD COLUMN \"{column.Column}\" {column.Definition};",
+                        cancellationToken);
+#pragma warning restore EF1003
+                }
+                catch (SqliteException exception) when (
+                    exception.Message.Contains(
+                        "duplicate column name",
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    // Another connection added the column between the check and
+                    // the ALTER. The end state is the same.
+                }
+            }
+        }
+
+        foreach (var sql in SchemaIndexStatements)
+        {
+            await ExecuteIndexUpgradeAsync(sql, cancellationToken);
+        }
     }
 
-    private const string ImportRecordsUpgradeSql =
+    private static readonly string[] SchemaCreateStatements =
+    [
         """
         CREATE TABLE IF NOT EXISTS "ImportRecords" (
             "Id" TEXT NOT NULL CONSTRAINT "PK_ImportRecords" PRIMARY KEY,
             "Provider" TEXT NOT NULL,
             "SourceSessionId" TEXT NOT NULL,
+            "Condition" INTEGER NOT NULL DEFAULT 0,
+            "StudyPhase" INTEGER NOT NULL DEFAULT 1,
+            "IsReturnToBaseline" INTEGER NOT NULL DEFAULT 0,
+            "BlockIndex" INTEGER NOT NULL DEFAULT 0,
             "ContentHash" TEXT NOT NULL,
             "CaptureMethod" TEXT NOT NULL,
             "ObservationCount" INTEGER NOT NULL,
@@ -82,14 +134,142 @@ public sealed class TrainingStore : IAsyncDisposable
             "LastImportedAtUtc" TEXT NOT NULL,
             "ImportCount" INTEGER NOT NULL
         );
+        """
+    ];
+
+    private static readonly (string Table, string Column, string Definition)[]
+        AdditiveColumns =
+        [
+            ("ImportRecords", "Condition", "INTEGER NOT NULL DEFAULT 0"),
+            ("ImportRecords", "StudyPhase", "INTEGER NOT NULL DEFAULT 1"),
+            ("ImportRecords", "IsReturnToBaseline", "INTEGER NOT NULL DEFAULT 0"),
+            ("ImportRecords", "BlockIndex", "INTEGER NOT NULL DEFAULT 0"),
+            ("ImportRecords", "StudyId", "TEXT NULL"),
+            ("ImportRecords", "GainWindowMilliseconds", "REAL NULL"),
+            ("TrainingObservations", "Condition", "INTEGER NOT NULL DEFAULT 0"),
+            ("TrainingObservations", "StudyPhase", "INTEGER NOT NULL DEFAULT 1"),
+            ("TrainingObservations", "IsReturnToBaseline", "INTEGER NOT NULL DEFAULT 0"),
+            ("TrainingObservations", "IsWarmUp", "INTEGER NOT NULL DEFAULT 0"),
+            ("TrainingObservations", "BlockIndex", "INTEGER NOT NULL DEFAULT 0"),
+            ("TrainingObservations", "TrialIndex", "INTEGER NOT NULL DEFAULT 0"),
+            ("TrainingObservations", "AppliedGainsJson", "TEXT NULL"),
+            ("TrainingObservations", "GainsHash", "TEXT NULL"),
+            ("TrainingObservations", "RandomSeed", "INTEGER NULL"),
+            ("TrainingObservations", "LatinSquareRow", "INTEGER NULL"),
+            ("TrainingObservations", "TargetDistancePixels", "REAL NULL"),
+            ("TrainingObservations", "TargetDiameterPixels", "REAL NULL"),
+            ("TrainingObservations", "ParticipantId", "TEXT NULL"),
+            ("TrainingObservations", "StudyId", "TEXT NULL"),
+            ("TrainingObservations", "GainWindowMilliseconds", "REAL NULL"),
+            ("TrainingObservations", "ExclusionReason", "TEXT NULL"),
+            ("TrainingSessions", "ParticipantId", "TEXT NULL"),
+            ("TrainingSessions", "StudyId", "TEXT NULL"),
+            ("TrainingSessions", "GainWindowMilliseconds", "REAL NULL")
+        ];
+
+    private static readonly string[] SchemaIndexStatements =
+    [
+        """
+        DROP INDEX IF EXISTS
+            "IX_ImportRecords_Provider_SourceSessionId_ContentHash";
+        """,
+        """
+        DROP INDEX IF EXISTS
+            "IX_ImportRecords_Provider_ConditionId_SourceSessionId_ContentHash";
+        """,
+        """
         CREATE UNIQUE INDEX IF NOT EXISTS
-            "IX_ImportRecords_Provider_SourceSessionId_ContentHash"
-            ON "ImportRecords" ("Provider", "SourceSessionId", "ContentHash");
+            "IX_ImportRecords_Provider_SourceSessionId_Condition_StudyPhase_IsReturnToBaseline_BlockIndex_ContentHash"
+            ON "ImportRecords"
+            ("Provider", "SourceSessionId", "Condition", "StudyPhase",
+             "IsReturnToBaseline", "BlockIndex", "ContentHash");
+        """,
+        """
         CREATE INDEX IF NOT EXISTS "IX_ImportRecords_ContentHash"
             ON "ImportRecords" ("ContentHash");
+        """,
+        """
         CREATE INDEX IF NOT EXISTS "IX_ImportRecords_LastImportedAtUtc"
             ON "ImportRecords" ("LastImportedAtUtc");
-        """;
+        """,
+        """
+        DROP INDEX IF EXISTS
+            "IX_TrainingObservations_ConditionId_Phase";
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS
+            "IX_TrainingObservations_Condition_StudyPhase"
+            ON "TrainingObservations" ("Condition", "StudyPhase");
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS
+            "IX_TrainingObservations_SessionId_BlockIndex"
+            ON "TrainingObservations" ("SessionId", "BlockIndex");
+        """
+    ];
+
+    private async Task<HashSet<string>> GetTableColumnsAsync(
+        string table,
+        CancellationToken cancellationToken)
+    {
+        var connection = _db.Database.GetDbConnection();
+
+        if (connection.State != System.Data.ConnectionState.Open)
+        {
+            await connection.OpenAsync(cancellationToken);
+        }
+
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            "SELECT name FROM pragma_table_info($table);";
+
+        var parameter = command.CreateParameter();
+        parameter.ParameterName = "$table";
+        parameter.Value = table;
+        command.Parameters.Add(parameter);
+
+        var columns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        await using var reader = await command.ExecuteReaderAsync(
+            cancellationToken);
+
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            columns.Add(reader.GetString(0));
+        }
+
+        return columns;
+    }
+
+    private async Task ExecuteIndexUpgradeAsync(
+        string sql,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _db.Database.ExecuteSqlRawAsync(sql, cancellationToken);
+        }
+        catch (SqliteException exception) when (
+            exception.Message.Contains("UNIQUE", StringComparison.OrdinalIgnoreCase))
+        {
+            // An old database can contain duplicate provenance records from
+            // before the identity was enforced. Keep the first record for each
+            // identity, then create the unique index.
+            await _db.Database.ExecuteSqlRawAsync(
+                """
+                DELETE FROM "ImportRecords"
+                WHERE rowid NOT IN (
+                    SELECT MIN(rowid) FROM "ImportRecords"
+                    GROUP BY "Provider", "SourceSessionId", "Condition",
+                             "StudyPhase", "IsReturnToBaseline", "BlockIndex",
+                             "ContentHash"
+                );
+                """,
+                cancellationToken);
+
+            await _db.Database.ExecuteSqlRawAsync(sql, cancellationToken);
+        }
+    }
 
     public async Task<TrainingStoreSaveResult> SaveObservationsAsync(
         IEnumerable<TrainingObservation> observations,
@@ -114,6 +294,35 @@ public sealed class TrainingStore : IAsyncDisposable
             }
         }
 
+        // Saving is idempotent for observations already in this database. The
+        // same file can be analysed with --save repeatedly (or a retry can run
+        // after an interrupted import) without doubling its statistical weight.
+        // Rows duplicated within one batch are retained: they are a producer's
+        // data, not a repeated save.
+        if (accepted.Count > 0)
+        {
+            var sessionIds = accepted
+                .Select(x => x.SessionId)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+            var existingKeys = new HashSet<string>(StringComparer.Ordinal);
+
+            var existing = await _db.Observations
+                .AsNoTracking()
+                .Where(x => sessionIds.Contains(x.SessionId))
+                .ToListAsync(cancellationToken);
+
+            foreach (var entity in existing)
+            {
+                existingKeys.Add(BuildObservationKey(entity));
+            }
+
+            accepted = accepted
+                .Where(x => !existingKeys.Contains(BuildObservationKey(x)))
+                .ToList();
+        }
+
         foreach (var group in accepted.GroupBy(
                      x => new { x.SessionId, x.GameId }))
         {
@@ -134,6 +343,9 @@ public sealed class TrainingStore : IAsyncDisposable
                     SessionId = sessionId,
                     GameId = gameId,
                     ScenarioId = group.First().ScenarioId,
+                    ParticipantId = group.First().ParticipantId,
+                    StudyId = group.First().StudyId,
+                    GainWindowMilliseconds = group.First().GainWindowMilliseconds,
                     FirstObservationUtc = first,
                     LastObservationUtc = last,
                     ObservationCount = group.Count()
@@ -143,6 +355,11 @@ public sealed class TrainingStore : IAsyncDisposable
             }
             else
             {
+                session.ParticipantId ??= group.First().ParticipantId;
+                session.StudyId ??= group.First().StudyId;
+                session.GainWindowMilliseconds ??=
+                    group.First().GainWindowMilliseconds;
+
                 session.FirstObservationUtc =
                     first < session.FirstObservationUtc
                         ? first
@@ -163,13 +380,31 @@ public sealed class TrainingStore : IAsyncDisposable
                     SessionId = observation.SessionId,
                     GameId = observation.GameId,
                     ScenarioId = observation.ScenarioId,
+                    ParticipantId = observation.ParticipantId,
                     TimestampUtc = observation.TimestampUtc,
                     DirectionDegrees = observation.DirectionDegrees,
                     SpeedPixelsPerSecond = observation.SpeedPixelsPerSecond,
                     SignedErrorRatio = observation.SignedErrorRatio,
                     AcquisitionTimeMs = observation.AcquisitionTimeMs,
                     Hit = observation.Hit,
-                    MovementKind = observation.MovementKind
+                    MovementKind = observation.MovementKind,
+                    Condition = observation.Condition,
+                    StudyPhase = observation.StudyPhase,
+                    IsReturnToBaseline = observation.IsReturnToBaseline,
+                    IsWarmUp = observation.IsWarmUp,
+                    BlockIndex = observation.BlockIndex,
+                    TrialIndex = observation.TrialIndex,
+                    AppliedGainsJson = observation.AppliedGains is null
+                        ? null
+                        : LabGainSetJson.Serialize(observation.AppliedGains),
+                    GainsHash = observation.GainsHash,
+                    RandomSeed = observation.RandomSeed,
+                    LatinSquareRow = observation.LatinSquareRow,
+                    StudyId = observation.StudyId,
+                    GainWindowMilliseconds = observation.GainWindowMilliseconds,
+                    ExclusionReason = observation.ExclusionReason,
+                    TargetDistancePixels = observation.TargetDistancePixels,
+                    TargetDiameterPixels = observation.TargetDiameterPixels
                 });
             }
         }
@@ -184,6 +419,42 @@ public sealed class TrainingStore : IAsyncDisposable
         };
     }
 
+    /// <summary>
+    /// Writes an import's observations and its provenance record in one
+    /// transaction. Either both persist or neither does, so a failed record
+    /// cannot leave rows that the next import would write again.
+    /// </summary>
+    public async Task<TrainingStoreSaveResult> SaveImportAsync(
+        IEnumerable<TrainingObservation> observations,
+        ImportRecord record,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(observations);
+        ArgumentNullException.ThrowIfNull(record);
+
+        await using var transaction = await _db.Database.BeginTransactionAsync(
+            cancellationToken);
+
+        var save = await SaveObservationsAsync(observations, cancellationToken);
+
+        // A document whose rows were all already present is still a distinct
+        // document by content hash; record that it was seen rather than
+        // reporting a validation failure. Only a document with no valid rows at
+        // all is refused provenance.
+        var allRejected = save.SavedCount == 0 && save.RejectedCount > 0;
+
+        if (!allRejected)
+        {
+            await AddImportRecordAsync(
+                record with { ObservationCount = save.SavedCount },
+                cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+
+        return save;
+    }
+
     public async Task<IReadOnlyList<TrainingObservation>> LoadObservationsAsync(
         string? gameId = null,
         CancellationToken cancellationToken = default)
@@ -195,23 +466,173 @@ public sealed class TrainingStore : IAsyncDisposable
             query = query.Where(x => x.GameId == gameId);
         }
 
-        return await query
+        var entities = await query
             .OrderBy(x => x.TimestampUtc)
             .ThenBy(x => x.Id)
-            .Select(x => new TrainingObservation
-            {
-                SessionId = x.SessionId,
-                GameId = x.GameId,
-                ScenarioId = x.ScenarioId,
-                TimestampUtc = x.TimestampUtc,
-                DirectionDegrees = x.DirectionDegrees,
-                SpeedPixelsPerSecond = x.SpeedPixelsPerSecond,
-                SignedErrorRatio = x.SignedErrorRatio,
-                AcquisitionTimeMs = x.AcquisitionTimeMs,
-                Hit = x.Hit,
-                MovementKind = x.MovementKind
-            })
             .ToListAsync(cancellationToken);
+
+        return entities.Select(ToDomain).ToList();
+    }
+
+    private static TrainingObservation ToDomain(TrainingObservationEntity x)
+    {
+        return new TrainingObservation
+        {
+            SessionId = x.SessionId,
+            GameId = x.GameId,
+            ScenarioId = x.ScenarioId,
+            ParticipantId = x.ParticipantId,
+            TimestampUtc = x.TimestampUtc,
+            DirectionDegrees = x.DirectionDegrees,
+            SpeedPixelsPerSecond = x.SpeedPixelsPerSecond,
+            SignedErrorRatio = x.SignedErrorRatio,
+            AcquisitionTimeMs = x.AcquisitionTimeMs,
+            Hit = x.Hit,
+            MovementKind = x.MovementKind,
+            Condition = x.Condition,
+            StudyPhase = x.StudyPhase,
+            IsReturnToBaseline = x.IsReturnToBaseline,
+            IsWarmUp = x.IsWarmUp,
+            BlockIndex = x.BlockIndex,
+            TrialIndex = x.TrialIndex,
+            AppliedGains = LabGainSetJson.TryDeserialize(x.AppliedGainsJson),
+            GainsHash = x.GainsHash,
+            RandomSeed = x.RandomSeed,
+            LatinSquareRow = x.LatinSquareRow,
+            StudyId = x.StudyId,
+            GainWindowMilliseconds = x.GainWindowMilliseconds,
+            ExclusionReason = x.ExclusionReason,
+            TargetDistancePixels = x.TargetDistancePixels,
+            TargetDiameterPixels = x.TargetDiameterPixels
+        };
+    }
+
+    private static string BuildObservationKey(TrainingObservation x)
+    {
+        return BuildObservationKey(
+            x.SessionId,
+            x.GameId,
+            x.ScenarioId,
+            x.ParticipantId,
+            x.TimestampUtc.Ticks,
+            x.DirectionDegrees,
+            x.SpeedPixelsPerSecond,
+            x.SignedErrorRatio,
+            x.AcquisitionTimeMs,
+            x.Hit,
+            x.MovementKind,
+            x.Condition,
+            x.StudyPhase,
+            x.IsReturnToBaseline,
+            x.IsWarmUp,
+            x.BlockIndex,
+            x.TrialIndex,
+            x.AppliedGains is null
+                ? null
+                : LabGainSetJson.Serialize(x.AppliedGains),
+            x.GainsHash,
+            x.RandomSeed,
+            x.LatinSquareRow,
+            x.StudyId,
+            x.GainWindowMilliseconds,
+            x.ExclusionReason,
+            x.TargetDistancePixels,
+            x.TargetDiameterPixels);
+    }
+
+    private static string BuildObservationKey(TrainingObservationEntity x)
+    {
+        return BuildObservationKey(
+            x.SessionId,
+            x.GameId,
+            x.ScenarioId,
+            x.ParticipantId,
+            x.TimestampUtc.Ticks,
+            x.DirectionDegrees,
+            x.SpeedPixelsPerSecond,
+            x.SignedErrorRatio,
+            x.AcquisitionTimeMs,
+            x.Hit,
+            x.MovementKind,
+            x.Condition,
+            x.StudyPhase,
+            x.IsReturnToBaseline,
+            x.IsWarmUp,
+            x.BlockIndex,
+            x.TrialIndex,
+            x.AppliedGainsJson,
+            x.GainsHash,
+            x.RandomSeed,
+            x.LatinSquareRow,
+            x.StudyId,
+            x.GainWindowMilliseconds,
+            x.ExclusionReason,
+            x.TargetDistancePixels,
+            x.TargetDiameterPixels);
+    }
+
+    private static string BuildObservationKey(
+        string sessionId,
+        string gameId,
+        string scenarioId,
+        string? participantId,
+        long timestampTicks,
+        double directionDegrees,
+        double speedPixelsPerSecond,
+        double signedErrorRatio,
+        double acquisitionTimeMs,
+        bool hit,
+        MovementKind movementKind,
+        StudyCondition condition,
+        StudyPhase studyPhase,
+        bool isReturnToBaseline,
+        bool isWarmUp,
+        int blockIndex,
+        int trialIndex,
+        string? appliedGainsJson,
+        string? gainsHash,
+        long? randomSeed,
+        int? latinSquareRow,
+        string? studyId,
+        double? gainWindowMilliseconds,
+        string? exclusionReason,
+        double? targetDistancePixels,
+        double? targetDiameterPixels)
+    {
+        static string Number(double value) =>
+            value.ToString("R", CultureInfo.InvariantCulture);
+
+        static string NumberOrEmpty(double? value) =>
+            value is null ? "" : Number(value.Value);
+
+        return string.Join(
+            '\u001f',
+            sessionId,
+            gameId,
+            scenarioId,
+            participantId ?? "",
+            timestampTicks.ToString(CultureInfo.InvariantCulture),
+            Number(directionDegrees),
+            Number(speedPixelsPerSecond),
+            Number(signedErrorRatio),
+            Number(acquisitionTimeMs),
+            hit ? "1" : "0",
+            ((int)movementKind).ToString(CultureInfo.InvariantCulture),
+            ((int)condition).ToString(CultureInfo.InvariantCulture),
+            ((int)studyPhase).ToString(CultureInfo.InvariantCulture),
+            isReturnToBaseline ? "1" : "0",
+            isWarmUp ? "1" : "0",
+            blockIndex.ToString(CultureInfo.InvariantCulture),
+            trialIndex.ToString(CultureInfo.InvariantCulture),
+            appliedGainsJson ?? "",
+            gainsHash ?? "",
+            randomSeed?.ToString(CultureInfo.InvariantCulture) ?? "",
+            latinSquareRow?.ToString(CultureInfo.InvariantCulture) ?? "",
+            studyId ?? "",
+            NumberOrEmpty(gainWindowMilliseconds),
+            exclusionReason ?? "",
+            NumberOrEmpty(targetDistancePixels),
+            NumberOrEmpty(targetDiameterPixels));
     }
 
     public async Task<IReadOnlyList<TrainingSessionSummary>> GetSessionsAsync(
@@ -225,6 +646,9 @@ public sealed class TrainingStore : IAsyncDisposable
                 SessionId = x.SessionId,
                 GameId = x.GameId,
                 ScenarioId = x.ScenarioId,
+                ParticipantId = x.ParticipantId,
+                StudyId = x.StudyId,
+                GainWindowMilliseconds = x.GainWindowMilliseconds,
                 FirstObservationUtc = x.FirstObservationUtc,
                 LastObservationUtc = x.LastObservationUtc,
                 ObservationCount = x.ObservationCount
@@ -256,6 +680,9 @@ public sealed class TrainingStore : IAsyncDisposable
                 SessionId = x.SessionId,
                 GameId = x.GameId,
                 ScenarioId = x.ScenarioId,
+                ParticipantId = x.ParticipantId,
+                StudyId = x.StudyId,
+                GainWindowMilliseconds = x.GainWindowMilliseconds,
                 FirstObservationUtc = x.FirstObservationUtc,
                 LastObservationUtc = x.LastObservationUtc,
                 ObservationCount = x.ObservationCount
@@ -465,6 +892,7 @@ public sealed class TrainingStore : IAsyncDisposable
         string provider,
         string sourceSessionId,
         string contentHash,
+        ImportBlock block,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(provider);
@@ -476,7 +904,11 @@ public sealed class TrainingStore : IAsyncDisposable
             .FirstOrDefaultAsync(
                 x => x.Provider == provider &&
                      x.SourceSessionId == sourceSessionId &&
-                     x.ContentHash == contentHash,
+                     x.ContentHash == contentHash &&
+                     x.Condition == block.Condition &&
+                     x.StudyPhase == block.StudyPhase &&
+                     x.IsReturnToBaseline == block.IsReturnToBaseline &&
+                     x.BlockIndex == block.BlockIndex,
                 cancellationToken);
 
         return entity is null ? null : ToDomain(entity);
@@ -500,6 +932,7 @@ public sealed class TrainingStore : IAsyncDisposable
     public async Task<ImportRecord?> FindImportRecordBySessionAsync(
         string provider,
         string sourceSessionId,
+        ImportBlock block,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(provider);
@@ -509,7 +942,11 @@ public sealed class TrainingStore : IAsyncDisposable
             .AsNoTracking()
             .FirstOrDefaultAsync(
                 x => x.Provider == provider &&
-                     x.SourceSessionId == sourceSessionId,
+                     x.SourceSessionId == sourceSessionId &&
+                     x.Condition == block.Condition &&
+                     x.StudyPhase == block.StudyPhase &&
+                     x.IsReturnToBaseline == block.IsReturnToBaseline &&
+                     x.BlockIndex == block.BlockIndex,
                 cancellationToken);
 
         return entity is null ? null : ToDomain(entity);
@@ -526,6 +963,12 @@ public sealed class TrainingStore : IAsyncDisposable
             Id = record.Id,
             Provider = record.Provider,
             SourceSessionId = record.SourceSessionId,
+            Condition = record.Condition,
+            StudyPhase = record.StudyPhase,
+            IsReturnToBaseline = record.IsReturnToBaseline,
+            BlockIndex = record.BlockIndex,
+            StudyId = record.StudyId,
+            GainWindowMilliseconds = record.GainWindowMilliseconds,
             ContentHash = record.ContentHash,
             CaptureMethod = record.CaptureMethod,
             ObservationCount = record.ObservationCount,
@@ -632,6 +1075,12 @@ public sealed class TrainingStore : IAsyncDisposable
             Id = entity.Id,
             Provider = entity.Provider,
             SourceSessionId = entity.SourceSessionId,
+            Condition = entity.Condition,
+            StudyPhase = entity.StudyPhase,
+            IsReturnToBaseline = entity.IsReturnToBaseline,
+            BlockIndex = entity.BlockIndex,
+            StudyId = entity.StudyId,
+            GainWindowMilliseconds = entity.GainWindowMilliseconds,
             ContentHash = entity.ContentHash,
             CaptureMethod = entity.CaptureMethod,
             ObservationCount = entity.ObservationCount,

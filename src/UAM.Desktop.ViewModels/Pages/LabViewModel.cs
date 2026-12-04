@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using UAM.Application;
 using UAM.Core.Models;
+using UAM.Desktop.Shared.Diagnostics;
 using UAM.Desktop.Shared.Formatting;
 using UAM.Desktop.Shared.Mvvm;
 
@@ -15,18 +16,36 @@ namespace UAM.Desktop.ViewModels;
 /// </summary>
 public sealed class LabViewModel : ObservableObject
 {
-    public const double CanvasWidth = 520;
-    public const double CanvasHeight = 320;
+    public const double CanvasWidth = LabCanvasMapping.DefaultCanvasWidth;
+    public const double CanvasHeight = LabCanvasMapping.DefaultCanvasHeight;
     public const double TargetRadius = 26;
     public const int DefaultTargetCount = 12;
 
     private readonly ILabSessionService? _service;
+    private readonly IPointerAccelerationProbe _accelerationProbe;
     private readonly Stopwatch _clock = new();
     private readonly List<LabTarget> _targets = [];
     private readonly List<LabTrial> _trials = [];
+    private readonly List<LabPlannedTrial> _plannedTrials = [];
+    private readonly Dictionary<int, LabPlannedBlock> _plannedBlocks = [];
+    private readonly double _surfaceWidth;
+    private readonly double _surfaceHeight;
+    private double _displayScaleFactor;
+    private double _sessionDisplayScaleFactor;
+    private LabCanvasMapping _canvasMapping;
+    private LabSessionPlan? _plan;
+    private HardwareMetadata? _hardware;
+    private string? _participantId;
+    private bool _isPointerConfinementActive;
+    private bool _isBlockRunning;
+    private bool _isWindowFocused = true;
+    private string? _pointerConfinementDetail;
+    private string? _pointerConfinementExclusionReason;
+    private int _droppedPointerEvents;
+    private int _droppedEchoesAtLastClick;
 
     private int _currentIndex;
-    private LabPoint _previousPoint = new(CanvasWidth / 2, CanvasHeight / 2);
+    private LabPoint _previousPoint;
     private bool _isRunning;
     private bool _isSaving;
     private string _sessionId = string.Empty;
@@ -35,9 +54,41 @@ public sealed class LabViewModel : ObservableObject
     private string? _errorMessage;
     private LabSessionResult? _lastResult;
 
-    public LabViewModel(ILabSessionService? service)
+    public LabViewModel(
+        ILabSessionService? service,
+        IPointerAccelerationProbe? accelerationProbe = null,
+        double surfaceWidth = CanvasWidth,
+        double surfaceHeight = CanvasHeight,
+        double displayScaleFactor = 1.0)
     {
+        if (!double.IsFinite(surfaceWidth) || surfaceWidth <= 0 ||
+            !double.IsFinite(surfaceHeight) || surfaceHeight <= 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(surfaceWidth),
+                "The Lab surface must be finite and positive.");
+        }
+
+        if (!double.IsFinite(displayScaleFactor) || displayScaleFactor <= 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(displayScaleFactor),
+                "The display scale factor must be finite and positive.");
+        }
+
         _service = service;
+        _accelerationProbe =
+            accelerationProbe ?? new EnvironmentPointerAccelerationProbe();
+        _surfaceWidth = surfaceWidth;
+        _surfaceHeight = surfaceHeight;
+        _displayScaleFactor = displayScaleFactor;
+        _sessionDisplayScaleFactor = displayScaleFactor;
+        _canvasMapping = LabCanvasMapping.ForCanvas(
+            surfaceWidth,
+            surfaceHeight);
+        _previousPoint = new LabPoint(
+            surfaceWidth / 2,
+            surfaceHeight / 2);
 
         StartCommand = new RelayCommand(
             () => StartSession(),
@@ -66,9 +117,73 @@ public sealed class LabViewModel : ObservableObject
 
     public string Limitation => LabSessionEngine.Limitation;
 
-    public double SurfaceWidth => CanvasWidth;
+    /// <summary>The hint shown beside the canvas while a block runs.</summary>
+    public const string AbortHintText = "Esc aborts the session";
 
-    public double SurfaceHeight => CanvasHeight;
+    public string AbortHint => AbortHintText;
+
+    public double SurfaceWidth => _canvasMapping.Canvas.Width;
+
+    public double SurfaceHeight => _canvasMapping.Canvas.Height;
+
+    /// <summary>
+    /// Display scale factor (physical pixels per logical pixel) used to record
+    /// the canvas size in physical pixels. The size itself is fixed; only the
+    /// physical measurement depends on the display.
+    /// </summary>
+    public double DisplayScaleFactor
+    {
+        get => _displayScaleFactor;
+        set
+        {
+            if (!double.IsFinite(value) || value <= 0)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(value),
+                    "The display scale factor must be finite and positive.");
+            }
+
+            _displayScaleFactor = value;
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>
+    /// True while the platform is hiding and recentring the OS pointer inside
+    /// the canvas. False on an idle page; it never changes the drawn cursor's
+    /// motion.
+    /// </summary>
+    public bool IsPointerConfinementActive => _isPointerConfinementActive;
+
+    /// <summary>
+    /// True when a running block could not confine the OS pointer. The study
+    /// panel shows this warning and the completed session is tagged so it can
+    /// be excluded. It is false outside a block, so teardown after the final
+    /// target never looks like a failure.
+    /// </summary>
+    public bool HasPointerConfinementWarning =>
+        _isBlockRunning &&
+        !_isPointerConfinementActive &&
+        !string.IsNullOrWhiteSpace(_pointerConfinementDetail);
+
+    public string PointerConfinementWarning => HasPointerConfinementWarning
+        ? $"Pointer confinement is unavailable ({_pointerConfinementDetail}). " +
+          "This session is tagged so it can be excluded from study analysis."
+        : string.Empty;
+
+    /// <summary>
+    /// Recentre echoes dropped during the current session. They are warp
+    /// artefacts, not participant input, and are logged as they are counted.
+    /// </summary>
+    public int DroppedPointerEvents => _droppedPointerEvents;
+
+    /// <summary>
+    /// The session's target mapping and cursor-clamp bounds. It is captured
+    /// when the session starts and deliberately not recomputed when the page
+    /// resizes: changing the mapping mid-block would move targets and the
+    /// cursor under the participant and make their completed trials incomparable.
+    /// </summary>
+    public LabCanvasMapping CanvasMapping => _canvasMapping;
 
     public bool IsRunning
     {
@@ -80,6 +195,11 @@ public sealed class LabViewModel : ObservableObject
                 OnPropertyChanged(nameof(CanStart));
                 OnPropertyChanged(nameof(HasCurrentTarget));
                 OnPropertyChanged(nameof(IsIdle));
+                OnPropertyChanged(nameof(HasPointerConfinementWarning));
+                OnPropertyChanged(nameof(PointerConfinementWarning));
+                OnPropertyChanged(nameof(IsScrollLocked));
+                OnPropertyChanged(nameof(CanAbortSession));
+                ResetCommand.RaiseCanExecuteChanged();
                 StartCommand.RaiseCanExecuteChanged();
                 CompleteCommand.RaiseCanExecuteChanged();
             }
@@ -95,27 +215,123 @@ public sealed class LabViewModel : ObservableObject
     public bool CanComplete =>
         !_isSaving && _service is not null && _trials.Count > 0;
 
+    /// <summary>
+    /// True while the page must not scroll: a block is running in a focused
+    /// window. Focus loss releases pointer confinement, so the page is
+    /// released with it; the session itself keeps running.
+    /// </summary>
+    public bool IsScrollLocked => _isRunning && _isWindowFocused;
+
+    /// <summary>True while Escape can discard the running session.</summary>
+    public bool CanAbortSession => _isRunning && !_isSaving;
+
     public bool HasCurrentTarget =>
         _isRunning && _currentIndex >= 0 && _currentIndex < _targets.Count;
 
     public LabTarget? CurrentTarget =>
         HasCurrentTarget ? _targets[_currentIndex] : null;
 
-    public double CurrentTargetX => CurrentTarget?.X ?? 0;
+    /// <summary>The current target in the canvas's own local coordinate space.</summary>
+    public LabTarget? CurrentMappedTarget =>
+        CurrentTarget is { } target ? _canvasMapping.MapTarget(target) : null;
 
-    public double CurrentTargetY => CurrentTarget?.Y ?? 0;
+    public double CurrentTargetX => CurrentMappedTarget?.X ?? 0;
 
-    public double CurrentTargetDiameter => (CurrentTarget?.Radius ?? TargetRadius) * 2;
+    public double CurrentTargetY => CurrentMappedTarget?.Y ?? 0;
 
-    public double CurrentTargetLeft => CurrentTarget is null
+    public double CurrentTargetDiameter =>
+        (CurrentMappedTarget?.Radius ?? TargetRadius) * 2;
+
+    public double CurrentTargetLeft => CurrentMappedTarget is null
         ? 0
-        : CurrentTarget.X - CurrentTarget.Radius;
+        : CurrentMappedTarget.X - CurrentMappedTarget.Radius;
 
-    public double CurrentTargetTop => CurrentTarget is null
+    public double CurrentTargetTop => CurrentMappedTarget is null
         ? 0
-        : CurrentTarget.Y - CurrentTarget.Radius;
+        : CurrentMappedTarget.Y - CurrentMappedTarget.Radius;
 
     public string SessionId => _sessionId;
+
+    /// <summary>True when this run follows a generated v0.4 protocol plan.</summary>
+    public bool IsProtocolSession => _plan is not null;
+
+    /// <summary>
+    /// True when the running plan is a pilot rehearsal. The tag follows the
+    /// capture into its canonical documents, which study import refuses.
+    /// </summary>
+    public bool IsPilotSession => _plan?.IsPilot == true;
+
+    public int TargetCount => _targets.Count;
+
+    public int BlockCount => _plannedBlocks.Count;
+
+    /// <summary>
+    /// 1-based number of the block holding the current target. The warm-up is
+    /// block 1 and the last block is reported once every target is done.
+    /// </summary>
+    public int CurrentBlockNumber
+    {
+        get
+        {
+            if (_plannedBlocks.Count == 0)
+            {
+                return 0;
+            }
+
+            if (_currentIndex >= _plannedTrials.Count)
+            {
+                return _plannedBlocks.Count;
+            }
+
+            return CurrentBlock is { } block ? block.BlockIndex + 1 : 1;
+        }
+    }
+
+    /// <summary>
+    /// The condition label for the current target. <see cref="LabParticipantDisplay"/>
+    /// keeps it empty during the experimental phase.
+    /// </summary>
+    public string CurrentConditionLabel
+    {
+        get
+        {
+            var block = CurrentBlock;
+
+            return block is null ||
+                   !LabParticipantDisplay.CanShowCondition(block.StudyPhase)
+                ? string.Empty
+                : StudyConditions.Label(
+                    block.Condition,
+                    block.IsReturnToBaseline);
+        }
+    }
+
+    public string CurrentGainLabel
+    {
+        get
+        {
+            var block = CurrentBlock;
+
+            return block is null ||
+                   !LabParticipantDisplay.CanShowGains(block.StudyPhase)
+                ? string.Empty
+                : $"gains {block.AppliedGains.ComputeHash()[..8]}";
+        }
+    }
+
+    /// <summary>The gains the canvas applies to each pointer delta.</summary>
+    public LabGainSet CurrentAppliedGains =>
+        CurrentBlock?.AppliedGains ?? LabGainSet.Neutral();
+
+    public double CurrentGainWindowMilliseconds =>
+        _plan?.GainWindowMilliseconds ??
+        MotionGainTransform.DefaultWindowMilliseconds;
+
+    public bool IsConditionVisible => CurrentBlock is { } block &&
+        LabParticipantDisplay.CanShowCondition(block.StudyPhase);
+
+    public bool IsGainValuesVisible => CurrentBlock is { } block &&
+        LabParticipantDisplay.CanShowGains(block.StudyPhase);
 
     public int TrialCount => _trials.Count;
 
@@ -173,19 +389,9 @@ public sealed class LabViewModel : ObservableObject
                 "A lab session needs at least one target.");
         }
 
-        _targets.Clear();
-        _trials.Clear();
-        Targets.Clear();
-        _lastResult = null;
-        _currentIndex = 0;
-        _previousEndMs = 0;
-        _previousPoint = new LabPoint(CanvasWidth / 2, CanvasHeight / 2);
-        _sessionId = $"lab-{DateTime.UtcNow:yyyyMMddHHmmss}-{Guid.NewGuid():N}"[..28];
-        _startedUtc = DateTime.UtcNow;
-        _clock.Restart();
-
-        var centerX = CanvasWidth / 2;
-        var centerY = CanvasHeight / 2;
+        var centerX = _surfaceWidth / 2;
+        var centerY = _surfaceHeight / 2;
+        var targets = new List<LabTarget>(targetCount);
 
         for (var index = 0; index < targetCount; index++)
         {
@@ -193,53 +399,490 @@ public sealed class LabViewModel : ObservableObject
             // different movement distances without pretending to model 3D aim.
             var angle = (index * 137.5) * Math.PI / 180.0;
             var radius = index % 3 == 0 ? 70 : 150;
-            var target = new LabTarget
+
+            targets.Add(new LabTarget
             {
                 Index = index,
                 X = centerX + Math.Cos(angle) * radius,
                 Y = centerY + Math.Sin(angle) * radius,
                 Radius = TargetRadius
-            };
+            });
+        }
 
+        BeginSession(
+            $"lab-{DateTime.UtcNow:yyyyMMddHHmmss}-{Guid.NewGuid():N}"[..28],
+            DateTime.UtcNow,
+            targets,
+            plan: null,
+            plannedTrials: [],
+            plannedBlocks: new Dictionary<int, LabPlannedBlock>());
+    }
+
+    /// <summary>
+    /// Starts a generated v0.4 protocol session. Experimental plans carry
+    /// adjusted conditions, so they require explicit consent for this session;
+    /// the participant never sees the condition or the gains.
+    /// </summary>
+    public void StartPlannedSession(
+        LabSessionPlan plan,
+        string participantId,
+        bool participantConsented,
+        AccelerationAttestation? accelerationAttestation = null)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentException.ThrowIfNullOrWhiteSpace(participantId);
+
+        if (!CanStart)
+        {
+            return;
+        }
+
+        var acceleration = _accelerationProbe.Read();
+
+        if (acceleration == PointerAccelerationState.Enabled)
+        {
+            throw new InvalidOperationException(
+                "OS pointer acceleration is on. Protocol section 5 excludes " +
+                "every session captured with acceleration enabled.");
+        }
+
+        if (acceleration == PointerAccelerationState.Unknown &&
+            accelerationAttestation is null)
+        {
+            throw new InvalidOperationException(
+                "OS pointer acceleration state is unknown. Protocol section 5 " +
+                "requires a recorded participant attestation before the " +
+                "session starts.");
+        }
+
+        var blocks = plan.Blocks.ToList();
+        var entries = blocks
+            .SelectMany(block => block.Trials.Select(trial => (Block: block, Trial: trial)))
+            .ToList();
+
+        if (entries.Count == 0)
+        {
+            throw new ArgumentException(
+                "The planned session contains no trials.",
+                nameof(plan));
+        }
+
+        if (!participantConsented &&
+            blocks.Any(x => StudyConditions.IsAdjusted(x.Condition)))
+        {
+            throw new InvalidOperationException(
+                "An experimental session requires explicit participant " +
+                "consent for this session.");
+        }
+
+        ValidateCanvasForPlan(plan);
+
+        BeginSession(
+            plan.SessionId,
+            DateTime.UtcNow,
+            entries.Select(x => x.Trial.Target).ToList(),
+            plan,
+            entries.Select(x => x.Trial).ToList(),
+            blocks.ToDictionary(x => x.BlockIndex),
+            new HardwareMetadata
+            {
+                PointerAcceleration = acceleration,
+                PointerAccelerationEnabled =
+                    acceleration == PointerAccelerationState.Enabled,
+                AccelerationAttestation = accelerationAttestation,
+                InputSource = InputSources.UiPointerPosition
+            });
+
+        _participantId = participantId;
+    }
+
+    /// <summary>
+    /// Reports whether the platform could confine the OS pointer. A failure is
+    /// evaluated only while a block is running: it warns the operator and tags
+    /// the whole session for exclusion, and a later recovery does not remove
+    /// the tag because some samples may already be incomplete. Teardown after
+    /// the final target (cursor restore, capture release, a pointer outside the
+    /// canvas on its way to Save &amp; import, a focus change) is recorded as
+    /// state but never tags the session.
+    /// </summary>
+    public void ReportPointerConfinement(
+        bool isActive,
+        string detail,
+        int droppedEvents = 0)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(detail);
+
+        _isPointerConfinementActive = isActive;
+        _pointerConfinementDetail = detail.Trim();
+        _droppedPointerEvents = Math.Max(0, droppedEvents);
+
+        if (!isActive)
+        {
+            if (!_isBlockRunning)
+            {
+                UamTrace.Write(
+                    "Lab confinement failure ignored (no block is running): " +
+                    _pointerConfinementDetail);
+            }
+            else if (_pointerConfinementExclusionReason is null)
+            {
+                _pointerConfinementExclusionReason =
+                    StudyExclusionReasons.PointerConfinementUnavailable;
+
+                UamTrace.Write(
+                    $"Lab session tagged {_pointerConfinementExclusionReason} " +
+                    $"(reason: {_pointerConfinementDetail}).");
+            }
+        }
+
+        RaisePointerConfinementChanged();
+    }
+
+    /// <summary>
+    /// Records that the canvas captured the pointer for a running block. Capture
+    /// is part of the mechanism, not a new failure signal.
+    /// </summary>
+    public void ReportPointerCaptureGained(
+        string detail,
+        int droppedEvents = 0)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(detail);
+
+        if (!_isPointerConfinementActive)
+        {
+            return;
+        }
+
+        _pointerConfinementDetail = detail.Trim();
+        _droppedPointerEvents = Math.Max(0, droppedEvents);
+        RaisePointerConfinementChanged();
+    }
+
+    /// <summary>
+    /// Records whether the Lab window has focus. The canvas reports this when
+    /// the window is activated or deactivated. Focus loss ends pointer
+    /// confinement, so the page may scroll again from that point.
+    /// </summary>
+    public void ReportWindowFocus(bool focused)
+    {
+        if (_isWindowFocused == focused)
+        {
+            return;
+        }
+
+        _isWindowFocused = focused;
+        OnPropertyChanged(nameof(IsWindowFocused));
+        OnPropertyChanged(nameof(IsScrollLocked));
+    }
+
+    public bool IsWindowFocused => _isWindowFocused;
+
+    /// <summary>
+    /// Handles a lost Avalonia capture. A loss caused by the Lab's own button
+    /// release is expected and is recovered by reacquiring capture; it does not
+    /// tag the session. Losing the window is still a confinement failure.
+    /// </summary>
+    public void ReportPointerCaptureLost(
+        string detail,
+        bool appInitiated,
+        bool windowFocused,
+        int droppedEvents = 0)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(detail);
+
+        if (LabPointerConfinementPolicy.CaptureLossIsFailure(windowFocused))
+        {
+            ReportPointerConfinement(
+                false,
+                "The Lab window lost focus.",
+                droppedEvents);
+            return;
+        }
+
+        if (!_isPointerConfinementActive)
+        {
+            return;
+        }
+
+        // The app's own click handling releases Avalonia's implicit capture on
+        // button up. The canvas reacquires it, so confinement stays active.
+        _pointerConfinementDetail = detail.Trim();
+        _droppedPointerEvents = Math.Max(0, droppedEvents);
+        RaisePointerConfinementChanged();
+    }
+
+    /// <summary>
+    /// Observes one real pointer position while a block runs. A position outside
+    /// the canvas is an observed confinement failure; a position inside it keeps
+    /// the current confinement state. Returns true when confinement is active.
+    /// </summary>
+    public bool ReportPointerMoved(
+        double x,
+        double y,
+        LabBounds canvas,
+        string detail,
+        int droppedEvents = 0)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(detail);
+
+        if (_isBlockRunning &&
+            _isPointerConfinementActive &&
+            !LabPointerConfinementPolicy.Contains(canvas, x, y))
+        {
+            ReportPointerConfinement(
+                false,
+                LabPointerConfinementPolicy.DescribeOutside(canvas, x, y),
+                droppedEvents);
+            return false;
+        }
+
+        if (!_isPointerConfinementActive)
+        {
+            return false;
+        }
+
+        _pointerConfinementDetail = detail.Trim();
+        _droppedPointerEvents = Math.Max(0, droppedEvents);
+        RaisePointerConfinementChanged();
+        return true;
+    }
+
+    private void RaisePointerConfinementChanged()
+    {
+        OnPropertyChanged(nameof(IsPointerConfinementActive));
+        OnPropertyChanged(nameof(DroppedPointerEvents));
+        OnPropertyChanged(nameof(HasPointerConfinementWarning));
+        OnPropertyChanged(nameof(PointerConfinementWarning));
+    }
+
+    private void ClearPointerConfinement()
+    {
+        _isPointerConfinementActive = false;
+        _isBlockRunning = false;
+        _pointerConfinementDetail = null;
+        _pointerConfinementExclusionReason = null;
+        _droppedPointerEvents = 0;
+        _droppedEchoesAtLastClick = 0;
+    }
+
+    /// <summary>
+    /// Refuses a plan whose target circles do not fit the fixed canvas. The
+    /// message names the required size so the operator can correct the build
+    /// instead of silently shrinking the protocol's pixel values.
+    /// </summary>
+    private void ValidateCanvasForPlan(LabSessionPlan plan)
+    {
+        if (!plan.Trials.Any())
+        {
+            return;
+        }
+
+        var maxDistance = plan.Trials.Max(x => x.DistancePixels);
+        var maxDiameter = plan.Trials.Max(x => x.Target.Radius * 2.0);
+        var required = LabCanvasMapping.MinimumCanvasForTargets(
+            maxDistance,
+            maxDiameter);
+
+        if (_surfaceWidth < required.Width ||
+            _surfaceHeight < required.Height)
+        {
+            throw new InvalidOperationException(
+                $"The Lab canvas is {_surfaceWidth:R} x {_surfaceHeight:R}, " +
+                $"which is too small for this plan: targets up to " +
+                $"{maxDistance:R} px with a {maxDiameter:R} px diameter need " +
+                $"at least {required.Width:R} x {required.Height:R}.");
+        }
+    }
+
+    private void BeginSession(
+        string sessionId,
+        DateTime startedUtc,
+        IReadOnlyList<LabTarget> targets,
+        LabSessionPlan? plan,
+        IReadOnlyList<LabPlannedTrial> plannedTrials,
+        IReadOnlyDictionary<int, LabPlannedBlock> plannedBlocks,
+        HardwareMetadata? hardware = null)
+    {
+        var mapping = new LabCanvasMapping(
+            plan?.Arena ?? LabBounds.FromSize(_surfaceWidth, _surfaceHeight),
+            _surfaceWidth,
+            _surfaceHeight);
+
+        if (mapping.Scale != 1.0)
+        {
+            throw new InvalidOperationException(
+                $"The Lab canvas mapping scale is {mapping.Scale:R}, but a " +
+                "protocol session requires exactly 1.0. The canvas is " +
+                $"{_surfaceWidth:R} x {_surfaceHeight:R} and the plan arena is " +
+                $"{mapping.Arena.Width:R} x {mapping.Arena.Height:R}. Generate " +
+                "the plan at the canvas size instead of scaling it.");
+        }
+
+        _targets.Clear();
+        _trials.Clear();
+        _plannedTrials.Clear();
+        _plannedBlocks.Clear();
+        Targets.Clear();
+
+        _canvasMapping = mapping;
+        _sessionDisplayScaleFactor = _displayScaleFactor;
+        _plan = plan;
+        _hardware = hardware;
+        ClearPointerConfinement();
+        _plannedTrials.AddRange(plannedTrials);
+
+        foreach (var pair in plannedBlocks)
+        {
+            _plannedBlocks[pair.Key] = pair.Value;
+        }
+
+        _lastResult = null;
+        _currentIndex = 0;
+        _previousEndMs = 0;
+        _previousPoint = new LabPoint(
+            _surfaceWidth / 2,
+            _surfaceHeight / 2);
+        _sessionId = sessionId;
+        _startedUtc = startedUtc;
+        _clock.Restart();
+        OnPropertyChanged(nameof(SessionId));
+
+        foreach (var target in targets)
+        {
             _targets.Add(target);
-            Targets.Add(new LabTargetMarkerViewModel(target));
+            Targets.Add(new LabTargetMarkerViewModel(
+                _canvasMapping.MapTarget(target)));
         }
 
         StatusMessage = string.Empty;
         ErrorMessage = string.Empty;
+        OnPropertyChanged(nameof(IsPointerConfinementActive));
+        OnPropertyChanged(nameof(DroppedPointerEvents));
+
+        // The first block starts with the session, so confinement failures are
+        // evaluated from here until the final target.
+        _isBlockRunning = true;
         IsRunning = true;
         OnPropertyChanged(nameof(CurrentTarget));
+        OnPropertyChanged(nameof(TargetCount));
+        OnPropertyChanged(nameof(BlockCount));
+        OnPropertyChanged(nameof(IsProtocolSession));
+        OnPropertyChanged(nameof(IsPilotSession));
         RaiseTargetChanged();
         RaiseProgressChanged();
     }
 
     /// <summary>
-    /// Records one pointer click in canvas coordinates. The previous click is
-    /// the start point for the next movement, which mirrors continuous aim.
+    /// Arms the block that holds the current target. A recentre echo that
+    /// arrived after the finished block's last click and before this event
+    /// belongs to that finished block, so it is flushed onto its last trial.
+    /// Echoes reported after this call, including the block-start recentre
+    /// echo, are left for the new block's first trial.
     /// </summary>
-    public void RecordClick(double x, double y)
+    public void ArmCurrentBlock()
+    {
+        if (_trials.Count == 0)
+        {
+            return;
+        }
+
+        var nextBlockIndex = _currentIndex < _plannedTrials.Count
+            ? _plannedTrials[_currentIndex].BlockIndex
+            : _trials[^1].BlockIndex;
+
+        if (_trials[^1].BlockIndex == nextBlockIndex)
+        {
+            return;
+        }
+
+        UamTrace.Write($"Lab block armed (block {nextBlockIndex + 1}).");
+        FlushPendingEchoesToLastTrial();
+    }
+
+    private void FlushPendingEchoesToLastTrial()
+    {
+        if (_trials.Count == 0)
+        {
+            return;
+        }
+
+        var pending = Math.Max(
+            0,
+            _droppedPointerEvents - _droppedEchoesAtLastClick);
+
+        if (pending == 0)
+        {
+            return;
+        }
+
+        var last = _trials[^1];
+        _trials[^1] = last with
+        {
+            DroppedEchoes = last.DroppedEchoes + pending
+        };
+        _droppedEchoesAtLastClick = _droppedPointerEvents;
+    }
+
+    /// <summary>
+    /// Records one own-cursor click in canvas coordinates. The previous click
+    /// is the start point for the next movement, which mirrors continuous aim.
+    /// The trajectory is the surface's timestamped samples since the previous
+    /// click.
+    /// </summary>
+    public void RecordClick(
+        double x,
+        double y,
+        IReadOnlyList<LabTrajectoryPoint>? trajectory = null)
     {
         if (!HasCurrentTarget || _service is null)
         {
             return;
         }
 
-        var target = _targets[_currentIndex];
+        var target = _canvasMapping.MapTarget(_targets[_currentIndex]);
         var dx = x - target.X;
         var dy = y - target.Y;
         var hit = Math.Sqrt(dx * dx + dy * dy) <= target.Radius;
 
         var endMs = Math.Max(_clock.Elapsed.TotalMilliseconds, 1);
 
-        _trials.Add(new LabTrial
+        var planned = _currentIndex < _plannedTrials.Count
+            ? _plannedTrials[_currentIndex]
+            : null;
+
+        var droppedEchoes = Math.Max(
+            0,
+            _droppedPointerEvents - _droppedEchoesAtLastClick);
+        _droppedEchoesAtLastClick = _droppedPointerEvents;
+
+        var trial = new LabTrial
         {
             Target = target,
             Start = _previousPoint,
             End = new LabPoint(x, y),
             StartMilliseconds = _previousEndMs,
             EndMilliseconds = endMs,
-            Hit = hit
-        });
+            Hit = hit,
+            Trajectory = trajectory?.ToList(),
+            DroppedEchoes = droppedEchoes
+        };
+
+        if (planned is not null &&
+            _plannedBlocks.TryGetValue(planned.BlockIndex, out var block))
+        {
+            trial = trial with
+            {
+                Condition = block.Condition,
+                StudyPhase = block.StudyPhase,
+                IsReturnToBaseline = block.IsReturnToBaseline,
+                IsWarmUp = block.IsWarmUp,
+                BlockIndex = block.BlockIndex,
+                TrialIndex = planned.TrialIndex,
+                AppliedGains = block.AppliedGains
+            };
+        }
+
+        _trials.Add(trial);
 
         _previousEndMs = endMs;
         _previousPoint = new LabPoint(x, y);
@@ -253,6 +896,9 @@ public sealed class LabViewModel : ObservableObject
 
         if (_currentIndex >= _targets.Count)
         {
+            // Close the block's evaluation window before the session stops
+            // running, so the canvas's teardown cannot tag the saved session.
+            _isBlockRunning = false;
             IsRunning = false;
             StatusMessage = "All targets completed. Save the session to import it.";
         }
@@ -288,16 +934,44 @@ public sealed class LabViewModel : ObservableObject
         _isSaving = true;
         ErrorMessage = string.Empty;
         StatusMessage = string.Empty;
+
+        // The capture is written now. A block window that is still open (a save
+        // before the final target) must not let teardown around the Save button
+        // or a focus change tag the session being written.
+        _isBlockRunning = false;
         RaiseCommandState();
 
         try
         {
+            // Echoes after the final click have no later trial to receive
+            // them; count them on the block that was just completed.
+            FlushPendingEchoesToLastTrial();
+
+            UamTrace.Write(
+                $"Lab session save (session {_sessionId}, exclusion " +
+                $"{_pointerConfinementExclusionReason ?? "none"}).");
+
             var capture = new LabSessionCapture
             {
                 SessionId = _sessionId,
                 GameId = "uam-lab",
                 ScenarioId = "2d-flick-grid",
+                ParticipantId = _participantId,
                 StartedUtc = _startedUtc,
+                RandomSeed = _plan?.Seed,
+                LatinSquareRow = _plan?.LatinSquareRow,
+                StudyId = _plan?.StudyId,
+                IsPilot = _plan?.IsPilot ?? false,
+                ExclusionReason = _pointerConfinementExclusionReason,
+                GainWindowMilliseconds = _plan?.GainWindowMilliseconds,
+                Hardware = _hardware,
+                Display = new DisplayMetadata
+                {
+                    CanvasWidthPixels =
+                        SurfaceWidth * _sessionDisplayScaleFactor,
+                    CanvasHeightPixels =
+                        SurfaceHeight * _sessionDisplayScaleFactor
+                },
                 Trials = _trials.ToList()
             };
 
@@ -322,15 +996,55 @@ public sealed class LabViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// Ends a running session and discards its trials. Nothing is imported and
+    /// no exclusion tag is set: there is no data to tag. The block evaluation
+    /// window is closed before the canvas tears down, so restoring the cursor
+    /// and releasing capture during the abort cannot look like a confinement
+    /// failure.
+    /// </summary>
+    /// <returns>True when a running session was aborted.</returns>
+    public bool AbortSession()
+    {
+        // A capture being written is already on its way to import; aborting
+        // it would race the save instead of discarding a live block.
+        if (!_isRunning || _isSaving)
+        {
+            return false;
+        }
+
+        var sessionId = _sessionId;
+
+        _isBlockRunning = false;
+        Reset();
+
+        StatusMessage = $"Session {sessionId} aborted. Nothing was imported.";
+
+        UamTrace.Write($"Lab session aborted (session {sessionId}).");
+
+        return true;
+    }
+
     public void Reset()
     {
         _clock.Reset();
         _targets.Clear();
         _trials.Clear();
+        _plannedTrials.Clear();
+        _plannedBlocks.Clear();
+        _plan = null;
+        _hardware = null;
+        _participantId = null;
+        ClearPointerConfinement();
+        _canvasMapping = LabCanvasMapping.ForCanvas(
+            _surfaceWidth,
+            _surfaceHeight);
         Targets.Clear();
         _currentIndex = 0;
         _previousEndMs = 0;
-        _previousPoint = new LabPoint(CanvasWidth / 2, CanvasHeight / 2);
+        _previousPoint = new LabPoint(
+            _surfaceWidth / 2,
+            _surfaceHeight / 2);
         _sessionId = string.Empty;
         _lastResult = null;
         IsRunning = false;
@@ -338,6 +1052,17 @@ public sealed class LabViewModel : ObservableObject
         ErrorMessage = string.Empty;
 
         OnPropertyChanged(nameof(CurrentTarget));
+        OnPropertyChanged(nameof(TargetCount));
+        OnPropertyChanged(nameof(BlockCount));
+        OnPropertyChanged(nameof(IsProtocolSession));
+        OnPropertyChanged(nameof(IsPilotSession));
+        OnPropertyChanged(nameof(IsPointerConfinementActive));
+        OnPropertyChanged(nameof(DroppedPointerEvents));
+        OnPropertyChanged(nameof(HasPointerConfinementWarning));
+        OnPropertyChanged(nameof(PointerConfinementWarning));
+        OnPropertyChanged(nameof(SessionId));
+        OnPropertyChanged(nameof(IsScrollLocked));
+        OnPropertyChanged(nameof(CanAbortSession));
         RaiseTargetChanged();
         RaiseProgressChanged();
         OnPropertyChanged(nameof(TrialCount));
@@ -345,10 +1070,29 @@ public sealed class LabViewModel : ObservableObject
         OnPropertyChanged(nameof(HitRateText));
     }
 
+    private LabPlannedBlock? CurrentBlock
+    {
+        get
+        {
+            if (_currentIndex < 0 || _currentIndex >= _plannedTrials.Count)
+            {
+                return null;
+            }
+
+            return _plannedBlocks.TryGetValue(
+                _plannedTrials[_currentIndex].BlockIndex,
+                out var block)
+                ? block
+                : null;
+        }
+    }
+
     private double _previousEndMs;
 
     private void RaiseTargetChanged()
     {
+        OnPropertyChanged(nameof(CurrentTarget));
+        OnPropertyChanged(nameof(CurrentMappedTarget));
         OnPropertyChanged(nameof(CurrentTargetX));
         OnPropertyChanged(nameof(CurrentTargetY));
         OnPropertyChanged(nameof(CurrentTargetDiameter));
@@ -357,12 +1101,21 @@ public sealed class LabViewModel : ObservableObject
         OnPropertyChanged(nameof(HasCurrentTarget));
         OnPropertyChanged(nameof(IsComplete));
         OnPropertyChanged(nameof(IsIdle));
+        OnPropertyChanged(nameof(CurrentConditionLabel));
+        OnPropertyChanged(nameof(CurrentGainLabel));
+        OnPropertyChanged(nameof(CurrentAppliedGains));
+        OnPropertyChanged(nameof(CurrentGainWindowMilliseconds));
+        OnPropertyChanged(nameof(IsConditionVisible));
+        OnPropertyChanged(nameof(IsGainValuesVisible));
+        OnPropertyChanged(nameof(CurrentBlockNumber));
         RaiseCommandState();
     }
 
     private void RaiseProgressChanged()
     {
         OnPropertyChanged(nameof(ProgressText));
+        OnPropertyChanged(nameof(TargetCount));
+        OnPropertyChanged(nameof(CurrentBlockNumber));
         OnPropertyChanged(nameof(IsComplete));
         OnPropertyChanged(nameof(IsIdle));
         RaiseCommandState();

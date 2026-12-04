@@ -41,7 +41,9 @@ public enum ObservationValidationCode
     AcquisitionTimeOutlier,
     TimestampTooOld,
     TimestampInFuture,
-    UndefinedMovementKind
+    UndefinedMovementKind,
+    UndefinedCondition,
+    UndefinedStudyPhase
 }
 
 public sealed record ObservationValidationResult
@@ -157,6 +159,16 @@ public sealed class ObservationValidator
         if (!Enum.IsDefined(observation.MovementKind))
         {
             codes.Add(ObservationValidationCode.UndefinedMovementKind);
+        }
+
+        if (!Enum.IsDefined(observation.Condition))
+        {
+            codes.Add(ObservationValidationCode.UndefinedCondition);
+        }
+
+        if (!Enum.IsDefined(observation.StudyPhase))
+        {
+            codes.Add(ObservationValidationCode.UndefinedStudyPhase);
         }
 
         return new ObservationValidationResult { Codes = codes };

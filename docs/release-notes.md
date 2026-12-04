@@ -1,5 +1,19 @@
 # Release notes
 
+## Unreleased — Aimlabs replay research
+
+- Added `UAM.Research aimlabs-replay`, a structural decoder for the packed
+  float32 arrays found in Aimlabs replays. It classifies camera, target-track
+  and scalar `(time[], value[])` pairs and reports byte ranges it cannot map.
+- Added the target-endpoint/camera-position track fit from the research notes,
+  including median angular error and within-3°/within-6° fractions.
+- Added optional companion-JSON metadata parsing and a best-effort canonical
+  document writer. The document is not imported: Aimlabs remains
+  `Research` / `PermissionRequested`, and shot events, hit flags and signed
+  endpoint error are still undecoded.
+- Documented the decoder and open questions in
+  `docs/research/aimlabs-replay.md`.
+
 ## v0.3 — canonical imports and UAM Lab
 
 - Added the canonical `TrainingDocument` envelope (`schemaVersion` 1.0) with

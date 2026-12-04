@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace UAM.Core.Models;
 
 public enum MovementKind
@@ -27,6 +29,9 @@ public sealed record TrainingObservation
 
     public required string ScenarioId { get; init; }
 
+    /// <summary>Study participant id; null for legacy and non-study data.</summary>
+    public string? ParticipantId { get; init; }
+
     public DateTime TimestampUtc { get; init; }
 
     /// <summary>
@@ -49,4 +54,66 @@ public sealed record TrainingObservation
     public bool Hit { get; init; }
 
     public MovementKind MovementKind { get; init; }
+
+    /// <summary>
+    /// Experimental condition. Legacy documents and rows are treated as the
+    /// baseline condition A.
+    /// </summary>
+    public StudyCondition Condition { get; init; } = StudyConditions.Default;
+
+    public StudyPhase StudyPhase { get; init; } = StudyConditions.DefaultPhase;
+
+    /// <summary>True for the final A block of a session (written A').</summary>
+    public bool IsReturnToBaseline { get; init; }
+
+    /// <summary>Warm-up trials are recorded but never scored.</summary>
+    public bool IsWarmUp { get; init; }
+
+    public int BlockIndex { get; init; }
+
+    public int TrialIndex { get; init; }
+
+    public LabGainSet? AppliedGains { get; init; }
+
+    public string? GainsHash { get; init; }
+
+    public long? RandomSeed { get; init; }
+
+    public int? LatinSquareRow { get; init; }
+
+    /// <summary>Study identifier the row belongs to; null for legacy data.</summary>
+    public string? StudyId { get; init; }
+
+    /// <summary>Gain-selection window in milliseconds; null when not recorded.</summary>
+    public double? GainWindowMilliseconds { get; init; }
+
+    /// <summary>
+    /// Session-level exclusion tag repeated on every stored row so consumers
+    /// that read observations without their source document can still exclude
+    /// the session. It is not part of the canonical JSON: documents carry the
+    /// tag once at document level, and serialising it on every row would
+    /// change existing content hashes.
+    /// </summary>
+    [JsonIgnore]
+    public string? ExclusionReason { get; init; }
+
+    /// <summary>Distance from the trial start to the target centre.</summary>
+    public double? TargetDistancePixels { get; init; }
+
+    /// <summary>Target diameter in the same logical units as the canvas.</summary>
+    public double? TargetDiameterPixels { get; init; }
+}
+
+public static class TrainingObservationExtensions
+{
+    /// <summary>
+    /// True when the row carries a session-level exclusion tag. The row stays
+    /// stored for the record, but no page may fit a model on it.
+    /// </summary>
+    public static bool IsExcluded(this TrainingObservation observation)
+    {
+        ArgumentNullException.ThrowIfNull(observation);
+
+        return !string.IsNullOrWhiteSpace(observation.ExclusionReason);
+    }
 }

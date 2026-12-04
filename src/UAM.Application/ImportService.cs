@@ -18,6 +18,19 @@ public sealed class ProviderNotPermittedException : InvalidOperationException
     public ProviderDefinition Provider { get; }
 }
 
+/// <summary>
+/// Thrown when a document is tagged as pilot rehearsal data. Pilot sessions
+/// run before registration to rehearse the protocol; nothing they record is
+/// study data, so the import refuses it before touching the store.
+/// </summary>
+public sealed class PilotDataImportException : InvalidOperationException
+{
+    public PilotDataImportException(string message)
+        : base(message)
+    {
+    }
+}
+
 public sealed record ImportResult
 {
     public required ImportOutcome Outcome { get; init; }
@@ -104,6 +117,15 @@ public sealed class ImportService : IImportService
         ArgumentNullException.ThrowIfNull(document);
         ArgumentException.ThrowIfNullOrWhiteSpace(contentHash);
 
+        if (document.IsPilot)
+        {
+            throw new PilotDataImportException(
+                $"Document '{document.SourceSessionId}' is tagged as a pilot " +
+                "rehearsal, not study data. Pilot sessions run before " +
+                "registration and are never imported, whatever study id they " +
+                "claim; nothing was stored.");
+        }
+
         var provider = ProviderRegistry.Find(document.Provider)
             ?? throw new InvalidOperationException(
                 $"Unknown provider '{document.Provider}'.");
@@ -113,18 +135,22 @@ public sealed class ImportService : IImportService
             throw new ProviderNotPermittedException(provider);
         }
 
+        var block = ImportBlock.From(document);
+        document = TrainingDocumentJson.Prepare(document);
+
         var now = DateTime.UtcNow;
 
         await using var store = await _storeFactory.CreateAsync(cancellationToken);
 
+        // Identity is provider + source session + content hash. A document
+        // whose content changed is a new import, not a duplicate, even when it
+        // describes the same session and block as a previous one. Matching on
+        // session/block alone silently discarded corrected re-exports.
         var existing = await store.FindImportRecordAsync(
                 provider.Id,
                 document.SourceSessionId,
                 contentHash,
-                cancellationToken)
-            ?? await store.FindImportRecordBySessionAsync(
-                provider.Id,
-                document.SourceSessionId,
+                block,
                 cancellationToken)
             ?? await store.FindImportRecordByHashAsync(
                 contentHash,
@@ -148,44 +174,70 @@ public sealed class ImportService : IImportService
             };
         }
 
-        var save = await store.SaveObservationsAsync(
+        var record = new ImportRecord
+        {
+            Id = $"imp_{Guid.NewGuid():N}",
+            Provider = provider.Id,
+            SourceSessionId = document.SourceSessionId,
+            Condition = document.Condition,
+            StudyPhase = document.StudyPhase,
+            IsReturnToBaseline = document.IsReturnToBaseline,
+            BlockIndex = document.BlockIndex,
+            StudyId = document.StudyId,
+            GainWindowMilliseconds = document.GainWindowMilliseconds,
+            ContentHash = contentHash,
+            CaptureMethod = document.CaptureMethod,
+            ObservationCount = 0,
+            FirstImportedAtUtc = now,
+            LastImportedAtUtc = now,
+            ImportCount = 1
+        };
+
+        // The rows and their provenance record commit together. A failure to
+        // write the record cannot leave observations that the next import
+        // would duplicate.
+        var save = await store.SaveImportAsync(
             document.Observations,
+            record,
             cancellationToken);
 
         if (save.SavedCount == 0)
         {
+            if (save.RejectedCount > 0)
+            {
+                return new ImportResult
+                {
+                    Outcome = ImportOutcome.Rejected,
+                    Document = document,
+                    SavedCount = 0,
+                    RejectedCount = save.RejectedCount,
+                    Detail =
+                        "No observation in the document passed validation, so " +
+                        "nothing was stored."
+                };
+            }
+
+            // The content hash was new, but every row already exists (for
+            // example the file was analysed with --save first). Provenance is
+            // still recorded; nothing is counted twice.
             return new ImportResult
             {
-                Outcome = ImportOutcome.Rejected,
+                Outcome = ImportOutcome.Duplicate,
                 Document = document,
+                Record = record,
                 SavedCount = 0,
-                RejectedCount = save.RejectedCount,
+                RejectedCount = 0,
                 Detail =
-                    "No observation in the document passed validation, so " +
-                    "nothing was stored."
+                    "Every observation in this document is already stored. " +
+                    "No observations were written again."
             };
         }
-
-        var record = await store.AddImportRecordAsync(
-            new ImportRecord
-            {
-                Id = $"imp_{Guid.NewGuid():N}",
-                Provider = provider.Id,
-                SourceSessionId = document.SourceSessionId,
-                ContentHash = contentHash,
-                CaptureMethod = document.CaptureMethod,
-                ObservationCount = save.SavedCount,
-                FirstImportedAtUtc = now,
-                LastImportedAtUtc = now,
-                ImportCount = 1
-            },
-            cancellationToken);
 
         return new ImportResult
         {
             Outcome = ImportOutcome.Imported,
             Document = document,
-            Record = record,
+            Record = record with { ObservationCount = save.SavedCount },
             SavedCount = save.SavedCount,
             RejectedCount = save.RejectedCount,
             Detail =

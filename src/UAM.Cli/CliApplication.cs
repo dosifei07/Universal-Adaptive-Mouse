@@ -62,6 +62,18 @@ internal static class CliApplication
             Console.Error.WriteLine($"error: {exception.Message}");
             return 1;
         }
+        catch (PilotDataImportException exception)
+        {
+            Console.Error.WriteLine($"error: {exception.Message}");
+            return 1;
+        }
+        catch (InvalidOperationException exception)
+        {
+            // Unknown providers and other expected import/analysis refusals
+            // reach the user as an error line, not an unhandled stack trace.
+            Console.Error.WriteLine($"error: {exception.Message}");
+            return 1;
+        }
         catch (TrainingDocumentVersionException exception)
         {
             Console.Error.WriteLine($"error: {exception.Message}");

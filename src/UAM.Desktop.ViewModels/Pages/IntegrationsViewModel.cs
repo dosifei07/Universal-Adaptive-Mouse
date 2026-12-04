@@ -28,11 +28,23 @@ public sealed class IntegrationsViewModel : PageViewModelBase
 
     public IntegrationsViewModel(
         ILabSessionService? labService,
-        IProviderHealthService? healthService)
+        IProviderHealthService? healthService,
+        FrozenLabGains? frozenGains = null,
+        PilotLabGains? pilotGains = null,
+        Func<StudyRegistration?>? registrationSource = null,
+        string? frozenGainsPath = null,
+        string? pilotGainsPath = null)
         : base(PageKey.Integrations)
     {
         _healthService = healthService;
         Lab = new LabViewModel(labService);
+        Study = new StudySessionViewModel(
+            Lab,
+            frozenGains: frozenGains,
+            pilotGains: pilotGains,
+            registrationSource: registrationSource,
+            frozenGainsPath: frozenGainsPath,
+            pilotGainsPath: pilotGainsPath);
 
         Providers =
         [
@@ -70,6 +82,9 @@ public sealed class IntegrationsViewModel : PageViewModelBase
     public ObservableCollection<ProviderStatusViewModel> Registry { get; } = [];
 
     public LabViewModel Lab { get; }
+
+    /// <summary>The v0.4 study session panel that drives <see cref="Lab"/>.</summary>
+    public StudySessionViewModel Study { get; }
 
     public AsyncRelayCommand RefreshCommand { get; }
 

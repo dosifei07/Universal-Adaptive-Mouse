@@ -1,0 +1,5 @@
+# Research artifacts are SHA-256 bound in the registration marker; keep the
+# bytes stable across platforms.
+research/** text eol=lf
+docs/research/** text eol=lf
+**/fixtures/** text eol=lf

@@ -7,15 +7,13 @@ using UAM.Desktop.ViewModels;
 namespace UAM.Desktop;
 
 /// <summary>
-/// Maps an estimate's tone and bias magnitude to a display brush. This is a
-/// presentation concern only; it never changes analysis values.
+/// Maps an estimate's tone and bias magnitude to a display brush. Colours come
+/// from the active theme's heatmap tokens, so switching themes recolours the
+/// heatmap; this is a presentation concern only and never changes analysis
+/// values.
 /// </summary>
 public sealed class EstimateBrushConverter : IValueConverter
 {
-    private static readonly IBrush NoData = Brush("#EEF0F3");
-    private static readonly IBrush Insufficient = Brush("#F4E7C3");
-    private static readonly IBrush Centered = Brush("#D8EFDF");
-
     public object Convert(
         object? value,
         Type targetType,
@@ -36,17 +34,17 @@ public sealed class EstimateBrushConverter : IValueConverter
                 intensity = speed.Intensity;
                 break;
             default:
-                return NoData;
+                return ThemeBrush("HeatmapNoDataBrush", "#ECEEF3");
         }
 
         return tone switch
         {
-            HeatmapTone.NoData => NoData,
-            HeatmapTone.Insufficient => Insufficient,
-            HeatmapTone.Centered => Centered,
-            HeatmapTone.Overshoot => Blend(0xC0, 0x39, 0x2B, intensity),
-            HeatmapTone.Undershoot => Blend(0x25, 0x63, 0xAE, intensity),
-            _ => NoData
+            HeatmapTone.NoData => ThemeBrush("HeatmapNoDataBrush", "#ECEEF3"),
+            HeatmapTone.Insufficient => ThemeBrush("HeatmapInsufficientBrush", "#F6E7C0"),
+            HeatmapTone.Centered => ThemeBrush("HeatmapCenteredBrush", "#D6EEDD"),
+            HeatmapTone.Overshoot => Tint("HeatmapOvershootBrush", "#C0392B", intensity),
+            HeatmapTone.Undershoot => Tint("HeatmapUndershootBrush", "#2563AE", intensity),
+            _ => ThemeBrush("HeatmapNoDataBrush", "#ECEEF3")
         };
     }
 
@@ -59,15 +57,32 @@ public sealed class EstimateBrushConverter : IValueConverter
         throw new NotSupportedException();
     }
 
-    private static IBrush Blend(byte red, byte green, byte blue, double intensity)
+    private static IBrush Tint(string key, string fallback, double intensity)
     {
         var strength = Math.Clamp(intensity, 0.08, 1.0);
         var alpha = (byte)Math.Round(45 + (strength * 150));
-        return new SolidColorBrush(Color.FromArgb(alpha, red, green, blue));
+        var color = ThemeColor(key, fallback);
+
+        return new SolidColorBrush(Color.FromArgb(alpha, color.R, color.G, color.B));
     }
 
-    private static IBrush Brush(string hex)
+    private static IBrush ThemeBrush(string key, string fallback)
     {
-        return new SolidColorBrush(Color.Parse(hex));
+        return new SolidColorBrush(ThemeColor(key, fallback));
+    }
+
+    private static Color ThemeColor(string key, string fallback)
+    {
+        // Qualified: 'Application' alone resolves to the UAM.Application project.
+        var application = Avalonia.Application.Current;
+
+        if (application is not null &&
+            application.Resources.TryGetResource(key, null, out var value) &&
+            value is ISolidColorBrush brush)
+        {
+            return brush.Color;
+        }
+
+        return Color.Parse(fallback);
     }
 }

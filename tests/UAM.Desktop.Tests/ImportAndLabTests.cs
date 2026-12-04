@@ -1,3 +1,4 @@
+using System.Text.Json;
 using UAM.Application;
 using UAM.Core.Models;
 using UAM.Core.Serialization;
@@ -87,6 +88,16 @@ public sealed class ImportAndLabTests : IDisposable
     }
 
     [Fact]
+    public void LegacyObservationArray_IsValidatedLikeACanonicalDocument()
+    {
+        var json = ObservationJson.SerializeMany(
+            [Observation("legacy-invalid", 0) with { MovementKind = (MovementKind)99 }]);
+
+        Assert.Throws<JsonException>(
+            () => TrainingDocumentJson.Deserialize(json));
+    }
+
+    [Fact]
     public void UnsupportedMajorVersion_IsRejected()
     {
         var json = TrainingDocumentJson.Serialize(Document("future-session"))
@@ -145,6 +156,93 @@ public sealed class ImportAndLabTests : IDisposable
 
         Assert.Equal(ImportOutcome.Imported, first.Outcome);
         Assert.Equal(ImportOutcome.Duplicate, second.Outcome);
+    }
+
+    [Fact]
+    public async Task ChangedContentForTheSameSession_IsImportedNotDiscarded()
+    {
+        var original = Document("session-corrected", 2);
+        var corrected = original with
+        {
+            Observations = original.Observations
+                .Select(x => x with { SignedErrorRatio = 0.25 })
+                .ToList()
+        };
+
+        var first = await _importService.ImportContentAsync(
+            TrainingDocumentJson.Serialize(original));
+        var second = await _importService.ImportContentAsync(
+            TrainingDocumentJson.Serialize(corrected));
+
+        Assert.Equal(ImportOutcome.Imported, first.Outcome);
+        Assert.Equal(ImportOutcome.Imported, second.Outcome);
+        Assert.Equal(2, second.SavedCount);
+
+        // Identity is provider + session + content hash, so the corrected export
+        // has its own provenance record rather than latching onto the first.
+        await using var store = new TrainingStore(_databasePath);
+        await store.InitializeAsync();
+
+        var records = await store.GetImportRecordsAsync();
+        Assert.Equal(2, records.Count);
+        Assert.NotEqual(
+            records[0].ContentHash,
+            records[1].ContentHash);
+    }
+
+    [Fact]
+    public async Task TaggedDocument_KeepsItsExclusionOnStoredObservations()
+    {
+        var document = Document("tagged-session", 3) with
+        {
+            ExclusionReason =
+                StudyExclusionReasons.PointerConfinementUnavailable
+        };
+
+        var json = TrainingDocumentJson.Serialize(document);
+        var result = await _importService.ImportContentAsync(json);
+
+        Assert.Equal(ImportOutcome.Imported, result.Outcome);
+
+        await using var store = new TrainingStore(_databasePath);
+        await store.InitializeAsync();
+
+        var rows = await store.LoadObservationsAsync();
+        Assert.Equal(3, rows.Count);
+        Assert.All(
+            rows,
+            row => Assert.Equal(
+                StudyExclusionReasons.PointerConfinementUnavailable,
+                row.ExclusionReason));
+
+        // The tag is still written once at document level, not on every row.
+        using var parsed = System.Text.Json.JsonDocument.Parse(json);
+        var observation = parsed.RootElement
+            .GetProperty("observations")[0];
+        Assert.False(observation.TryGetProperty("exclusionReason", out _));
+    }
+
+    [Fact]
+    public async Task OldDocumentWithoutAnExclusionField_ImportsWithItsHashUnchanged()
+    {
+        var json = TrainingDocumentJson.Serialize(
+            Document("old-session", 2));
+        var hash = TrainingDocumentJson.ComputeContentHash(json);
+
+        Assert.DoesNotContain("exclusionReason", json);
+
+        var result = await _importService.ImportContentAsync(json);
+
+        Assert.Equal(ImportOutcome.Imported, result.Outcome);
+        Assert.Equal(hash, result.Record!.ContentHash);
+        Assert.Null(result.Document.ExclusionReason);
+
+        await using var store = new TrainingStore(_databasePath);
+        await store.InitializeAsync();
+
+        Assert.All(
+            await store.LoadObservationsAsync(),
+            row => Assert.Null(row.ExclusionReason));
     }
 
     [Fact]

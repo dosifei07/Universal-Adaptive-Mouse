@@ -1,35 +1,45 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:UAM.Desktop.ViewModels"
+             xmlns:controls="using:UAM.Desktop.Controls"
              x:Class="UAM.Desktop.Views.Pages.SettingsView"
              x:DataType="vm:SettingsViewModel"
              x:CompileBindings="False">
 
     <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="24" Spacing="12">
+        <StackPanel Margin="30,24,30,32" Spacing="14">
 
-            <Button Content="Re-check database" Command="{Binding RefreshCommand}"
+            <Button Content="Re-check database" Classes="ghost" Command="{Binding RefreshCommand}"
                     HorizontalAlignment="Left" />
 
             <Border Classes="card">
-                <StackPanel Spacing="8">
-                    <TextBlock Text="Identity" FontWeight="SemiBold" />
-                    <Grid ColumnDefinitions="200,*">
-                        <TextBlock Classes="muted" Text="Player id" />
-                        <TextBlock Grid.Column="1" Text="{Binding PlayerId}" />
-                        <TextBlock Grid.Row="1" Classes="muted" Text="Approved by" />
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Appearance" FontSize="17" FontWeight="SemiBold" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="Themes restyle the whole application. The choice lasts until the app closes and never affects stored data." />
+                    <controls:ThemeSelector MaxWidth="360" HorizontalAlignment="Left" />
+                </StackPanel>
+            </Border>
+
+            <Border Classes="card">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Identity" FontSize="17" FontWeight="SemiBold" />
+                    <Grid ColumnDefinitions="200,*" RowDefinitions="Auto,Auto">
+                        <TextBlock Grid.Row="0" Grid.Column="0" Classes="muted" Text="Player id" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding PlayerId}" />
+                        <TextBlock Grid.Row="1" Grid.Column="0" Classes="muted" Text="Approved by" />
                         <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ApprovedBy}" />
                     </Grid>
                 </StackPanel>
             </Border>
 
             <Border Classes="card">
-                <StackPanel Spacing="8">
-                    <TextBlock Text="Local database" FontWeight="SemiBold" />
-                    <Grid ColumnDefinitions="200,*">
-                        <TextBlock Classes="muted" Text="Path" />
-                        <TextBlock Grid.Column="1" Text="{Binding DatabasePath}" TextWrapping="Wrap" />
-                        <TextBlock Grid.Row="1" Classes="muted" Text="Status" />
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Local database" FontSize="17" FontWeight="SemiBold" />
+                    <Grid ColumnDefinitions="200,*" RowDefinitions="Auto,Auto">
+                        <TextBlock Grid.Row="0" Grid.Column="0" Classes="muted" Text="Path" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding DatabasePath}" TextWrapping="Wrap" />
+                        <TextBlock Grid.Row="1" Grid.Column="0" Classes="muted" Text="Status" />
                         <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding DatabaseStatus}"
                                    FontWeight="SemiBold" />
                     </Grid>
@@ -39,34 +49,35 @@
             </Border>
 
             <WrapPanel>
-                <Border Classes="card" Width="170" Margin="0,0,10,10">
-                    <StackPanel>
-                        <TextBlock Classes="muted" Text="Sessions" />
+                <Border Classes="card" Width="168" Margin="0,0,12,12">
+                    <StackPanel Spacing="2">
+                        <TextBlock Classes="caption" Text="SESSIONS" LetterSpacing="0.7" />
                         <TextBlock Classes="metric" Text="{Binding SessionCountText}" />
                     </StackPanel>
                 </Border>
-                <Border Classes="card" Width="170" Margin="0,0,10,10">
-                    <StackPanel>
-                        <TextBlock Classes="muted" Text="Observations" />
+                <Border Classes="card" Width="168" Margin="0,0,12,12">
+                    <StackPanel Spacing="2">
+                        <TextBlock Classes="caption" Text="OBSERVATIONS" LetterSpacing="0.7" />
                         <TextBlock Classes="metric" Text="{Binding ObservationCountText}" />
                     </StackPanel>
                 </Border>
-                <Border Classes="card" Width="170" Margin="0,0,10,10">
-                    <StackPanel>
-                        <TextBlock Classes="muted" Text="Games" />
+                <Border Classes="card" Width="168" Margin="0,0,12,12">
+                    <StackPanel Spacing="2">
+                        <TextBlock Classes="caption" Text="GAMES" LetterSpacing="0.7" />
                         <TextBlock Classes="metric" Text="{Binding GameCountText}" />
                     </StackPanel>
                 </Border>
-                <Border Classes="card" Width="170" Margin="0,0,10,10">
-                    <StackPanel>
-                        <TextBlock Classes="muted" Text="Profiles" />
+                <Border Classes="card" Width="168" Margin="0,0,12,12">
+                    <StackPanel Spacing="2">
+                        <TextBlock Classes="caption" Text="PROFILES" LetterSpacing="0.7" />
                         <TextBlock Classes="metric" Text="{Binding ProfileCountText}" />
                     </StackPanel>
                 </Border>
-                <Border Classes="card" Width="170" Margin="0,0,10,10">
-                    <StackPanel>
-                        <TextBlock Classes="muted" Text="Pending review" />
-                        <TextBlock Classes="metric" Text="{Binding PendingApprovalCountText}" />
+                <Border Classes="card" Width="168" Margin="0,0,12,12">
+                    <StackPanel Spacing="2">
+                        <TextBlock Classes="caption" Text="PENDING REVIEW" LetterSpacing="0.7" />
+                        <TextBlock Classes="metric" Text="{Binding PendingApprovalCountText}"
+                                   Foreground="{DynamicResource AccentBrush}" />
                     </StackPanel>
                 </Border>
             </WrapPanel>

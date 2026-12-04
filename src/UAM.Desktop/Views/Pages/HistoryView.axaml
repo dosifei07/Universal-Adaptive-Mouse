@@ -6,29 +6,29 @@
              x:CompileBindings="False">
 
     <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="24" Spacing="12">
+        <StackPanel Margin="30,24,30,32" Spacing="14">
 
             <WrapPanel>
-                <Button Content="Refresh" Command="{Binding RefreshCommand}" Margin="0,0,8,0" />
+                <Button Content="Refresh" Classes="ghost" Command="{Binding RefreshCommand}" Margin="0,0,8,0" />
                 <ComboBox Width="190" PlaceholderText="All games"
                           ItemsSource="{Binding Games}"
                           SelectedItem="{Binding SelectedGame, Mode=TwoWay}" Margin="0,0,8,0" />
                 <ComboBox Width="190" PlaceholderText="All scenarios"
                           ItemsSource="{Binding Scenarios}"
                           SelectedItem="{Binding SelectedScenario, Mode=TwoWay}" Margin="0,0,8,0" />
-                <Button Content="Clear filters" Command="{Binding ClearFiltersCommand}" />
+                <Button Content="Clear filters" Classes="ghost" Command="{Binding ClearFiltersCommand}" />
             </WrapPanel>
 
             <WrapPanel>
-                <Border Classes="card" Width="200" Margin="0,0,10,10">
-                    <StackPanel>
-                        <TextBlock Classes="muted" Text="Visible sessions" />
+                <Border Classes="card" Width="196" Margin="0,0,12,12">
+                    <StackPanel Spacing="2">
+                        <TextBlock Classes="caption" Text="VISIBLE SESSIONS" LetterSpacing="0.7" />
                         <TextBlock Classes="metric" Text="{Binding SessionCountText}" />
                     </StackPanel>
                 </Border>
-                <Border Classes="card" Width="200" Margin="0,0,10,10">
-                    <StackPanel>
-                        <TextBlock Classes="muted" Text="Observations" />
+                <Border Classes="card" Width="196" Margin="0,0,12,12">
+                    <StackPanel Spacing="2">
+                        <TextBlock Classes="caption" Text="OBSERVATIONS" LetterSpacing="0.7" />
                         <TextBlock Classes="metric" Text="{Binding ObservationTotalText}" />
                     </StackPanel>
                 </Border>
@@ -46,22 +46,22 @@
                 </StackPanel>
             </Border>
 
-            <Border Classes="card" Padding="0">
+            <Border Classes="card flush">
                 <StackPanel>
-                    <Grid ColumnDefinitions="2*,1.4*,1.4*,1.2*,1*,1.2*" Margin="14,10"
-                          Background="#EFF1F5">
-                        <TextBlock Text="Session" FontWeight="SemiBold" />
-                        <TextBlock Grid.Column="1" Text="Game" FontWeight="SemiBold" />
-                        <TextBlock Grid.Column="2" Text="Scenario" FontWeight="SemiBold" />
-                        <TextBlock Grid.Column="3" Text="Started" FontWeight="SemiBold" />
-                        <TextBlock Grid.Column="4" Text="Duration" FontWeight="SemiBold" />
-                        <TextBlock Grid.Column="5" Text="Observations" FontWeight="SemiBold" />
+                    <Grid ColumnDefinitions="2*,1.4*,1.4*,1.2*,1*,1.2*" Margin="18,12"
+                          Background="{DynamicResource TableHeaderBrush}">
+                        <TextBlock Classes="caption" Text="SESSION" FontWeight="SemiBold" />
+                        <TextBlock Grid.Column="1" Classes="caption" Text="GAME" FontWeight="SemiBold" />
+                        <TextBlock Grid.Column="2" Classes="caption" Text="SCENARIO" FontWeight="SemiBold" />
+                        <TextBlock Grid.Column="3" Classes="caption" Text="STARTED" FontWeight="SemiBold" />
+                        <TextBlock Grid.Column="4" Classes="caption" Text="DURATION" FontWeight="SemiBold" />
+                        <TextBlock Grid.Column="5" Classes="caption" Text="OBSERVATIONS" FontWeight="SemiBold" />
                     </Grid>
 
                     <ItemsControl ItemsSource="{Binding Sessions}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Grid ColumnDefinitions="2*,1.4*,1.4*,1.2*,1*,1.2*" Margin="14,8">
+                                <Grid ColumnDefinitions="2*,1.4*,1.4*,1.2*,1*,1.2*" Margin="18,10">
                                     <TextBlock Text="{Binding SessionId}" TextTrimming="CharacterEllipsis" />
                                     <TextBlock Grid.Column="1" Text="{Binding GameId}" />
                                     <TextBlock Grid.Column="2" Text="{Binding ScenarioId}" />

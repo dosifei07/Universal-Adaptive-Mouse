@@ -58,8 +58,15 @@ public sealed class DashboardService : IDashboardService
         await using var store = await _storeFactory.CreateAsync(cancellationToken);
 
         var counts = await store.GetDataCountsAsync(cancellationToken);
-        var observations = await store.LoadObservationsAsync(
-            cancellationToken: cancellationToken);
+
+        // A tagged session stays stored, but it must not contribute to an
+        // estimate. The observation total is the usable count for the same
+        // reason, so an entirely tagged database reads as empty here.
+        var observations = (await store.LoadObservationsAsync(
+                cancellationToken: cancellationToken))
+            .Where(x => !x.IsExcluded())
+            .ToList();
+
         var model = _analyzer.Analyze(_options.PlayerId, observations);
 
         var pending = await store.GetRecommendationsAsync(
@@ -71,7 +78,7 @@ public sealed class DashboardService : IDashboardService
         return new DashboardSummary
         {
             SessionCount = counts.SessionCount,
-            ObservationCount = counts.ObservationCount,
+            ObservationCount = observations.Count,
             GameCount = counts.GameCount,
             ProfileCount = counts.ApprovedProfileCount,
             PendingApprovalCount = counts.PendingRecommendationCount,

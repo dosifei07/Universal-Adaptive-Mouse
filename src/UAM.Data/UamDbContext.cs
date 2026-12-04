@@ -32,6 +32,8 @@ public sealed class UamDbContext : DbContext
         session.Property(x => x.SessionId).HasMaxLength(200);
         session.Property(x => x.GameId).HasMaxLength(200);
         session.Property(x => x.ScenarioId).HasMaxLength(200);
+        session.Property(x => x.ParticipantId).HasMaxLength(100);
+        session.Property(x => x.StudyId).HasMaxLength(100);
         session.HasIndex(x => x.LastObservationUtc);
         session.HasIndex(x => x.GameId);
 
@@ -41,9 +43,17 @@ public sealed class UamDbContext : DbContext
         observation.Property(x => x.SessionId).HasMaxLength(200);
         observation.Property(x => x.GameId).HasMaxLength(200);
         observation.Property(x => x.ScenarioId).HasMaxLength(200);
+        observation.Property(x => x.ParticipantId).HasMaxLength(100);
         observation.Property(x => x.MovementKind).HasConversion<int>();
+        observation.Property(x => x.Condition).HasConversion<int>();
+        observation.Property(x => x.StudyPhase).HasConversion<int>();
+        observation.Property(x => x.GainsHash).HasMaxLength(64);
+        observation.Property(x => x.StudyId).HasMaxLength(100);
+        observation.Property(x => x.ExclusionReason).HasMaxLength(100);
         observation.HasIndex(x => new { x.SessionId, x.GameId });
         observation.HasIndex(x => new { x.GameId, x.TimestampUtc });
+        observation.HasIndex(x => new { x.Condition, x.StudyPhase });
+        observation.HasIndex(x => new { x.SessionId, x.BlockIndex });
         observation
             .HasOne(x => x.Session)
             .WithMany(x => x.Observations)
@@ -76,6 +86,9 @@ public sealed class UamDbContext : DbContext
         importRecord.Property(x => x.Id).HasMaxLength(64);
         importRecord.Property(x => x.Provider).HasMaxLength(200);
         importRecord.Property(x => x.SourceSessionId).HasMaxLength(200);
+        importRecord.Property(x => x.StudyId).HasMaxLength(100);
+        importRecord.Property(x => x.Condition).HasConversion<int>();
+        importRecord.Property(x => x.StudyPhase).HasConversion<int>();
         importRecord.Property(x => x.ContentHash).HasMaxLength(64);
         importRecord.Property(x => x.CaptureMethod).HasMaxLength(100);
         importRecord
@@ -83,6 +96,10 @@ public sealed class UamDbContext : DbContext
             {
                 x.Provider,
                 x.SourceSessionId,
+                x.Condition,
+                x.StudyPhase,
+                x.IsReturnToBaseline,
+                x.BlockIndex,
                 x.ContentHash
             })
             .IsUnique();

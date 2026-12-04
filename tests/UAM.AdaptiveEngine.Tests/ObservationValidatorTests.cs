@@ -202,6 +202,28 @@ public sealed class ObservationValidatorTests
     }
 
     [Fact]
+    public void UndefinedConditionOrPhase_IsRejected()
+    {
+        var validator = CreateValidator();
+
+        var condition = validator.Validate(TestData.Observation() with
+        {
+            Condition = (StudyCondition)99
+        });
+        var phase = validator.Validate(TestData.Observation() with
+        {
+            StudyPhase = (StudyPhase)99
+        });
+
+        Assert.Contains(
+            ObservationValidationCode.UndefinedCondition,
+            condition.Codes);
+        Assert.Contains(
+            ObservationValidationCode.UndefinedStudyPhase,
+            phase.Codes);
+    }
+
+    [Fact]
     public void MultipleProblems_AreAllReported()
     {
         var validator = CreateValidator();

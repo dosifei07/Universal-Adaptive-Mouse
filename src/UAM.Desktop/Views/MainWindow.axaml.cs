@@ -1,4 +1,6 @@
 using Avalonia.Controls;
+using UAM.Desktop.Theming;
+using UAM.Desktop.ViewModels;
 
 namespace UAM.Desktop.Views;
 
@@ -7,5 +9,26 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+
+        // Heatmap and speed-band tints come from a value converter, so they
+        // only pick up a new palette when the view is rebuilt. Rebuild the page
+        // content with the same view model: data and input state survive, only
+        // the visuals are recreated. A running Lab session is left alone
+        // because recreating its canvas would disturb pointer capture.
+        ThemeService.Instance.ThemeChanged += OnThemeChanged;
+    }
+
+    private void OnThemeChanged(object? sender, System.EventArgs e)
+    {
+        if (DataContext is MainViewModel { CurrentPage: IntegrationsViewModel integration } &&
+            integration.Lab.IsRunning)
+        {
+            return;
+        }
+
+        var content = PageHost.Content;
+
+        PageHost.Content = null;
+        PageHost.Content = content;
     }
 }

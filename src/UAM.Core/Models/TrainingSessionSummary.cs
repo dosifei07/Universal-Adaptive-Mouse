@@ -11,6 +11,12 @@ public sealed record TrainingSessionSummary
 
     public required string ScenarioId { get; init; }
 
+    public string? ParticipantId { get; init; }
+
+    public string? StudyId { get; init; }
+
+    public double? GainWindowMilliseconds { get; init; }
+
     public DateTime FirstObservationUtc { get; init; }
 
     public DateTime LastObservationUtc { get; init; }

@@ -1,0 +1,26 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="UAM.Desktop.Controls.ThemeSelector"
+             x:CompileBindings="False">
+
+    <StackPanel Spacing="6">
+        <TextBlock Text="THEME"
+                   FontSize="10" FontWeight="SemiBold" LetterSpacing="0.9"
+                   Foreground="{DynamicResource TextMutedBrush}" Margin="2,0,0,0" />
+        <ComboBox x:Name="ThemeBox" HorizontalAlignment="Stretch">
+            <ComboBox.ItemTemplate>
+                <DataTemplate>
+                    <StackPanel Spacing="1" Margin="0,3">
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                        <TextBlock Text="{Binding Description}" Classes="muted" FontSize="11" />
+                    </StackPanel>
+                </DataTemplate>
+            </ComboBox.ItemTemplate>
+            <ComboBox.SelectionBoxItemTemplate>
+                <DataTemplate>
+                    <TextBlock Text="{Binding Name}" />
+                </DataTemplate>
+            </ComboBox.SelectionBoxItemTemplate>
+        </ComboBox>
+    </StackPanel>
+</UserControl>

@@ -1,3 +1,5 @@
+using UAM.Core.Models;
+
 namespace UAM.Data.Entities;
 
 /// <summary>
@@ -11,6 +13,18 @@ public sealed class ImportRecordEntity
     public string Provider { get; set; } = "";
 
     public string SourceSessionId { get; set; } = "";
+
+    public StudyCondition Condition { get; set; } = StudyConditions.Default;
+
+    public StudyPhase StudyPhase { get; set; } = StudyConditions.DefaultPhase;
+
+    public bool IsReturnToBaseline { get; set; }
+
+    public int BlockIndex { get; set; }
+
+    public string? StudyId { get; set; }
+
+    public double? GainWindowMilliseconds { get; set; }
 
     public string ContentHash { get; set; } = "";
 

@@ -23,6 +23,9 @@ coverage.*.xml
 *.sqlite3
 uam.db
 
+# Local pilot gain files; the frozen study gains stay tracked
+docs/research/*-pilot-gains.json
+
 # OS
 .DS_Store
 Thumbs.db

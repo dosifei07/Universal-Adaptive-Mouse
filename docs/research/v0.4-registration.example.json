@@ -1,0 +1,14 @@
+{
+  "studyId": "uam-v0.4",
+  "registeredAtUtc": "2026-12-01T00:00:00Z",
+  "registrationCommit": "<hash of the commit that registers the protocol>",
+  "protocolSha256": "<sha256 of docs/research/v0.4-protocol.md>",
+  "thresholdsSha256": "<sha256 of the capture-gate thresholds file>",
+  "analysisScriptSha256": "<sha256 of research/analysis/analyze.py>",
+  "analysisConfigSha256": "<sha256 of research/analysis/config.example.json>",
+  "fixturesSha256": {
+    "research/analysis/fixtures/known_effect.json": "<sha256>",
+    "research/analysis/fixtures/zero_effect.json": "<sha256>",
+    "research/analysis/fixtures/negative_control.json": "<sha256>"
+  }
+}
