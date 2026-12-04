@@ -3,7 +3,7 @@
 Status: **research only**. Aimlabs remains `Research` /
 `PermissionRequested` in the provider registry, so replay data is **not**
 imported or stored. The tooling below decodes files the user already has and
-writes reports or a best-effort canonical document for inspection.
+writes reports or a research document for inspection.
 
 ## What the decoder accepts
 
@@ -27,10 +27,24 @@ classifies them:
 - **camera**: the longest `(time[], vec3[])` pair;
 - **target tracks**: the other `(time[], vec3[])` pairs, with broad camera-like
   ranges excluded;
-- **scalar series**: `(time[], float[])` pairs such as running accuracy or
-  score;
+- **scalar series**: `(time[], float[])` pairs of unknown meaning;
 - **unknown ranges**: bytes not owned by any recognised array. They are
   reported rather than guessed at.
+
+The camera rule is still a heuristic. The report records every competing
+`(time[], vec3[])` candidate, the winner, and why it won, and always keeps a
+warning that the identity has not been independently validated. When two
+candidates have the same length, the fallback order (earliest time offset) is
+used and reported. Inspection of the observed replay found no additional
+structural marker (value ranges, monotonicity or column count) that reliably
+separated camera orientation from target tracks, so length remains the
+fallback rather than a proof of identity.
+
+Scalar series are reported as *unidentified*. Their packed-array layout and
+time arrays are described, but no gameplay meaning is assigned from their
+numeric ranges. In the observed real replay the two series have ranges
+`8-3598` (integer-valued) and `0.1429-0.8000`; neither is proven to be score,
+accuracy, progress or anything else.
 
 ## Command
 
@@ -38,22 +52,69 @@ classifies them:
 UAM.Research aimlabs-replay <replay.avro> \
   [--metadata <session.json>] \
   [--report <report.json>] \
-  [--document <training-document.json>] \
+  [--document <research-document.json>] \
   [--session <id>] [--scenario <name>] \
   [--start-utc <iso8601>] [--pixels-per-degree <n>] \
   [--no-track-fit]
 ```
 
 - `--report` writes the full structural report: every detected array, every
-  time/value pair, camera/target/scalar classification, scalar ranges, unknown
-  byte ranges, movement samples, warnings, and the track-fit result.
-- `--document` writes a canonical `TrainingDocument` from the recovered camera
-  stream. It is provider `aimlabs` and capture method
-  `aimlabs-replay-camera`. The document is written to disk but **not**
-  imported, because the provider terms gate still refuses Aimlabs.
+  time/value pair, camera/target/scalar classification, camera selection
+  diagnostics, scalar ranges, unknown byte ranges, movement samples, warnings,
+  and the track-fit result.
+- `--document` writes an **Aimlabs research document**, not a canonical
+  `TrainingDocument`. It is provider `aimlabs` with capture method
+  `aimlabs-replay-camera`. It is written to disk but **not** imported, because
+  the provider terms gate still refuses Aimlabs.
 - `--metadata` reads the companion JSON and reports known session fields
-  without merging statistics that have different definitions (for example
-  `hitsTotal` and `bodyshots` are preserved separately).
+  without merging statistics that may have different definitions.
+
+## Companion metadata
+
+Statistics may be top-level, nested under `metadata.raw.performanceData`, or
+expressed as named entries such as:
+
+```json
+{ "name": "Shots", "value": 5999 }
+```
+
+The reader handles direct properties, scalar wrappers (`{"value": 5999}`) and
+name/value arrays. It preserves all source values separately. Missing metrics
+stay unavailable (`null` / `?`) and are never replaced with zero.
+
+Known metrics are `shots`, `hits`, `misses`, `accuracy`, `kills`, `targets`,
+`damage`, `timePerKill`, `bodyshots` and `headshots`. The CLI reports `?` for
+any metric the companion file does not provide.
+
+If the source statistics disagree, both values are kept and a consistency
+warning is emitted. For example, a real replay reports `hits = 1480`,
+`bodyshots = 1487` and `headshots = 0`. The tooling does not reconcile those
+numbers: the fields may use different definitions, so the apparent
+inconsistency is documented instead of silently corrected.
+
+## Movement observations
+
+Each movement sample is a decoded camera-stream delta, not a verified gameplay
+trial. A sample records:
+
+- `sampleIndex`: ordinal within the decoded movement list;
+- `replayTimeSeconds`: seconds from task/replay start;
+- optional `timestampUtc`: present **only** when the caller supplies
+  `--start-utc`;
+- `deltaSeconds`, yaw/pitch deltas, direction and angular speed;
+- a provisional degrees-to-pixels speed bridge;
+- movement classification (`microCorrection`, `tracking`, or `flick`).
+
+The replay decoder does not recover shot events. Therefore a research
+observation leaves `hit`, `signedErrorRatio` and `trialIndex` as `null` and
+states `outcomeStatus: "unknown"` / `signedErrorStatus: "unavailable"`.
+Unknown outcomes are never written as `hit = false`, and unavailable signed
+error is never written as `0`. `trialIndex` is null because the samples have no
+established gameplay-trial identity; `sampleIndex` does not claim to be one.
+
+Wall-clock time is also not invented. Without `--start-utc` the document has no
+`sessionStartUtc`; it carries replay-relative time only. With `--start-utc`,
+that explicit start is recorded and per-sample UTC timestamps derive from it.
 
 ## Track fit
 
@@ -74,6 +135,9 @@ Read the result as the research notes describe:
 - under about 10°: weak fit, one convention is probably wrong;
 - over about 10°: the last target sample is probably not a kill/end aim point.
 
+A plausible fit does not prove the camera selection or the endpoint
+hypothesis; it is supporting evidence only.
+
 ## What is recovered
 
 Recovered today:
@@ -82,8 +146,10 @@ Recovered today:
 - camera orientation samples and per-sample view rotation;
 - direction of view movement and angular speed (degrees per second, **not**
   mouse pixels per second);
-- candidate target tracks and scalar progress series;
-- companion session statistics.
+- candidate target tracks and camera-selection diagnostics;
+- candidate scalar series, explicitly unidentified;
+- companion session statistics, including nested performance data;
+- unknown byte ranges with offsets and lengths.
 
 Not recovered yet:
 
@@ -91,21 +157,19 @@ Not recovered yet:
 - hit/miss flags;
 - target spawn/despawn events;
 - the signed endpoint error needed by UAM's directional model;
-- the relationship between the scalar progress series and the companion JSON
-  totals.
-
-The converted observations therefore set `signedErrorRatio` to `0`, `hit` to
-`false`, and record in the document's capture payload that shot events, hit
-flags and signed endpoint error are still undecoded. The speed field is a
-provisional degrees-per-second-to-pixel bridge controlled by
-`--pixels-per-degree` (default `1`); it is not a measured mouse speed until
-FOV, resolution and DPI are known.
+- gameplay-trial identity;
+- the meaning of the scalar progress series and their relationship to the
+  companion JSON totals;
+- the meaning of the 73,308 unmapped bytes in 122 ranges in the observed
+  replay.
 
 ## Next experiments
 
-1. Compare the scalar series minima with the companion JSON accuracy and score.
+1. Compare scalar-series shapes with companion JSON totals, but only as
+   hypothesis generation; do not label them until evidence is conclusive.
 2. Find the record shape after the camera stream that contains shot/hit events.
 3. Fit target positions into screen space once camera position, FOV and target
    size are known.
-4. Only then derive `signedErrorRatio` and hit flags for canonical import.
+4. Only then derive signed error, hit flags and trial identity for any future
+   canonical import.
 5. Validate reconstructed movement against the Aimlabs replay viewer.

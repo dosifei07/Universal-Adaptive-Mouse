@@ -103,31 +103,140 @@ public sealed class AimlabsReplayTests : IDisposable
     }
 
     [Fact]
-    public void Converter_BuildsNeutralObservationsAndStatesWhatIsUndecoded()
+    public void Converter_LeavesUnknownOutcomeAndTrialIdentityUnavailable()
     {
         var report = AimlabsReplayDecoder.ReadFile(WriteFixture());
 
-        var document = AimlabsReplayConverter.ToTrainingDocument(report);
+        var document = AimlabsReplayConverter.ToResearchDocument(report);
 
         Assert.Equal(ProviderRegistry.Aimlabs, document.Provider);
         Assert.Equal("aimlabs-replay-camera", document.CaptureMethod);
         Assert.Equal(30, document.Observations.Count);
+        Assert.Null(document.SessionStartUtc);
         Assert.All(document.Observations, observation =>
         {
-            Assert.Equal("aimlabs", observation.GameId);
-            Assert.Equal(0, observation.SignedErrorRatio);
-            Assert.False(observation.Hit);
+            Assert.Null(observation.Hit);
+            Assert.Null(observation.SignedErrorRatio);
+            Assert.Null(observation.TrialIndex);
+            Assert.Null(observation.TimestampUtc);
+            Assert.Equal(AimlabsOutcomeStatus.Unknown, observation.OutcomeStatus);
+            Assert.Equal(
+                AimlabsOutcomeStatus.Unavailable,
+                observation.SignedErrorStatus);
             Assert.InRange(observation.DirectionDegrees, 0, 360);
-            Assert.True(observation.AcquisitionTimeMs > 0);
+            Assert.True(observation.DeltaSeconds > 0);
+            Assert.True(observation.ReplayTimeSeconds >= 0);
         });
 
-        Assert.NotNull(document.Capture);
-        var decoded = document.Capture!.Value
-            .GetProperty("decoded");
-        Assert.True(decoded.GetProperty("cameraOrientation").GetBoolean());
-        Assert.False(decoded.GetProperty("shotEvents").GetBoolean());
-        Assert.False(decoded.GetProperty("hitOrMiss").GetBoolean());
-        Assert.False(decoded.GetProperty("signedEndpointError").GetBoolean());
+        Assert.Equal(
+            Enumerable.Range(0, document.Observations.Count),
+            document.Observations.Select(x => x.SampleIndex));
+        Assert.Contains("replay-relative", document.TimeBasis);
+        Assert.Contains("trialIndex is null", document.TrialIndexBasis);
+        Assert.Contains("PermissionRequested", document.ImportStatus);
+    }
+
+    [Fact]
+    public void Converter_UsesOnlyAnExplicitSessionStartAsWallClockTime()
+    {
+        var report = AimlabsReplayDecoder.ReadFile(WriteFixture());
+        var start = new DateTime(2026, 3, 4, 5, 6, 7, DateTimeKind.Utc);
+
+        var document = AimlabsReplayConverter.ToResearchDocument(
+            report,
+            new AimlabsReplayConversionOptions { StartUtc = start });
+
+        Assert.Equal(start, document.SessionStartUtc);
+        Assert.All(document.Observations, observation =>
+            Assert.Equal(
+                start.AddSeconds(observation.ReplayTimeSeconds),
+                observation.TimestampUtc));
+    }
+
+    [Fact]
+    public void Converter_RefusesToFabricateACanonicalTrainingDocument()
+    {
+        var report = AimlabsReplayDecoder.ReadFile(WriteFixture());
+
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => AimlabsReplayConverter.ToTrainingDocument(report));
+
+        Assert.Contains("hit/miss", exception.Message);
+        Assert.Contains("ToResearchDocument", exception.Message);
+    }
+
+    [Fact]
+    public void CameraSelection_ReportsCompetingCandidatesAndStaysHeuristic()
+    {
+        var report = AimlabsReplayDecoder.ReadFile(WriteFixture());
+
+        Assert.NotNull(report.CameraSelection);
+        var selection = report.CameraSelection!;
+        Assert.True(selection.IsHeuristic);
+        Assert.Equal(report.Camera!.TimeOffset, selection.TimeOffset);
+        Assert.True(selection.Candidates.Count > 1);
+        Assert.Single(selection.Candidates, x => x.Selected);
+        Assert.Contains("heuristic", selection.Reason);
+        Assert.Contains(
+            report.Warnings,
+            warning => warning.Contains(
+                "Camera selection is heuristic",
+                StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void CameraSelection_WithEqualLengthCandidatesKeepsTheFallbackOrder()
+    {
+        var path = WriteAmbiguousCameraFixture();
+
+        var report = AimlabsReplayDecoder.ReadFile(path);
+
+        Assert.NotNull(report.CameraSelection);
+        var selection = report.CameraSelection!;
+        Assert.True(selection.IsHeuristic);
+        Assert.Equal(2, selection.Candidates.Count);
+        Assert.Equal(
+            selection.Candidates.Min(x => x.TimeOffset),
+            selection.TimeOffset);
+        Assert.Contains("from 2 candidates", selection.Reason);
+    }
+
+    [Fact]
+    public void ScalarSeries_RemainExplicitlyUnidentified()
+    {
+        var report = AimlabsReplayDecoder.ReadFile(WriteFixture());
+
+        Assert.Equal(2, report.ScalarSeries.Count);
+        Assert.All(report.ScalarSeries, scalar =>
+        {
+            Assert.Equal(1, scalar.Stride);
+            Assert.True(scalar.Count > 0);
+            Assert.True(scalar.IsNonDecreasingTime);
+            Assert.Single(scalar.Components);
+            Assert.Contains("unidentified", scalar.Interpretation);
+        });
+    }
+
+    [Fact]
+    public void UnknownRanges_CoverTheHeaderAndTailWithoutDiscardingBytes()
+    {
+        var path = WriteFixture();
+        var length = new FileInfo(path).Length;
+
+        var report = AimlabsReplayDecoder.ReadFile(path);
+
+        Assert.NotEmpty(report.UnknownRanges);
+        Assert.All(report.UnknownRanges, range =>
+        {
+            Assert.True(range.Start >= 0);
+            Assert.True(range.Length > 0);
+            Assert.True(range.EndExclusive <= length);
+        });
+        Assert.Contains(report.UnknownRanges, range =>
+            range.Start == 0 && range.Length == 20);
+        Assert.Equal(
+            length,
+            report.UnknownRanges.Max(x => x.EndExclusive));
     }
 
     [Fact]
@@ -177,13 +286,235 @@ public sealed class AimlabsReplayTests : IDisposable
             .GetProperty("targetTracks")
             .GetArrayLength());
 
-        var document = TrainingDocumentJson.Deserialize(
+        using var documentJson = JsonDocument.Parse(
             await File.ReadAllTextAsync(documentPath));
+        var root = documentJson.RootElement;
 
-        Assert.Equal(ProviderRegistry.Aimlabs, document.Provider);
-        Assert.Equal("aimlabs-test", document.SourceSessionId);
-        Assert.Equal("task-test", document.Observations[0].ScenarioId);
-        Assert.Equal(30, document.Observations.Count);
+        Assert.Equal("aimlabs-replay-research", root
+            .GetProperty("kind")
+            .GetString());
+        Assert.Equal(ProviderRegistry.Aimlabs, root
+            .GetProperty("provider")
+            .GetString());
+        Assert.Equal("aimlabs-test", root
+            .GetProperty("sourceSessionId")
+            .GetString());
+        Assert.Equal(
+            JsonValueKind.Null,
+            root.GetProperty("sessionStartUtc").ValueKind);
+
+        var observations = root.GetProperty("observations");
+        Assert.Equal(30, observations.GetArrayLength());
+        Assert.Equal("task-test", root
+            .GetProperty("scenarioId")
+            .GetString());
+        Assert.Equal(
+            JsonValueKind.Null,
+            observations[0].GetProperty("hit").ValueKind);
+        Assert.Equal(
+            JsonValueKind.Null,
+            observations[0].GetProperty("signedErrorRatio").ValueKind);
+        Assert.Equal(
+            JsonValueKind.Null,
+            observations[0].GetProperty("trialIndex").ValueKind);
+        Assert.Equal(
+            JsonValueKind.Null,
+            observations[0].GetProperty("timestampUtc").ValueKind);
+    }
+
+    [Fact]
+    public void Metadata_ReadsNestedNamedPerformanceEntries()
+    {
+        var metadata = AimlabsSessionMetadata.FromJson(
+            """
+            {
+              "metadata": {
+                "task": "Strafeswitch Elite S2",
+                "raw": {
+                  "performanceData": [
+                    { "name": "Shots", "value": 5999 },
+                    { "name": "Hits", "value": 1480 },
+                    { "name": "Misses", "value": 4519 },
+                    { "name": "Accuracy", "value": 24.679 },
+                    { "name": "Kills", "value": 32 },
+                    { "name": "Targets", "value": 37 },
+                    { "name": "Damage", "value": 220 },
+                    { "name": "Time per kill", "value": 1.7873 },
+                    { "name": "Bodyshots", "value": 1487 },
+                    { "name": "Headshots", "value": 0 }
+                  ]
+                }
+              }
+            }
+            """);
+
+        Assert.Equal("Strafeswitch Elite S2", metadata.TaskName);
+        Assert.Equal(5999, metadata.Shots);
+        Assert.Equal(1480, metadata.Hits);
+        Assert.Equal(4519, metadata.Misses);
+        Assert.Equal(24.679, metadata.Accuracy);
+        Assert.Equal(32, metadata.Kills);
+        Assert.Equal(37, metadata.Targets);
+        Assert.Equal(220, metadata.Damage);
+        Assert.Equal(1.7873, metadata.TimePerKill);
+        Assert.Equal(1487, metadata.Bodyshots);
+        Assert.Equal(0, metadata.Headshots);
+        Assert.True(metadata.HasPerformanceData);
+
+        Assert.Contains(
+            metadata.ConsistencyWarnings,
+            warning => warning.Contains("bodyshots", StringComparison.Ordinal) &&
+                       warning.Contains("hits", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Metadata_ReadsNestedPerformanceObjectsAndKeepsMissingFieldsNull()
+    {
+        var metadata = AimlabsSessionMetadata.FromJson(
+            """
+            {
+              "metadata": {
+                "raw": {
+                  "performanceData": {
+                    "shots": 100,
+                    "hits": 25,
+                    "accuracy": { "value": 25.0 },
+                    "kills": { "statistic": 4 }
+                  }
+                }
+              }
+            }
+            """);
+
+        Assert.Equal(100, metadata.Shots);
+        Assert.Equal(25, metadata.Hits);
+        Assert.Equal(25, metadata.Accuracy);
+        Assert.Equal(4, metadata.Kills);
+        Assert.Null(metadata.Misses);
+        Assert.Null(metadata.Targets);
+        Assert.Null(metadata.Damage);
+        Assert.Null(metadata.TimePerKill);
+        Assert.Null(metadata.Bodyshots);
+        Assert.Null(metadata.Headshots);
+        Assert.True(metadata.HasPerformanceData);
+        Assert.Empty(metadata.ConsistencyWarnings);
+    }
+
+    [Fact]
+    public void CliMetadataSummary_ShowsAvailableValuesAndQuestionMarks()
+    {
+        var metadata = AimlabsSessionMetadata.FromJson(
+            """
+            {
+              "task": "Strafeswitch Elite S2",
+              "performanceData": {
+                "shots": 5999,
+                "hits": 1480,
+                "misses": 4519,
+                "accuracy": 24.679,
+                "kills": 32,
+                "targets": 37,
+                "bodyshots": 1487,
+                "headshots": 0
+              }
+            }
+            """);
+
+        var lines = ResearchApplication.FormatAimlabsMetadata(metadata);
+
+        Assert.Contains(lines, line => line.Contains("Strafeswitch Elite S2"));
+        Assert.Contains(lines, line => line.Contains("shots:") &&
+                                       line.Contains("5999"));
+        Assert.Contains(lines, line => line.Contains("hits:") &&
+                                       line.Contains("1480"));
+        Assert.Contains(lines, line => line.Contains("accuracy:") &&
+                                       line.Contains("24.679"));
+        Assert.Contains(lines, line => line.Contains("bodyshots:") &&
+                                       line.Contains("1487"));
+        Assert.Contains(lines, line => line.Contains("damage:") &&
+                                       line.Contains("?"));
+        Assert.Contains(lines, line => line.Contains("time/kill:") &&
+                                       line.Contains("?"));
+        Assert.Contains(lines, line => line.StartsWith(
+            "warning:",
+            StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Metadata_PrefersPerformanceDataOverAmbientDuplicateKeys()
+    {
+        var metadata = AimlabsSessionMetadata.FromJson(
+            """
+            {
+              "shots": 0,
+              "accuracy": 0,
+              "metadata": {
+                "raw": {
+                  "performanceData": {
+                    "shots": 5999,
+                    "accuracy": 24.679
+                  }
+                }
+              }
+            }
+            """);
+
+        Assert.Equal(5999, metadata.Shots);
+        Assert.Equal(24.679, metadata.Accuracy);
+    }
+
+    [Fact]
+    public void Metadata_WithNoPerformanceBlockLeavesAllMetricsUnavailable()
+    {
+        var metadata = AimlabsSessionMetadata.FromJson(
+            """{ "task": "Strafeswitch Elite S2" }""");
+
+        Assert.Equal("Strafeswitch Elite S2", metadata.TaskName);
+        Assert.False(metadata.HasPerformanceData);
+        Assert.Null(metadata.Shots);
+        Assert.Null(metadata.Hits);
+        Assert.Null(metadata.Accuracy);
+        Assert.Null(metadata.Kills);
+        Assert.Null(metadata.Misses);
+        Assert.Null(metadata.Targets);
+        Assert.Null(metadata.Damage);
+        Assert.Null(metadata.TimePerKill);
+        Assert.Null(metadata.Bodyshots);
+        Assert.Null(metadata.Headshots);
+    }
+
+    [Fact]
+    public void Metadata_PreservesInconsistentSourceValuesInsteadOfReconciling()
+    {
+        var metadata = AimlabsSessionMetadata.FromJson(
+            """
+            {
+              "performanceData": {
+                "shots": 5999,
+                "hits": 1480,
+                "misses": 4519,
+                "accuracy": 24.679,
+                "kills": 32,
+                "targets": 37,
+                "damage": 220,
+                "timePerKill": 1.7873,
+                "bodyshots": 1487,
+                "headshots": 0
+              }
+            }
+            """);
+
+        Assert.Equal(1487, metadata.Bodyshots);
+        Assert.Equal(1480, metadata.Hits);
+        Assert.Equal(0, metadata.Headshots);
+        Assert.NotEqual(
+            metadata.Hits,
+            metadata.Bodyshots + metadata.Headshots);
+        Assert.Contains(
+            metadata.ConsistencyWarnings,
+            warning => warning.Contains(
+                "source values preserved unchanged",
+                StringComparison.Ordinal));
     }
 
     [Fact]
@@ -200,6 +531,32 @@ public sealed class AimlabsReplayTests : IDisposable
         Assert.True(found);
         Assert.Equal(3237, value);
         Assert.Equal(bytes.Length, next);
+    }
+
+    private string WriteAmbiguousCameraFixture()
+    {
+        var builder = new ReplayBuilder();
+        var times = Enumerable.Range(0, 12).Select(x => (float)x).ToArray();
+
+        for (var pair = 0; pair < 2; pair++)
+        {
+            var values = new float[times.Length * 3];
+
+            for (var index = 0; index < times.Length; index++)
+            {
+                values[index * 3] = (float)(pair * 90 + index);
+                values[index * 3 + 1] = (float)(index * 0.5);
+                values[index * 3 + 2] = pair;
+            }
+
+            builder.WritePair(times, values, 3);
+        }
+
+        var path = Path.Combine(
+            _directory,
+            $"ambiguous-{Guid.NewGuid():N}.avro");
+        File.WriteAllBytes(path, builder.ToArray());
+        return path;
     }
 
     private string WriteFixture()

@@ -522,7 +522,7 @@ public static class ResearchApplication
                     1.0,
                     "--pixels-per-degree");
 
-                var document = AimlabsReplayConverter.ToTrainingDocument(
+                var document = AimlabsReplayConverter.ToResearchDocument(
                     report,
                     new AimlabsReplayConversionOptions
                     {
@@ -534,11 +534,11 @@ public static class ResearchApplication
 
                 await WriteJsonAsync(
                     documentPath,
-                    TrainingDocumentJson.Serialize(document),
+                    JsonSerializer.Serialize(document, AimlabsJsonOptions),
                     cancellationToken);
 
                 Console.WriteLine(
-                    $"Training document: {Path.GetFullPath(documentPath)} " +
+                    $"Research document: {Path.GetFullPath(documentPath)} " +
                     $"({document.Observations.Count} observation(s))");
                 Console.WriteLine(
                     "Not imported: Aimlabs terms remain PermissionRequested.");
@@ -587,6 +587,20 @@ public static class ResearchApplication
             Console.WriteLine("Camera:          not found");
         }
 
+        if (report.CameraSelection is { } selection)
+        {
+            Console.WriteLine($"Camera basis:    {selection.Reason}");
+
+            foreach (var candidate in selection.Candidates
+                         .Where(x => !x.Selected)
+                         .Take(3))
+            {
+                Console.WriteLine(
+                    $"  competing:     offset {candidate.TimeOffset}, " +
+                    $"{candidate.Count} samples");
+            }
+        }
+
         Console.WriteLine($"Target tracks:   {report.TargetTracks.Count}");
         Console.WriteLine($"Scalar series:   {report.ScalarSeries.Count}");
         Console.WriteLine(
@@ -615,17 +629,11 @@ public static class ResearchApplication
         {
             Console.WriteLine();
             Console.WriteLine("Companion metadata:");
-            Console.WriteLine($"  task:     {metadata.TaskName ?? "(not found)"}");
-            Console.WriteLine(
-                $"  duration: {FormatNullable(metadata.DurationSeconds)} s");
-            Console.WriteLine(
-                $"  shots:    {FormatNullable(metadata.Shots)}");
-            Console.WriteLine(
-                $"  hits:     {FormatNullable(metadata.Hits)}");
-            Console.WriteLine(
-                $"  accuracy: {FormatNullable(metadata.Accuracy)}");
-            Console.WriteLine(
-                $"  kills:    {FormatNullable(metadata.Kills)}");
+
+            foreach (var line in FormatAimlabsMetadata(metadata))
+            {
+                Console.WriteLine(line);
+            }
         }
 
         if (report.ScalarSeries.Count > 0)
@@ -640,6 +648,8 @@ public static class ResearchApplication
                     $"  offset {scalar.TimeOffset}, {scalar.Count} samples, " +
                     $"range {range.Minimum:F4}-{range.Maximum:F4}" +
                     $"{(range.IsIntegerValued ? ", integer-valued" : string.Empty)}");
+                Console.WriteLine(
+                    $"    interpretation: {scalar.Interpretation}");
             }
 
             if (report.ScalarSeries.Count > 12)
@@ -655,16 +665,43 @@ public static class ResearchApplication
         }
     }
 
+    public static IReadOnlyList<string> FormatAimlabsMetadata(
+        AimlabsSessionMetadata metadata)
+    {
+        ArgumentNullException.ThrowIfNull(metadata);
+
+        var lines = new List<string>
+        {
+            $"  task:     {metadata.TaskName ?? "(not found)"}",
+            $"  duration: {FormatNullable(metadata.DurationSeconds)} s",
+            $"  shots:    {FormatNullable(metadata.Shots)}",
+            $"  hits:     {FormatNullable(metadata.Hits)}",
+            $"  misses:   {FormatNullable(metadata.Misses)}",
+            $"  accuracy: {FormatNullable(metadata.Accuracy)}",
+            $"  kills:    {FormatNullable(metadata.Kills)}",
+            $"  targets:  {FormatNullable(metadata.Targets)}",
+            $"  damage:   {FormatNullable(metadata.Damage)}",
+            $"  time/kill:{FormatNullable(metadata.TimePerKill)}",
+            $"  bodyshots:{FormatNullable(metadata.Bodyshots)}",
+            $"  headshots:{FormatNullable(metadata.Headshots)}"
+        };
+
+        lines.AddRange(metadata.ConsistencyWarnings
+            .Select(warning => $"warning: {warning}"));
+
+        return lines;
+    }
+
     private static string FormatNullable(double? value)
     {
         return value?.ToString("0.####", CultureInfo.InvariantCulture) ?? "?";
     }
 
-    private static DateTime ParseStartUtc(string? value)
+    private static DateTime? ParseStartUtc(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
-            return new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            return null;
         }
 
         if (!DateTime.TryParse(
@@ -1038,7 +1075,7 @@ public static class ResearchApplication
               UAM.Research aimlabs-replay <replay.avro>
                   [--metadata <session.json>]
                   [--report <report.json>]
-                  [--document <training-document.json>]
+                  [--document <research-document.json>]
                   [--session <id>] [--scenario <name>]
                   [--start-utc <iso8601>] [--pixels-per-degree <n>]
                   [--no-track-fit]
@@ -1067,7 +1104,8 @@ public static class ResearchApplication
             classifies the camera and target-track (time[], vec3[]) pairs,
             tests target endpoints against the camera stream, and reports
             byte ranges it cannot map. --report writes the structural report;
-            --document writes a best-effort canonical document. The document is
+            --document writes a research document with replay-relative times
+            and explicitly unknown hit, signed-error and trial values. It is
             never imported: the Aimlabs provider stays behind the terms gate.
             """);
     }

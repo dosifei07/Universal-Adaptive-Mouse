@@ -1,4 +1,3 @@
-using System.Text.Json;
 using UAM.Core.Models;
 
 namespace UAM.Research.Aimlabs;
@@ -10,18 +9,11 @@ public sealed record AimlabsReplayConversionOptions
     public string? ScenarioId { get; init; }
 
     /// <summary>
-    /// Fixed base timestamp used for replay-relative times. Aimlabs replays
-    /// carry seconds from task start, not wall-clock time, so the caller must
-    /// supply an actual session start when one is known.
+    /// Optional real session start supplied by the caller. When omitted the
+    /// document carries replay-relative seconds only; the converter never
+    /// invents a wall-clock date.
     /// </summary>
-    public DateTime StartUtc { get; init; } = new(
-        2000,
-        1,
-        1,
-        0,
-        0,
-        0,
-        DateTimeKind.Utc);
+    public DateTime? StartUtc { get; init; }
 
     /// <summary>
     /// Provisional scale from camera degrees per second to UAM's pixel-per-
@@ -41,11 +33,10 @@ public sealed record MovementKindTracking
 }
 
 /// <summary>
-/// Converts the recovered camera stream into the provider-neutral observation
-/// shape. This is a best-effort research conversion: direction and angular
-/// speed are recovered from the camera stream, but shot/hit events and the
-/// signed endpoint error have not been decoded from the replay. Those fields
-/// are therefore neutral and the provenance payload says so explicitly.
+/// Converts recovered camera samples into a research document. This is not a
+/// canonical <see cref="TrainingDocument"/>: the replay exposes no shot events,
+/// so hit/miss, signed endpoint error and trial identity are left null rather
+/// than filled with false/zero/default values.
 /// </summary>
 public static class AimlabsReplayConverter
 {
@@ -53,7 +44,7 @@ public static class AimlabsReplayConverter
 
     public const string CaptureMethod = "aimlabs-replay-camera";
 
-    public static TrainingDocument ToTrainingDocument(
+    public static AimlabsReplayDocument ToResearchDocument(
         AimlabsReplayReport report,
         AimlabsReplayConversionOptions? options = null)
     {
@@ -73,64 +64,121 @@ public static class AimlabsReplayConverter
             ?? report.Metadata?.TaskName
             ?? "aimlabs-replay";
 
-        var start = settings.StartUtc.Kind == DateTimeKind.Local
-            ? settings.StartUtc.ToUniversalTime()
-            : DateTime.SpecifyKind(settings.StartUtc, DateTimeKind.Utc);
-
+        var sessionStart = NormalizeUtc(settings.StartUtc);
         var observations = report.Movement
-            .Select((sample, index) => new TrainingObservation
+            .Select((sample, index) => new AimlabsReplayObservation
             {
-                SessionId = sessionId,
-                GameId = GameId,
-                ScenarioId = scenarioId,
-                TimestampUtc = start.AddSeconds(sample.TimeSeconds),
+                SampleIndex = index,
+                ReplayTimeSeconds = sample.TimeSeconds,
+                TimestampUtc = sessionStart?.AddSeconds(sample.TimeSeconds),
+                DeltaSeconds = sample.DeltaSeconds,
+                YawDeltaDegrees = sample.YawDeltaDegrees,
+                PitchDeltaDegrees = sample.PitchDeltaDegrees,
                 DirectionDegrees = sample.DirectionDegrees,
-                SpeedPixelsPerSecond =
-                    sample.AngularSpeedDegreesPerSecond * settings.PixelsPerDegree,
-                SignedErrorRatio = 0,
-                AcquisitionTimeMs = sample.DeltaSeconds * 1000,
-                Hit = false,
+                AngularSpeedDegreesPerSecond =
+                    sample.AngularSpeedDegreesPerSecond,
+                ProvisionalSpeedPixelsPerSecond =
+                    sample.AngularSpeedDegreesPerSecond *
+                    settings.PixelsPerDegree,
                 MovementKind = ClassifyMovement(sample, settings.TrackingKind),
-                BlockIndex = 0,
-                TrialIndex = index
+                Hit = null,
+                SignedErrorRatio = null,
+                TrialIndex = null,
+                OutcomeStatus = AimlabsOutcomeStatus.Unknown,
+                SignedErrorStatus = AimlabsOutcomeStatus.Unavailable
             })
             .ToList();
 
-        var capture = JsonSerializer.SerializeToElement(new
-        {
-            source = "aimlabs-replay",
-            file = report.FilePath,
-            cameraSamples = report.Camera?.Count,
-            targetTracks = report.TargetTracks.Count,
-            trackFit = report.TrackFit,
-            metadata = report.Metadata?.Raw,
-            warnings = report.Warnings,
-            decoded = new
-            {
-                cameraOrientation = true,
-                targetTracks = report.TargetTracks.Count > 0,
-                movementDirection = true,
-                angularSpeed = true,
-                shotEvents = false,
-                hitOrMiss = false,
-                signedEndpointError = false
-            },
-            units = new
-            {
-                direction = "degrees counter-clockwise from screen right",
-                speed = "camera angular degrees per second multiplied by " +
-                        $"pixelsPerDegree={settings.PixelsPerDegree}",
-                time = "seconds from task start"
-            }
-        });
+        var metadata = report.Metadata;
 
-        return new TrainingDocument
+        return new AimlabsReplayDocument
         {
             Provider = ProviderRegistry.Aimlabs,
             CaptureMethod = CaptureMethod,
             SourceSessionId = sessionId,
+            ScenarioId = scenarioId,
+            TaskName = metadata?.TaskName,
+            SessionStartUtc = sessionStart,
+            TimeBasis = sessionStart is null
+                ? "replay-relative seconds from task start; no wall-clock " +
+                  "session timestamp was supplied or invented"
+                : "observation timestamps derive from the explicit " +
+                  "--start-utc session start supplied by the caller",
+            TrialIndexBasis =
+                "no gameplay-trial identity is decoded; trialIndex is null and " +
+                "sampleIndex only orders decoded movement samples",
+            PixelsPerDegree = settings.PixelsPerDegree,
+            ImportStatus =
+                "not imported; Aimlabs remains Research / PermissionRequested",
+            SourceFile = Path.GetFileName(report.FilePath),
+            Performance = metadata is null
+                ? null
+                : new
+                {
+                    metadata.Shots,
+                    metadata.Hits,
+                    metadata.Misses,
+                    metadata.Accuracy,
+                    metadata.Kills,
+                    metadata.Targets,
+                    metadata.Damage,
+                    metadata.TimePerKill,
+                    metadata.Bodyshots,
+                    metadata.Headshots
+                },
+            MetadataRaw = metadata?.Raw,
+            MetadataWarnings = metadata?.ConsistencyWarnings ?? [],
             Observations = observations,
-            Capture = capture
+            CameraSelection = report.CameraSelection,
+            ScalarSeries = report.ScalarSeries,
+            UnknownRanges = report.UnknownRanges,
+            Warnings = report.Warnings,
+            TrackFit = report.TrackFit,
+            Decoded = new
+            {
+                cameraOrientation = report.Camera is not null,
+                targetTracks = report.TargetTracks.Count > 0,
+                movementDirection = report.Movement.Count > 0,
+                angularSpeed = report.Movement.Count > 0,
+                scalarMeaning = false,
+                shotEvents = false,
+                hitOrMiss = false,
+                signedEndpointError = false,
+                trialIdentity = false
+            }
+        };
+    }
+
+    /// <summary>
+    /// Canonical import is intentionally unavailable from replay movement
+    /// samples. Callers must use <see cref="ToResearchDocument"/> until shot
+    /// events and trial identity are decoded and validated.
+    /// </summary>
+    public static TrainingDocument ToTrainingDocument(
+        AimlabsReplayReport report,
+        AimlabsReplayConversionOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+
+        throw new InvalidOperationException(
+            "An Aimlabs replay cannot be converted to canonical training " +
+            "observations: hit/miss outcomes, signed endpoint error and trial " +
+            "identity are not decoded. Use ToResearchDocument and keep the " +
+            "result as research data.");
+    }
+
+    private static DateTime? NormalizeUtc(DateTime? value)
+    {
+        if (value is null)
+        {
+            return null;
+        }
+
+        return value.Value.Kind switch
+        {
+            DateTimeKind.Utc => value.Value,
+            DateTimeKind.Local => value.Value.ToUniversalTime(),
+            _ => DateTime.SpecifyKind(value.Value, DateTimeKind.Utc)
         };
     }
 

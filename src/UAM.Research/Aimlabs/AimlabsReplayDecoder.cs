@@ -54,11 +54,20 @@ public static class AimlabsReplayDecoder
         var series = FindSeries(arrays, settings, data.Length);
         var warnings = new List<string>();
 
-        var camera = FindCamera(series, warnings);
+        var camera = FindCamera(series, warnings, out var cameraSelection);
         var targets = FindTargetTracks(series, camera, warnings);
         var scalars = series
             .Where(x => x.Kind == AimlabsSeriesKind.Scalar)
             .ToList();
+        var unknownRanges = FindUnknownRanges(arrays, data.Length);
+
+        if (unknownRanges.Count > 0)
+        {
+            warnings.Add(
+                $"{unknownRanges.Sum(x => x.Length)} byte(s) in " +
+                $"{unknownRanges.Count} range(s) remain unmapped; their field " +
+                "meanings are not inferred.");
+        }
 
         AimlabsTrackFitResult? fit = null;
 
@@ -105,9 +114,10 @@ public static class AimlabsReplayDecoder
                 }))
                 .ToList(),
             Camera = camera is null ? null : SummarizeSeries(camera),
+            CameraSelection = cameraSelection,
             TargetTracks = targets.Select(SummarizeSeries).ToList(),
             ScalarSeries = scalars.Select(SummarizeSeries).ToList(),
-            UnknownRanges = FindUnknownRanges(arrays, data.Length),
+            UnknownRanges = unknownRanges,
             TrackFit = fit,
             Metadata = metadata,
             Movement = movement,
@@ -332,13 +342,18 @@ public static class AimlabsReplayDecoder
 
     private static AimlabsSeries? FindCamera(
         IReadOnlyList<AimlabsSeries> series,
-        List<string> warnings)
+        List<string> warnings,
+        out AimlabsCameraSelection? selection)
     {
         var candidates = series
-            .Where(x => x.Values.Stride == 3 && IsTimeline(x.Time, new AimlabsReplayDecodeOptions()))
+            .Where(x =>
+                x.Values.Stride == 3 &&
+                IsTimeline(x.Time, new AimlabsReplayDecodeOptions()))
             .OrderByDescending(x => x.Count)
             .ThenBy(x => x.Time.Offset)
             .ToList();
+
+        selection = null;
 
         if (candidates.Count == 0)
         {
@@ -347,10 +362,42 @@ public static class AimlabsReplayDecoder
         }
 
         var camera = candidates[0] with { Kind = AimlabsSeriesKind.Camera };
+        var runnerUp = candidates.Count > 1 ? candidates[1] : null;
 
-        warnings.Add(
-            $"Camera chosen as the longest (time[], vec3[]) pair " +
-            $"({camera.Count} samples at offset {camera.Time.Offset}).");
+        var reason = candidates.Count == 1
+            ? $"Only (time[], vec3[]) pair found ({camera.Count} samples at " +
+              $"offset {camera.Time.Offset}); camera identity remains a " +
+              "structural assumption."
+            : $"Selected the longest (time[], vec3[]) pair ({camera.Count} " +
+              $"samples at offset {camera.Time.Offset}) from " +
+              $"{candidates.Count} candidates; the next longest has " +
+              $"{runnerUp!.Count} samples at offset {runnerUp.Time.Offset}. " +
+              "Length is a heuristic and does not prove camera identity.";
+
+        selection = new AimlabsCameraSelection
+        {
+            TimeOffset = camera.Time.Offset,
+            ValueOffset = camera.Values.Offset,
+            Count = camera.Count,
+            IsHeuristic = true,
+            Reason = reason,
+            Candidates = candidates
+                .Select(candidate => new AimlabsCameraCandidate
+                {
+                    TimeOffset = candidate.Time.Offset,
+                    ValueOffset = candidate.Values.Offset,
+                    Count = candidate.Count,
+                    Components = Enumerable.Range(0, candidate.Values.Stride)
+                        .Select(component => SummarizeComponent(
+                            candidate.Values,
+                            component))
+                        .ToList(),
+                    Selected = candidate.Time.Offset == camera.Time.Offset
+                })
+                .ToList()
+        };
+
+        warnings.Add($"Camera selection is heuristic: {reason}");
 
         return camera;
     }
