@@ -14,7 +14,8 @@ public sealed class ProviderStatusViewModel
         ProviderDefinition provider,
         ProviderHealth health,
         string detail,
-        ProviderAuthorization? authorization = null)
+        ProviderAuthorization? authorization = null,
+        IProviderAuthorizationStore? authorizationStore = null)
     {
         ArgumentNullException.ThrowIfNull(provider);
 
@@ -22,7 +23,8 @@ public sealed class ProviderStatusViewModel
         Health = health;
         Detail = detail;
         Authorization = authorization ??
-            ProviderAuthorizationRegistry.Find(provider.Id);
+            (authorizationStore ?? CodeDefinedProviderAuthorizationStore.Instance)
+                .Find(provider.Id);
     }
 
     public ProviderDefinition Provider { get; }
@@ -47,7 +49,8 @@ public sealed class ProviderStatusViewModel
 
     public ProviderAuthorizationState AuthorizationState =>
         ProviderAuthorizationPolicy.EffectiveState(
-            Authorization,
+            Id,
+            EffectiveAuthorization,
             DateTime.UtcNow);
 
     public string AuthorizationStateText => AuthorizationState switch
@@ -68,26 +71,37 @@ public sealed class ProviderStatusViewModel
     };
 
     public string AuthorizedScopesText =>
-        FormatScopes(Authorization?.AuthorizedScopes(DateTime.UtcNow));
+        FormatScopes(EffectiveAuthorization?.AuthorizedScopes(DateTime.UtcNow));
 
     public string PendingScopesText =>
-        FormatScopes(Authorization?.PendingScopes(DateTime.UtcNow));
+        FormatScopes(EffectiveAuthorization?.PendingScopes(DateTime.UtcNow));
+
+    /// <summary>
+    /// Scopes whose grant has passed its expiry. Shown separately so a mixed
+    /// active/expired record never hides the scopes that are no longer live.
+    /// </summary>
+    public string ExpiredScopesText =>
+        FormatScopes(EffectiveAuthorization?.ExpiredScopes(DateTime.UtcNow));
+
+    /// <summary>Scopes whose grant was withdrawn.</summary>
+    public string RevokedScopesText =>
+        FormatScopes(EffectiveAuthorization?.RevokedScopes(DateTime.UtcNow));
 
     public string AuthorizationEvidenceText =>
-        FormatEvidence(Authorization);
+        FormatEvidence(EffectiveAuthorization);
 
     public string ReviewDueText
     {
         get
         {
-            if (Authorization is null)
+            if (EffectiveAuthorization is null)
             {
                 return "Review due: not recorded";
             }
 
             var dates = Enum.GetValues<ProviderPermissionScope>()
-                .Select(scope => Authorization.Scope(scope).ReviewDueAtUtc)
-                .Append(Authorization.ReviewDueAtUtc)
+                .Select(scope => EffectiveAuthorization.Scope(scope).ReviewDueAtUtc)
+                .Append(EffectiveAuthorization.ReviewDueAtUtc)
                 .Where(x => x is not null)
                 .Select(x => x!.Value)
                 .ToList();
@@ -156,12 +170,17 @@ public sealed class ProviderStatusViewModel
 
     public string Summary => $"{Name} · {HealthText} · {TermsText}";
 
-    public static ProviderStatusViewModel FromDefinition(ProviderDefinition provider)
+    public static ProviderStatusViewModel FromDefinition(
+        ProviderDefinition provider,
+        IProviderAuthorizationStore? authorizationStore = null)
     {
         ArgumentNullException.ThrowIfNull(provider);
 
-        var authorization = ProviderAuthorizationRegistry.Find(provider.Id);
+        var store = authorizationStore ??
+            CodeDefinedProviderAuthorizationStore.Instance;
+        var authorization = store.Find(provider.Id);
         var canImport = ProviderAuthorizationPolicy.IsAuthorized(
+            provider.Id,
             authorization,
             ProviderPermissionScope.CanonicalTrainingImport,
             DateTime.UtcNow);
@@ -180,7 +199,8 @@ public sealed class ProviderStatusViewModel
             provider,
             health,
             provider.Description,
-            authorization);
+            authorization,
+            store);
     }
 
     public static ProviderStatusViewModel FromSnapshot(ProviderStatusSnapshot snapshot)
@@ -193,10 +213,22 @@ public sealed class ProviderStatusViewModel
             snapshot.Authorization);
     }
 
+    /// <summary>
+    /// The record only when it belongs to this provider. A record for another
+    /// provider is treated as no record at all; it never authorizes this one
+    /// and never falls back to a static grant.
+    /// </summary>
+    private ProviderAuthorization? EffectiveAuthorization =>
+        Authorization is not null &&
+        ProviderAuthorizationPolicy.IsSameProvider(Id, Authorization.ProviderId)
+            ? Authorization
+            : null;
+
     private bool IsAuthorized(ProviderPermissionScope scope)
     {
         return ProviderAuthorizationPolicy.IsAuthorized(
-            Authorization,
+            Id,
+            EffectiveAuthorization,
             scope,
             DateTime.UtcNow);
     }

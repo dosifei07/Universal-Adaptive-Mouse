@@ -130,7 +130,7 @@ public sealed class ProviderAuthorizationTests
     [Fact]
     public async Task MissingAuthorization_BlocksCanonicalImport()
     {
-        using var fixture = new ImportFixture(_ => null);
+        using var fixture = new ImportFixture(new StubAuthorizationStore());
 
         var exception = await Assert.ThrowsAsync<ProviderNotAuthorizedException>(
             () => fixture.Import(Document("missing-authorization")));
@@ -138,6 +138,53 @@ public sealed class ProviderAuthorizationTests
         Assert.Equal(
             ProviderPermissionScope.CanonicalTrainingImport,
             exception.Scope);
+        Assert.Equal(
+            ProviderAuthorizationState.NotEstablished,
+            exception.State);
+        await fixture.AssertStoreEmpty();
+    }
+
+    [Fact]
+    public async Task AuthorizationForAnotherProvider_BlocksImportBeforeWrites()
+    {
+        // H1: a valid, live grant for Aimlabs must never authorize a
+        // canonical-json document, even though the injected record is itself
+        // internally consistent.
+        var aimlabsGrant = GrantAllScopes(
+            ProviderAuthorizationRegistry.Get(ProviderRegistry.Aimlabs));
+
+        Assert.True(aimlabsGrant.IsAuthorized(
+            ProviderPermissionScope.CanonicalTrainingImport,
+            DateTime.UtcNow));
+
+        using var fixture = new ImportFixture(
+            new StubAuthorizationStore(aimlabsGrant));
+
+        var exception = await Assert.ThrowsAsync<ProviderNotAuthorizedException>(
+            () => fixture.Import(Document("mismatched-provider-identity")));
+
+        Assert.Equal(
+            ProviderPermissionScope.CanonicalTrainingImport,
+            exception.Scope);
+        Assert.Equal(
+            ProviderAuthorizationState.NotEstablished,
+            exception.State);
+        Assert.False(ProviderAuthorizationPolicy.IsAuthorized(
+            ProviderRegistry.CanonicalJson,
+            aimlabsGrant,
+            ProviderPermissionScope.CanonicalTrainingImport,
+            DateTime.UtcNow));
+        await fixture.AssertStoreEmpty();
+    }
+
+    [Fact]
+    public async Task AuthorizationStoreFailure_FailsClosed()
+    {
+        using var fixture = new ImportFixture(new ThrowingAuthorizationStore());
+
+        var exception = await Assert.ThrowsAsync<ProviderNotAuthorizedException>(
+            () => fixture.Import(Document("store-failure")));
+
         Assert.Equal(
             ProviderAuthorizationState.NotEstablished,
             exception.State);
@@ -155,7 +202,7 @@ public sealed class ProviderAuthorizationTests
             "Synthetic revocation test.");
 
         using var fixture = new ImportFixture(
-            _ => revoked);
+            new StubAuthorizationStore(revoked));
 
         var exception = await Assert.ThrowsAsync<ProviderNotAuthorizedException>(
             () => fixture.Import(Document("revoked-authorization")));
@@ -173,20 +220,12 @@ public sealed class ProviderAuthorizationTests
     [Fact]
     public async Task ExpiredAuthorization_IsRejected()
     {
-        var canonical = ProviderAuthorizationRegistry.Get(
-            ProviderRegistry.CanonicalJson);
-        var scopes = new Dictionary<
-            ProviderPermissionScope,
-            ProviderScopeAuthorization>(canonical.Scopes)
-        {
-            [ProviderPermissionScope.CanonicalTrainingImport] =
-                canonical.Scope(ProviderPermissionScope.CanonicalTrainingImport)
-                    with
-                {
-                    ExpiresAtUtc = DateTime.UtcNow.AddDays(-1)
-                }
-        };
-        var expired = canonical with { Scopes = scopes };
+        var expired = WithGrantedScopes(
+            ProviderRegistry.CanonicalJson,
+            GrantedScope(
+                ProviderPermissionScope.CanonicalTrainingImport,
+                decidedAtUtc: DateTime.UtcNow.AddDays(-3),
+                expiresAtUtc: DateTime.UtcNow.AddDays(-1)));
 
         Assert.Equal(
             ProviderAuthorizationState.PermissionExpired,
@@ -197,7 +236,8 @@ public sealed class ProviderAuthorizationTests
             ProviderPermissionScope.CanonicalTrainingImport,
             DateTime.UtcNow));
 
-        using var fixture = new ImportFixture(_ => expired);
+        using var fixture = new ImportFixture(
+            new StubAuthorizationStore(expired));
 
         var exception = await Assert.ThrowsAsync<ProviderNotAuthorizedException>(
             () => fixture.Import(Document("expired-authorization")));
@@ -206,6 +246,390 @@ public sealed class ProviderAuthorizationTests
             ProviderAuthorizationState.PermissionExpired,
             exception.State);
         await fixture.AssertStoreEmpty();
+    }
+
+    [Fact]
+    public async Task ProviderIdCasing_IsComparedOrdinalIgnoreCase()
+    {
+        var canonical = ProviderAuthorizationRegistry.Get(
+            ProviderRegistry.CanonicalJson);
+        var upperCaseRecord = ProviderAuthorization.Create(
+            "CANONICAL-JSON",
+            canonical.State,
+            canonical.Scopes);
+
+        Assert.True(ProviderAuthorizationPolicy.IsSameProvider(
+            ProviderRegistry.CanonicalJson,
+            upperCaseRecord.ProviderId));
+        Assert.True(ProviderAuthorizationPolicy.IsAuthorized(
+            ProviderRegistry.CanonicalJson,
+            upperCaseRecord,
+            ProviderPermissionScope.CanonicalTrainingImport,
+            Now));
+
+        using var fixture = new ImportFixture(
+            new StubAuthorizationStore(upperCaseRecord));
+
+        var result = await fixture.Import(Document("casing"));
+
+        Assert.Equal(ImportOutcome.Imported, result.Outcome);
+    }
+
+    [Fact]
+    public void ProviderIdWhitespace_IsAnInvalidIdentity()
+    {
+        var canonical = ProviderAuthorizationRegistry.Get(
+            ProviderRegistry.CanonicalJson);
+
+        Assert.Throws<ArgumentException>(() => ProviderAuthorization.Create(
+            " canonical-json ",
+            canonical.State,
+            canonical.Scopes));
+        Assert.Throws<ArgumentException>(() => ProviderAuthorization.Create(
+            "canonical json",
+            canonical.State,
+            canonical.Scopes));
+        Assert.Throws<ArgumentException>(() => ProviderAuthorization.Create(
+            "   ",
+            canonical.State,
+            canonical.Scopes));
+        Assert.Throws<ArgumentException>(() => ProviderAuthorization.Create(
+            string.Empty,
+            canonical.State,
+            canonical.Scopes));
+
+        Assert.Null(ProviderAuthorizationRegistry.Find(" canonical-json "));
+        Assert.Null(ProviderAuthorizationRegistry.Find("canonical json"));
+        Assert.Null(ProviderAuthorizationRegistry.Find("   "));
+        Assert.False(ProviderAuthorizationPolicy.IsSameProvider(
+            ProviderRegistry.CanonicalJson,
+            " canonical-json "));
+        Assert.False(ProviderAuthorizationPolicy.IsSameProvider(
+            ProviderRegistry.CanonicalJson,
+            string.Empty));
+        Assert.False(ProviderAuthorizationPolicy.IsSameProvider(
+            null,
+            ProviderRegistry.CanonicalJson));
+    }
+
+    [Fact]
+    public void EvidenceFreeGrant_IsImpossible()
+    {
+        Assert.Throws<InvalidProviderAuthorizationTransitionException>(() =>
+            ProviderScopeAuthorization.Create(
+                ProviderPermissionScope.CanonicalTrainingImport,
+                ProviderAuthorizationState.PermissionGranted));
+        Assert.Throws<InvalidProviderAuthorizationTransitionException>(() =>
+            ProviderScopeAuthorization.Create(
+                ProviderPermissionScope.CanonicalTrainingImport,
+                ProviderAuthorizationState.PermissionGranted,
+                string.Empty));
+
+        // No public constructor or public initializer can build a bypass.
+        Assert.Empty(typeof(ProviderScopeAuthorization).GetConstructors());
+        Assert.All(
+            typeof(ProviderScopeAuthorization).GetProperties(),
+            property => Assert.False(property.SetMethod?.IsPublic ?? false));
+    }
+
+    [Fact]
+    public void GrantedSummaryWithoutAGrantedScope_IsRejected()
+    {
+        Assert.Throws<ArgumentException>(() => ProviderAuthorization.Create(
+            ProviderRegistry.CanonicalJson,
+            ProviderAuthorizationState.PermissionGranted,
+            [
+                ProviderScopeAuthorization.NotEstablished(
+                    ProviderPermissionScope.CanonicalTrainingImport)
+            ]));
+    }
+
+    [Fact]
+    public void WhitespaceOnlyEvidence_IsRejectedByGrantPaths()
+    {
+        var aimlabs = ProviderAuthorizationRegistry.Get(ProviderRegistry.Aimlabs);
+
+        Assert.Throws<InvalidProviderAuthorizationTransitionException>(() =>
+            ProviderAuthorizationPolicy.Transition(
+                aimlabs,
+                ProviderPermissionScope.CanonicalTrainingImport,
+                ProviderAuthorizationState.PermissionGranted,
+                Now,
+                "Whitespace evidence is not evidence.",
+                evidenceReference: "   "));
+
+        Assert.Throws<InvalidProviderAuthorizationTransitionException>(() =>
+            ProviderAuthorizationPolicy.Transition(
+                aimlabs,
+                ProviderPermissionScope.CanonicalTrainingImport,
+                ProviderAuthorizationState.PermissionGranted,
+                Now,
+                "Missing evidence."));
+    }
+
+    [Fact]
+    public void ScopeKeyIdentityMismatch_IsRejected()
+    {
+        var scopes = new Dictionary<
+            ProviderPermissionScope,
+            ProviderScopeAuthorization>
+        {
+            [ProviderPermissionScope.CanonicalTrainingImport] =
+                ProviderScopeAuthorization.Create(
+                    ProviderPermissionScope.Redistribution,
+                    ProviderAuthorizationState.PermissionGranted,
+                    "synthetic-test-evidence",
+                    decidedAtUtc: Now)
+        };
+
+        Assert.Throws<ArgumentException>(() => ProviderAuthorization.Create(
+            ProviderRegistry.CanonicalJson,
+            ProviderAuthorizationState.PermissionGranted,
+            scopes));
+    }
+
+    [Fact]
+    public void ScopeAndAuditCollections_AreDeeplyImmutable()
+    {
+        var canonical = ProviderAuthorizationRegistry.Get(
+            ProviderRegistry.CanonicalJson);
+        var scopes = new Dictionary<
+            ProviderPermissionScope,
+            ProviderScopeAuthorization>(canonical.Scopes);
+        var audit = new List<ProviderAuthorizationAuditEntry>();
+
+        var record = ProviderAuthorization.Create(
+            ProviderRegistry.CanonicalJson,
+            canonical.State,
+            scopes,
+            audit: audit);
+
+        scopes[ProviderPermissionScope.Redistribution] =
+            ProviderScopeAuthorization.Create(
+                ProviderPermissionScope.Redistribution,
+                ProviderAuthorizationState.PermissionGranted,
+                "forged-after-creation",
+                decidedAtUtc: Now);
+
+        audit.Add(ProviderAuthorizationAuditEntry.Create(
+            Now,
+            ProviderRegistry.CanonicalJson,
+            ProviderPermissionScope.Redistribution,
+            ProviderAuthorizationState.NotEstablished,
+            ProviderAuthorizationState.PermissionGranted,
+            "forged-after-creation",
+            "forged"));
+
+        Assert.Equal(
+            ProviderAuthorizationState.NotEstablished,
+            record.ScopeState(ProviderPermissionScope.Redistribution, Now));
+        Assert.Empty(record.Audit);
+
+        var scopeDictionary = Assert.IsAssignableFrom<
+            IDictionary<
+                ProviderPermissionScope,
+                ProviderScopeAuthorization>>(record.Scopes);
+
+        Assert.True(scopeDictionary.IsReadOnly);
+        Assert.Throws<NotSupportedException>(() =>
+            scopeDictionary[ProviderPermissionScope.Redistribution] =
+                ProviderScopeAuthorization.Create(
+                    ProviderPermissionScope.Redistribution,
+                    ProviderAuthorizationState.NotEstablished));
+
+        Assert.True(
+            ((IList<ProviderAuthorizationAuditEntry>)record.Audit).IsReadOnly);
+    }
+
+    [Fact]
+    public void AmbiguousOrInvalidDates_AreRejected()
+    {
+        var unspecified = new DateTime(
+            2026,
+            12,
+            4,
+            12,
+            0,
+            0,
+            DateTimeKind.Unspecified);
+
+        Assert.Throws<ArgumentException>(() => ProviderScopeAuthorization.Create(
+            ProviderPermissionScope.CanonicalTrainingImport,
+            ProviderAuthorizationState.PermissionGranted,
+            "synthetic-test-evidence",
+            decidedAtUtc: unspecified));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            ProviderScopeAuthorization.Create(
+                ProviderPermissionScope.CanonicalTrainingImport,
+                ProviderAuthorizationState.PermissionGranted,
+                "synthetic-test-evidence",
+                decidedAtUtc: default(DateTime)));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            ProviderScopeAuthorization.Create(
+                ProviderPermissionScope.CanonicalTrainingImport,
+                ProviderAuthorizationState.PermissionGranted,
+                "synthetic-test-evidence",
+                decidedAtUtc: DateTime.MaxValue));
+
+        var local = new DateTime(
+            2026,
+            12,
+            4,
+            12,
+            0,
+            0,
+            DateTimeKind.Local);
+        var normalized = ProviderScopeAuthorization.Create(
+            ProviderPermissionScope.CanonicalTrainingImport,
+            ProviderAuthorizationState.PermissionGranted,
+            "synthetic-test-evidence",
+            decidedAtUtc: local);
+
+        Assert.Equal(DateTimeKind.Utc, normalized.DecidedAtUtc!.Value.Kind);
+        Assert.Equal(local.ToUniversalTime(), normalized.DecidedAtUtc.Value);
+
+        var aimlabs = ProviderAuthorizationRegistry.Get(ProviderRegistry.Aimlabs);
+
+        Assert.Throws<ArgumentException>(() =>
+            ProviderAuthorizationPolicy.Transition(
+                aimlabs,
+                ProviderPermissionScope.CanonicalTrainingImport,
+                ProviderAuthorizationState.PermissionGranted,
+                unspecified,
+                "Ambiguous time is not accepted.",
+                evidenceReference: "synthetic-test-evidence"));
+    }
+
+    [Fact]
+    public void ProviderLevelRevocationAndExpiry_ArePreserved()
+    {
+        var canonical = ProviderAuthorizationRegistry.Get(
+            ProviderRegistry.CanonicalJson);
+
+        var revoked = ProviderAuthorization.Create(
+            ProviderRegistry.CanonicalJson,
+            ProviderAuthorizationState.PermissionGranted,
+            canonical.Scopes,
+            revokedAtUtc: Now);
+        var expired = ProviderAuthorization.Create(
+            ProviderRegistry.CanonicalJson,
+            ProviderAuthorizationState.PermissionGranted,
+            canonical.Scopes,
+            expiresAtUtc: Now.AddDays(-1));
+
+        Assert.Equal(
+            ProviderAuthorizationState.PermissionRevoked,
+            revoked.EffectiveState(Now));
+        Assert.Equal(
+            ProviderAuthorizationState.PermissionExpired,
+            expired.EffectiveState(Now));
+        Assert.False(revoked.IsAuthorized(
+            ProviderPermissionScope.CanonicalTrainingImport,
+            Now));
+        Assert.False(expired.IsAuthorized(
+            ProviderPermissionScope.CanonicalTrainingImport,
+            Now));
+    }
+
+    [Fact]
+    public void ExpiredOnlyGrant_DoesNotDisplayPermissionGranted()
+    {
+        var provider = ProviderRegistry.Get(ProviderRegistry.CanonicalJson);
+        var expired = WithGrantedScopes(
+            ProviderRegistry.CanonicalJson,
+            GrantedScope(
+                ProviderPermissionScope.CanonicalTrainingImport,
+                decidedAtUtc: Now.AddDays(-3),
+                expiresAtUtc: Now.AddDays(-1)));
+
+        var vm = Status(provider, expired);
+
+        Assert.Equal(
+            ProviderAuthorizationState.PermissionExpired,
+            vm.AuthorizationState);
+        Assert.DoesNotContain(
+            "granted",
+            vm.AuthorizationStateText,
+            StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(
+            "expired",
+            vm.AuthorizationStateText,
+            StringComparison.OrdinalIgnoreCase);
+        Assert.False(vm.CanImportCanonical);
+        Assert.Equal("none", vm.AuthorizedScopesText);
+        Assert.Contains("canonical training import", vm.ExpiredScopesText);
+    }
+
+    [Fact]
+    public void RevokedOnlyGrant_DoesNotDisplayPermissionGranted()
+    {
+        var provider = ProviderRegistry.Get(ProviderRegistry.CanonicalJson);
+        var granted = WithGrantedScopes(
+            ProviderRegistry.CanonicalJson,
+            GrantedScope(ProviderPermissionScope.CanonicalTrainingImport));
+        var revoked = ProviderAuthorizationPolicy.Transition(
+            granted,
+            ProviderPermissionScope.CanonicalTrainingImport,
+            ProviderAuthorizationState.PermissionRevoked,
+            Now,
+            "Synthetic revocation test.");
+
+        var vm = Status(provider, revoked);
+
+        Assert.Equal(
+            ProviderAuthorizationState.PermissionRevoked,
+            vm.AuthorizationState);
+        Assert.DoesNotContain(
+            "granted",
+            vm.AuthorizationStateText,
+            StringComparison.OrdinalIgnoreCase);
+        Assert.False(vm.CanImportCanonical);
+        Assert.Equal("none", vm.AuthorizedScopesText);
+        Assert.Contains("canonical training import", vm.RevokedScopesText);
+    }
+
+    [Fact]
+    public void UiForAnotherProvidersGrant_ReportsNotEstablished()
+    {
+        var provider = ProviderRegistry.Get(ProviderRegistry.CanonicalJson);
+        var aimlabsGrant = GrantAllScopes(
+            ProviderAuthorizationRegistry.Get(ProviderRegistry.Aimlabs));
+
+        var vm = Status(provider, aimlabsGrant);
+
+        Assert.Equal(
+            ProviderAuthorizationState.NotEstablished,
+            vm.AuthorizationState);
+        Assert.Contains("not established", vm.AuthorizationStateText);
+        Assert.False(vm.CanImportCanonical);
+        Assert.Equal("none", vm.AuthorizedScopesText);
+    }
+
+    [Fact]
+    public void MixedActiveAndExpiredScopes_ShowBothAccurately()
+    {
+        var provider = ProviderRegistry.Get(ProviderRegistry.CanonicalJson);
+        var mixed = WithGrantedScopes(
+            ProviderRegistry.CanonicalJson,
+            GrantedScope(ProviderPermissionScope.LocalResearchStorage),
+            GrantedScope(
+                ProviderPermissionScope.CanonicalTrainingImport,
+                decidedAtUtc: Now.AddDays(-3),
+                expiresAtUtc: Now.AddDays(-1)));
+
+        var vm = Status(provider, mixed);
+
+        Assert.Equal(
+            ProviderAuthorizationState.PermissionGranted,
+            vm.AuthorizationState);
+        Assert.Contains("local research storage", vm.AuthorizedScopesText);
+        Assert.DoesNotContain(
+            "canonical training import",
+            vm.AuthorizedScopesText);
+        Assert.Contains("canonical training import", vm.ExpiredScopesText);
+        Assert.Equal("none", vm.RevokedScopesText);
+        Assert.False(vm.CanImportCanonical);
+        Assert.True(vm.CanStoreResearchLocally);
     }
 
     [Theory]
@@ -270,6 +694,8 @@ public sealed class ProviderAuthorizationTests
             "synthetic-test-evidence",
             granted.EvidenceFor(
                 ProviderPermissionScope.CanonicalTrainingImport));
+        Assert.True(
+            ((IList<ProviderAuthorizationAuditEntry>)granted.Audit).IsReadOnly);
     }
 
     [Fact]
@@ -289,6 +715,9 @@ public sealed class ProviderAuthorizationTests
                 provider.Id,
                 authorization!.ProviderId,
                 ignoreCase: true);
+            Assert.True(ProviderAuthorizationPolicy.IsSameProvider(
+                provider.Id,
+                authorization.ProviderId));
         }
     }
 
@@ -308,10 +737,12 @@ public sealed class ProviderAuthorizationTests
         Assert.False(aimlabs.CanImportCanonical);
         Assert.Equal("none", aimlabs.AuthorizedScopesText);
         Assert.NotEqual("none", aimlabs.PendingScopesText);
+        Assert.Equal("none", aimlabs.ExpiredScopesText);
         Assert.Contains("not permitted", aimlabs.ImportPermissionText);
 
         Assert.Contains("not established", kovaaks.AuthorizationStateText);
         Assert.False(kovaaks.CanImportCanonical);
+        Assert.Equal("none", kovaaks.AuthorizedScopesText);
 
         Assert.True(lab.CanImportCanonical);
         Assert.Contains("canonical training import", lab.AuthorizedScopesText);
@@ -322,7 +753,9 @@ public sealed class ProviderAuthorizationTests
     public async Task PilotData_IsStillRefusedBeforeTheAuthorizationCheck()
     {
         using var fixture = new ImportFixture(
-            _ => ProviderAuthorizationRegistry.Get(ProviderRegistry.CanonicalJson));
+            new StubAuthorizationStore(
+                ProviderAuthorizationRegistry.Get(
+                    ProviderRegistry.CanonicalJson)));
 
         var document = Document("pilot-session") with { IsPilot = true };
 
@@ -331,6 +764,43 @@ public sealed class ProviderAuthorizationTests
 
         Assert.Contains("pilot", exception.Message, StringComparison.OrdinalIgnoreCase);
         await fixture.AssertStoreEmpty();
+    }
+
+    private static ProviderScopeAuthorization GrantedScope(
+        ProviderPermissionScope scope,
+        string evidence = "synthetic-test-evidence",
+        DateTime? decidedAtUtc = null,
+        DateTime? expiresAtUtc = null)
+    {
+        return ProviderScopeAuthorization.Create(
+            scope,
+            ProviderAuthorizationState.PermissionGranted,
+            evidence,
+            decidedAtUtc: decidedAtUtc ?? Now,
+            expiresAtUtc: expiresAtUtc);
+    }
+
+    private static ProviderAuthorization WithGrantedScopes(
+        string providerId,
+        params ProviderScopeAuthorization[] scopes)
+    {
+        var dictionary = scopes.ToDictionary(x => x.Scope);
+
+        return ProviderAuthorization.Create(
+            providerId,
+            ProviderAuthorizationPolicy.Summarize(dictionary, Now),
+            dictionary);
+    }
+
+    private static ProviderStatusViewModel Status(
+        ProviderDefinition provider,
+        ProviderAuthorization authorization)
+    {
+        return new ProviderStatusViewModel(
+            provider,
+            ProviderHealth.Ready,
+            provider.Description,
+            authorization);
     }
 
     private static ProviderAuthorization GrantAllScopes(
@@ -378,14 +848,47 @@ public sealed class ProviderAuthorizationTests
         };
     }
 
+    private sealed class StubAuthorizationStore : IProviderAuthorizationStore
+    {
+        private readonly IReadOnlyList<ProviderAuthorization> _items;
+
+        public StubAuthorizationStore(params ProviderAuthorization[] items)
+        {
+            _items = items;
+        }
+
+        public IReadOnlyList<ProviderAuthorization> All => _items;
+
+        public ProviderAuthorization? Find(string? providerId)
+        {
+            if (!ProviderAuthorizationPolicy.IsValidProviderId(providerId))
+            {
+                return null;
+            }
+
+            return _items.FirstOrDefault(x => string.Equals(
+                x.ProviderId,
+                providerId,
+                StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    private sealed class ThrowingAuthorizationStore : IProviderAuthorizationStore
+    {
+        public IReadOnlyList<ProviderAuthorization> All =>
+            throw new InvalidOperationException("Authorization store offline.");
+
+        public ProviderAuthorization? Find(string? providerId) =>
+            throw new InvalidOperationException("Authorization store offline.");
+    }
+
     private sealed class ImportFixture : IDisposable
     {
         private readonly string _directory;
         private readonly string _databasePath;
         private readonly ImportService _importService;
 
-        public ImportFixture(
-            Func<string, ProviderAuthorization?> authorizationSource)
+        public ImportFixture(IProviderAuthorizationStore authorizationStore)
         {
             _directory = Path.Combine(
                 Path.GetTempPath(),
@@ -396,7 +899,7 @@ public sealed class ProviderAuthorizationTests
 
             _importService = new ImportService(
                 new TrainingStoreFactory(_databasePath),
-                authorizationSource);
+                authorizationStore);
         }
 
         public Task<ImportResult> Import(TrainingDocument document)

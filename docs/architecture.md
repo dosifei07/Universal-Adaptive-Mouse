@@ -159,9 +159,13 @@ ProviderAuthorization (per provider)
         └── Redistribution
         │
         ▼
-ProviderAuthorizationPolicy.IsAuthorized(provider, scope, now)
+IProviderAuthorizationStore.Find(providerId)
+        │  (code-defined baseline, read-only; no persistence)
+        ▼
+ProviderAuthorizationPolicy.IsAuthorized(providerId, record, scope, now)
         │
-        ├── false / missing / unknown / expired / revoked
+        ├── false / missing / unknown / expired / revoked / mismatched id /
+        │   evidence-free / store failure
         │        └── fail closed
         ▼
 ImportService canonical import
@@ -172,11 +176,19 @@ ImportService canonical import
   no shared grant.
 - Unknown provider ids have no authorization record and are therefore
   unauthorized.
-- `ImportService` requires a live `CanonicalTrainingImport` grant in addition to
-  permitted terms. A missing, expired, revoked or ambiguous grant throws
-  `ProviderNotAuthorizedException` before any observation is stored.
+- `ImportService` requires a live, evidence-backed `CanonicalTrainingImport`
+  grant for the same provider id in addition to permitted terms. A missing,
+  expired, revoked, ambiguous, evidence-free or foreign-provider grant throws
+  `ProviderNotAuthorizedException` before the store is created or any
+  observation is stored. A store load failure also fails closed.
+- Import, provider health and the Integrations page read authorization through
+  the read-only `IProviderAuthorizationStore`; its only implementation is the
+  code-defined baseline. Transitions are not persisted and there are no UI
+  approval or revocation controls.
 - Scope transitions are validated by `ProviderAuthorizationPolicy` and append
-  an immutable audit entry. A grant requires an evidence reference.
+  an immutable audit entry. A grant requires a non-whitespace evidence
+  reference; the domain factories reject evidence-free grants, key/identity
+  mismatches, ambiguous dates and mutable collection inputs.
 - Aimlabs remains `Research` / `PermissionRequested` and has no granted scope.
   KovaaK's remains `NotEstablished` and has no granted scope; neither state
   implies the other.

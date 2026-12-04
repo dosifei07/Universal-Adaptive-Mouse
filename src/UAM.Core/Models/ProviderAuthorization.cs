@@ -1,3 +1,5 @@
+using System.Collections.ObjectModel;
+
 namespace UAM.Core.Models;
 
 /// <summary>
@@ -53,29 +55,101 @@ public enum ProviderPermissionScope
 }
 
 /// <summary>
-/// Authorization for one provider scope. Dates are optional because an
-/// unrecorded date must stay visibly unknown rather than be invented.
+/// A single authorization record for a provider scope. Instances can only be
+/// produced by the validated factories below: there is no public constructor
+/// and no public initializer, so a granted record can never exist without a
+/// non-whitespace evidence reference.
 /// </summary>
 public sealed record ProviderScopeAuthorization
 {
-    public required ProviderPermissionScope Scope { get; init; }
+    private ProviderScopeAuthorization()
+    {
+    }
 
-    public required ProviderAuthorizationState State { get; init; }
+    public ProviderPermissionScope Scope { get; private init; }
+
+    public ProviderAuthorizationState State { get; private init; }
 
     /// <summary>Terms page, permission letter, ticket or other evidence.</summary>
-    public string? EvidenceReference { get; init; }
+    public string? EvidenceReference { get; private init; }
 
-    public DateTime? RequestedAtUtc { get; init; }
+    public DateTime? RequestedAtUtc { get; private init; }
 
-    public DateTime? DecidedAtUtc { get; init; }
+    public DateTime? DecidedAtUtc { get; private init; }
 
-    public DateTime? ReviewDueAtUtc { get; init; }
+    public DateTime? ReviewDueAtUtc { get; private init; }
 
-    public DateTime? ExpiresAtUtc { get; init; }
+    public DateTime? ExpiresAtUtc { get; private init; }
 
-    public DateTime? RevokedAtUtc { get; init; }
+    public DateTime? RevokedAtUtc { get; private init; }
 
-    public string? Note { get; init; }
+    public string? Note { get; private init; }
+
+    /// <summary>
+    /// Creates and validates one scope record. A <see
+    /// cref="ProviderAuthorizationState.PermissionGranted"/> record requires a
+    /// non-whitespace evidence reference and, when an expiry is supplied, an
+    /// expiry strictly after its decision time. Dates must be explicit UTC or
+    /// local values; ambiguous (unspecified-kind) and sentinel dates are
+    /// rejected.
+    /// </summary>
+    public static ProviderScopeAuthorization Create(
+        ProviderPermissionScope scope,
+        ProviderAuthorizationState state,
+        string? evidenceReference = null,
+        DateTime? requestedAtUtc = null,
+        DateTime? decidedAtUtc = null,
+        DateTime? reviewDueAtUtc = null,
+        DateTime? expiresAtUtc = null,
+        DateTime? revokedAtUtc = null,
+        string? note = null)
+    {
+        if (state == ProviderAuthorizationState.PermissionGranted &&
+            string.IsNullOrWhiteSpace(evidenceReference))
+        {
+            throw new InvalidProviderAuthorizationTransitionException(
+                "A PermissionGranted scope requires a non-whitespace evidence " +
+                "reference. Evidence-free grants are not permitted.");
+        }
+
+        var requested = ProviderAuthorizationTime.NormalizeOrNull(
+            requestedAtUtc,
+            nameof(requestedAtUtc));
+        var decided = ProviderAuthorizationTime.NormalizeOrNull(
+            decidedAtUtc,
+            nameof(decidedAtUtc));
+        var reviewDue = ProviderAuthorizationTime.NormalizeOrNull(
+            reviewDueAtUtc,
+            nameof(reviewDueAtUtc));
+        var expires = ProviderAuthorizationTime.NormalizeOrNull(
+            expiresAtUtc,
+            nameof(expiresAtUtc));
+        var revoked = ProviderAuthorizationTime.NormalizeOrNull(
+            revokedAtUtc,
+            nameof(revokedAtUtc));
+
+        if (state == ProviderAuthorizationState.PermissionGranted &&
+            expires is { } expiry &&
+            decided is { } decision &&
+            expiry <= decision)
+        {
+            throw new InvalidProviderAuthorizationTransitionException(
+                "A grant's expiry must be after its decision time.");
+        }
+
+        return new ProviderScopeAuthorization
+        {
+            Scope = scope,
+            State = state,
+            EvidenceReference = evidenceReference,
+            RequestedAtUtc = requested,
+            DecidedAtUtc = decided,
+            ReviewDueAtUtc = reviewDue,
+            ExpiresAtUtc = expires,
+            RevokedAtUtc = revoked,
+            Note = note
+        };
+    }
 
     /// <summary>
     /// The state at <paramref name="utcNow"/>. A grant whose expiry has passed
@@ -83,6 +157,8 @@ public sealed record ProviderScopeAuthorization
     /// </summary>
     public ProviderAuthorizationState EffectiveState(DateTime utcNow)
     {
+        var utc = ProviderAuthorizationTime.Normalize(utcNow, nameof(utcNow));
+
         if (State != ProviderAuthorizationState.PermissionGranted)
         {
             return State;
@@ -93,7 +169,7 @@ public sealed record ProviderScopeAuthorization
             return ProviderAuthorizationState.PermissionRevoked;
         }
 
-        if (ExpiresAtUtc is { } expiry && expiry <= utcNow)
+        if (ExpiresAtUtc is { } expiry && expiry <= utc)
         {
             return ProviderAuthorizationState.PermissionExpired;
         }
@@ -111,80 +187,198 @@ public sealed record ProviderScopeAuthorization
     public static ProviderScopeAuthorization NotEstablished(
         ProviderPermissionScope scope)
     {
-        return new ProviderScopeAuthorization
-        {
-            Scope = scope,
-            State = ProviderAuthorizationState.NotEstablished
-        };
+        return Create(scope, ProviderAuthorizationState.NotEstablished);
+    }
+
+    /// <summary>
+    /// One audited scope transition. Callers validate the state transition
+    /// first; this factory re-validates the grant invariants.
+    /// </summary>
+    internal ProviderScopeAuthorization TransitionTo(
+        ProviderAuthorizationState target,
+        DateTime utcNow,
+        string? reason,
+        string? evidenceReference = null,
+        DateTime? reviewDueAtUtc = null,
+        DateTime? expiresAtUtc = null)
+    {
+        return Create(
+            Scope,
+            target,
+            target == ProviderAuthorizationState.PermissionGranted
+                ? evidenceReference
+                : EvidenceReference,
+            requestedAtUtc: target ==
+                ProviderAuthorizationState.PermissionRequested
+                    ? utcNow
+                    : RequestedAtUtc,
+            decidedAtUtc: utcNow,
+            reviewDueAtUtc: target ==
+                ProviderAuthorizationState.PermissionRequested
+                    ? null
+                    : reviewDueAtUtc ?? ReviewDueAtUtc,
+            expiresAtUtc: target switch
+            {
+                ProviderAuthorizationState.PermissionGranted => expiresAtUtc,
+                ProviderAuthorizationState.PermissionRequested => null,
+                _ => ExpiresAtUtc
+            },
+            revokedAtUtc: target switch
+            {
+                ProviderAuthorizationState.PermissionRevoked => utcNow,
+                ProviderAuthorizationState.PermissionRequested => null,
+                _ => RevokedAtUtc
+            },
+            note: reason);
     }
 }
 
 /// <summary>An auditable transition record. Entries are never rewritten.</summary>
 public sealed record ProviderAuthorizationAuditEntry
 {
-    public required DateTime TimestampUtc { get; init; }
+    private ProviderAuthorizationAuditEntry()
+    {
+    }
 
-    public required string ProviderId { get; init; }
+    public DateTime TimestampUtc { get; private init; }
+
+    public string ProviderId { get; private init; } = string.Empty;
 
     /// <summary>Null when the entry records a provider-level summary change.</summary>
-    public ProviderPermissionScope? Scope { get; init; }
+    public ProviderPermissionScope? Scope { get; private init; }
 
-    public required ProviderAuthorizationState FromState { get; init; }
+    public ProviderAuthorizationState FromState { get; private init; }
 
-    public required ProviderAuthorizationState ToState { get; init; }
+    public ProviderAuthorizationState ToState { get; private init; }
 
-    public string? EvidenceReference { get; init; }
+    public string? EvidenceReference { get; private init; }
 
-    public string? Reason { get; init; }
+    public string? Reason { get; private init; }
+
+    public static ProviderAuthorizationAuditEntry Create(
+        DateTime timestampUtc,
+        string providerId,
+        ProviderPermissionScope? scope,
+        ProviderAuthorizationState fromState,
+        ProviderAuthorizationState toState,
+        string? evidenceReference = null,
+        string? reason = null)
+    {
+        ProviderAuthorizationPolicy.ValidateProviderId(
+            providerId,
+            nameof(providerId));
+
+        return new ProviderAuthorizationAuditEntry
+        {
+            TimestampUtc = ProviderAuthorizationTime.Normalize(
+                timestampUtc,
+                nameof(timestampUtc)),
+            ProviderId = providerId,
+            Scope = scope,
+            FromState = fromState,
+            ToState = toState,
+            EvidenceReference = evidenceReference,
+            Reason = reason
+        };
+    }
 }
 
 /// <summary>
-/// Authorization for one provider. The scope map is authoritative: a provider
-/// summary can only be granted while at least one live scope grant exists, and
-/// every import decision checks the specific scope it needs.
+/// Authorization for one provider. Instances are produced by <see
+/// cref="Create"/>: the scope map and audit list are copied into read-only
+/// collections, every scope's identity must match its dictionary key, and a
+/// granted summary requires at least one granted scope. The scope map is
+/// authoritative: a provider summary can only be granted while at least one
+/// live scope grant exists, and every import decision checks the specific
+/// scope it needs.
 /// </summary>
 public sealed record ProviderAuthorization
 {
-    public required string ProviderId { get; init; }
+    private ProviderAuthorization()
+    {
+    }
+
+    public string ProviderId { get; private init; } = string.Empty;
 
     /// <summary>
     /// Summary state for display. Scope decisions remain independent and are
     /// what callers must check before acting.
     /// </summary>
-    public required ProviderAuthorizationState State { get; init; }
+    public ProviderAuthorizationState State { get; private init; }
 
-    public required IReadOnlyDictionary<
+    public IReadOnlyDictionary<
         ProviderPermissionScope,
-        ProviderScopeAuthorization> Scopes { get; init; }
+        ProviderScopeAuthorization> Scopes { get; private init; } =
+        new ReadOnlyDictionary<
+            ProviderPermissionScope,
+            ProviderScopeAuthorization>(
+            new Dictionary<
+                ProviderPermissionScope,
+                ProviderScopeAuthorization>());
 
-    public string? EvidenceReference { get; init; }
+    public string? EvidenceReference { get; private init; }
 
-    public DateTime? ReviewDueAtUtc { get; init; }
+    public DateTime? ReviewDueAtUtc { get; private init; }
 
-    public DateTime? ExpiresAtUtc { get; init; }
+    public DateTime? ExpiresAtUtc { get; private init; }
 
-    public DateTime? RevokedAtUtc { get; init; }
+    public DateTime? RevokedAtUtc { get; private init; }
 
-    public string? Note { get; init; }
+    public string? Note { get; private init; }
 
-    public IReadOnlyList<ProviderAuthorizationAuditEntry> Audit { get; init; } = [];
+    public IReadOnlyList<ProviderAuthorizationAuditEntry> Audit
+    {
+        get;
+        private init;
+    } = Array.AsReadOnly<ProviderAuthorizationAuditEntry>([]);
 
+    /// <summary>
+    /// True when the provider summary and the requested scope are both live
+    /// grants. A grant for one scope can never satisfy another.
+    /// </summary>
+    public bool IsAuthorized(ProviderPermissionScope scope, DateTime utcNow)
+    {
+        return EffectiveState(utcNow) ==
+                   ProviderAuthorizationState.PermissionGranted &&
+               Scope(scope).IsGranted(utcNow);
+    }
+
+    /// <summary>
+    /// The provider summary at <paramref name="utcNow"/>, derived from the
+    /// scope map so expired or revoked scopes cannot keep a stale
+    /// <see cref="PermissionGranted"/> summary. An explicitly recorded
+    /// provider-level denial, revocation or expiry always wins over the scope
+    /// summary.
+    /// </summary>
     public ProviderAuthorizationState EffectiveState(DateTime utcNow)
     {
-        if (State == ProviderAuthorizationState.PermissionGranted)
+        var utc = ProviderAuthorizationTime.Normalize(utcNow, nameof(utcNow));
+
+        if (State is ProviderAuthorizationState.PermissionDenied or
+            ProviderAuthorizationState.PermissionRevoked or
+            ProviderAuthorizationState.PermissionExpired)
+        {
+            return State;
+        }
+
+        var summary = Scopes.Count == 0
+            ? State
+            : ProviderAuthorizationPolicy.Summarize(Scopes, utc);
+
+        if (summary == ProviderAuthorizationState.PermissionGranted)
         {
             if (RevokedAtUtc is not null)
             {
                 return ProviderAuthorizationState.PermissionRevoked;
             }
 
-            if (ExpiresAtUtc is { } expiry && expiry <= utcNow)
+            if (ExpiresAtUtc is { } expiry && expiry <= utc)
             {
                 return ProviderAuthorizationState.PermissionExpired;
             }
         }
 
-        return State;
+        return summary;
     }
 
     /// <summary>Missing scopes are treated as not established, never granted.</summary>
@@ -202,23 +396,28 @@ public sealed record ProviderAuthorization
         return Scope(scope).EffectiveState(utcNow);
     }
 
-    /// <summary>
-    /// True only when the provider summary and the requested scope are both
-    /// live grants. A grant for one scope can never satisfy another.
-    /// </summary>
-    public bool IsAuthorized(ProviderPermissionScope scope, DateTime utcNow)
-    {
-        return EffectiveState(utcNow) ==
-                   ProviderAuthorizationState.PermissionGranted &&
-               Scope(scope).IsGranted(utcNow);
-    }
-
     public IReadOnlyList<ProviderPermissionScope> AuthorizedScopes(
         DateTime utcNow)
     {
         return Enum.GetValues<ProviderPermissionScope>()
             .Where(scope => IsAuthorized(scope, utcNow))
             .ToList();
+    }
+
+    public IReadOnlyList<ProviderPermissionScope> ExpiredScopes(
+        DateTime utcNow)
+    {
+        return ScopesInState(
+            ProviderAuthorizationState.PermissionExpired,
+            utcNow);
+    }
+
+    public IReadOnlyList<ProviderPermissionScope> RevokedScopes(
+        DateTime utcNow)
+    {
+        return ScopesInState(
+            ProviderAuthorizationState.PermissionRevoked,
+            utcNow);
     }
 
     public IReadOnlyList<ProviderPermissionScope> PendingScopes(DateTime utcNow)
@@ -237,6 +436,131 @@ public sealed record ProviderAuthorization
     {
         return Scope(scope).EvidenceReference ?? EvidenceReference;
     }
+
+    /// <summary>
+    /// Validated creation. Scope records are copied, key identities are
+    /// checked, and the summary cannot claim a grant that no scope supports.
+    /// </summary>
+    public static ProviderAuthorization Create(
+        string providerId,
+        ProviderAuthorizationState state,
+        IEnumerable<ProviderScopeAuthorization> scopes,
+        string? evidenceReference = null,
+        DateTime? reviewDueAtUtc = null,
+        DateTime? expiresAtUtc = null,
+        DateTime? revokedAtUtc = null,
+        string? note = null,
+        IEnumerable<ProviderAuthorizationAuditEntry>? audit = null)
+    {
+        ArgumentNullException.ThrowIfNull(scopes);
+
+        return Create(
+            providerId,
+            state,
+            scopes.ToDictionary(x => x.Scope),
+            evidenceReference,
+            reviewDueAtUtc,
+            expiresAtUtc,
+            revokedAtUtc,
+            note,
+            audit);
+    }
+
+    /// <summary>
+    /// Validated creation from a dictionary. Each key must name the same scope
+    /// as the record stored under it; the dictionary is copied so later
+    /// mutation of the caller's collection cannot change this record.
+    /// </summary>
+    public static ProviderAuthorization Create(
+        string providerId,
+        ProviderAuthorizationState state,
+        IReadOnlyDictionary<
+            ProviderPermissionScope,
+            ProviderScopeAuthorization> scopes,
+        string? evidenceReference = null,
+        DateTime? reviewDueAtUtc = null,
+        DateTime? expiresAtUtc = null,
+        DateTime? revokedAtUtc = null,
+        string? note = null,
+        IEnumerable<ProviderAuthorizationAuditEntry>? audit = null)
+    {
+        ArgumentNullException.ThrowIfNull(scopes);
+        ProviderAuthorizationPolicy.ValidateProviderId(
+            providerId,
+            nameof(providerId));
+
+        var copy = new Dictionary<
+            ProviderPermissionScope,
+            ProviderScopeAuthorization>(scopes.Count);
+
+        foreach (var pair in scopes)
+        {
+            ArgumentNullException.ThrowIfNull(pair.Value);
+
+            if (pair.Key != pair.Value.Scope)
+            {
+                throw new ArgumentException(
+                    $"Scope record '{pair.Value.Scope}' is stored under the " +
+                    $"dictionary key '{pair.Key}'; a scope must match its key.",
+                    nameof(scopes));
+            }
+
+            copy.Add(pair.Key, pair.Value);
+        }
+
+        var hasGrantedScope = copy.Values.Any(x =>
+            x.State == ProviderAuthorizationState.PermissionGranted);
+
+        if (state == ProviderAuthorizationState.PermissionGranted &&
+            !hasGrantedScope)
+        {
+            throw new ArgumentException(
+                "A PermissionGranted provider summary requires at least one " +
+                "granted scope.",
+                nameof(state));
+        }
+
+        if ((state is ProviderAuthorizationState.PermissionRequested or
+                ProviderAuthorizationState.NotEstablished) &&
+            hasGrantedScope)
+        {
+            throw new ArgumentException(
+                $"A provider summary of {state} cannot contain a granted scope.",
+                nameof(state));
+        }
+
+        var auditCopy = Array.AsReadOnly((audit ?? []).ToArray());
+
+        return new ProviderAuthorization
+        {
+            ProviderId = providerId,
+            State = state,
+            Scopes = new ReadOnlyDictionary<
+                ProviderPermissionScope,
+                ProviderScopeAuthorization>(copy),
+            EvidenceReference = evidenceReference,
+            ReviewDueAtUtc = ProviderAuthorizationTime.NormalizeOrNull(
+                reviewDueAtUtc,
+                nameof(reviewDueAtUtc)),
+            ExpiresAtUtc = ProviderAuthorizationTime.NormalizeOrNull(
+                expiresAtUtc,
+                nameof(expiresAtUtc)),
+            RevokedAtUtc = ProviderAuthorizationTime.NormalizeOrNull(
+                revokedAtUtc,
+                nameof(revokedAtUtc)),
+            Note = note,
+            Audit = auditCopy
+        };
+    }
+
+    private IReadOnlyList<ProviderPermissionScope> ScopesInState(
+        ProviderAuthorizationState state,
+        DateTime utcNow)
+    {
+        return Enum.GetValues<ProviderPermissionScope>()
+            .Where(scope => ScopeState(scope, utcNow) == state)
+            .ToList();
+    }
 }
 
 /// <summary>
@@ -247,83 +571,93 @@ public sealed record ProviderAuthorization
 public static class ProviderAuthorizationRegistry
 {
     public static IReadOnlyList<ProviderAuthorization> All { get; } =
-    [
-        new ProviderAuthorization
-        {
-            ProviderId = ProviderRegistry.UamLab,
-            State = ProviderAuthorizationState.PermissionGranted,
-            EvidenceReference =
-                "First-party capture; UAM records its own pointer input.",
-            Note =
-                "The UAM Lab provider is first-party. Redistribution has not " +
-                "been authorized and remains not established.",
-            Scopes = Scopes(
-                Granted(ProviderPermissionScope.ResearchCollection),
-                NotEstablished(ProviderPermissionScope.AutomatedExtraction),
-                Granted(ProviderPermissionScope.LocalResearchStorage),
-                Granted(ProviderPermissionScope.CanonicalTrainingImport),
-                NotEstablished(ProviderPermissionScope.Redistribution))
-        },
-        new ProviderAuthorization
-        {
-            ProviderId = ProviderRegistry.CanonicalJson,
-            State = ProviderAuthorizationState.PermissionGranted,
-            EvidenceReference = "UAM's own versioned canonical document format.",
-            Note =
-                "Importing a canonical document is authorized; the document " +
-                "does not grant extraction or redistribution rights.",
-            Scopes = Scopes(
-                NotEstablished(ProviderPermissionScope.ResearchCollection),
-                NotEstablished(ProviderPermissionScope.AutomatedExtraction),
-                Granted(ProviderPermissionScope.LocalResearchStorage),
-                Granted(ProviderPermissionScope.CanonicalTrainingImport),
-                NotEstablished(ProviderPermissionScope.Redistribution))
-        },
-        new ProviderAuthorization
-        {
-            ProviderId = ProviderRegistry.Aimlabs,
-            State = ProviderAuthorizationState.PermissionRequested,
-            Note =
-                "Research only. Permission has not been granted for any scope, " +
-                "and no Aimlabs data may enter canonical training.",
-            Scopes = AllScopes(ProviderAuthorizationState.PermissionRequested)
-        },
-        new ProviderAuthorization
-        {
-            ProviderId = ProviderRegistry.KovaaKs,
-            State = ProviderAuthorizationState.NotEstablished,
-            Note =
-                "Authorization has not been established. This is not a denial " +
-                "and not a permission request; no data may be imported.",
-            Scopes = AllScopes(ProviderAuthorizationState.NotEstablished)
-        },
-        new ProviderAuthorization
-        {
-            ProviderId = ProviderRegistry.Other,
-            State = ProviderAuthorizationState.PermissionRequested,
-            Note =
-                "Each provider needs its own terms review. No scope is granted " +
-                "by this placeholder record.",
-            Scopes = AllScopes(ProviderAuthorizationState.PermissionRequested)
-        },
-        new ProviderAuthorization
-        {
-            ProviderId = ProviderRegistry.RiotTelemetry,
-            State = ProviderAuthorizationState.PermissionDenied,
-            EvidenceReference = "Riot's terms do not permit this integration.",
-            Note = "Explicitly denied; no integration code exists.",
-            Scopes = AllScopes(ProviderAuthorizationState.PermissionDenied)
-        }
-    ];
+        Array.AsReadOnly<ProviderAuthorization>(
+        [
+            ProviderAuthorization.Create(
+                ProviderRegistry.UamLab,
+                ProviderAuthorizationState.PermissionGranted,
+                [
+                    Grant(
+                        ProviderPermissionScope.ResearchCollection,
+                        "First-party capture; UAM records its own pointer input."),
+                    NotEstablished(
+                        ProviderPermissionScope.AutomatedExtraction),
+                    Grant(
+                        ProviderPermissionScope.LocalResearchStorage,
+                        "First-party capture; UAM records its own pointer input."),
+                    Grant(
+                        ProviderPermissionScope.CanonicalTrainingImport,
+                        "First-party capture; UAM records its own pointer input."),
+                    NotEstablished(ProviderPermissionScope.Redistribution)
+                ],
+                evidenceReference:
+                    "First-party capture; UAM records its own pointer input.",
+                note:
+                    "The UAM Lab provider is first-party. Redistribution has " +
+                    "not been authorized and remains not established."),
+            ProviderAuthorization.Create(
+                ProviderRegistry.CanonicalJson,
+                ProviderAuthorizationState.PermissionGranted,
+                [
+                    NotEstablished(ProviderPermissionScope.ResearchCollection),
+                    NotEstablished(
+                        ProviderPermissionScope.AutomatedExtraction),
+                    Grant(
+                        ProviderPermissionScope.LocalResearchStorage,
+                        "UAM's own versioned canonical document format."),
+                    Grant(
+                        ProviderPermissionScope.CanonicalTrainingImport,
+                        "UAM's own versioned canonical document format."),
+                    NotEstablished(ProviderPermissionScope.Redistribution)
+                ],
+                evidenceReference:
+                    "UAM's own versioned canonical document format.",
+                note:
+                    "Importing a canonical document is authorized; the " +
+                    "document does not grant extraction or redistribution " +
+                    "rights."),
+            ProviderAuthorization.Create(
+                ProviderRegistry.Aimlabs,
+                ProviderAuthorizationState.PermissionRequested,
+                AllScopes(ProviderAuthorizationState.PermissionRequested),
+                note:
+                    "Research only. Permission has not been granted for any " +
+                    "scope, and no Aimlabs data may enter canonical training."),
+            ProviderAuthorization.Create(
+                ProviderRegistry.KovaaKs,
+                ProviderAuthorizationState.NotEstablished,
+                AllScopes(ProviderAuthorizationState.NotEstablished),
+                note:
+                    "Authorization has not been established. This is not a " +
+                    "denial and not a permission request; no data may be " +
+                    "imported."),
+            ProviderAuthorization.Create(
+                ProviderRegistry.Other,
+                ProviderAuthorizationState.PermissionRequested,
+                AllScopes(ProviderAuthorizationState.PermissionRequested),
+                note:
+                    "Each provider needs its own terms review. No scope is " +
+                    "granted by this placeholder record."),
+            ProviderAuthorization.Create(
+                ProviderRegistry.RiotTelemetry,
+                ProviderAuthorizationState.PermissionDenied,
+                AllScopes(ProviderAuthorizationState.PermissionDenied),
+                evidenceReference:
+                    "Riot's terms do not permit this integration.",
+                note: "Explicitly denied; no integration code exists.")
+        ]);
 
     public static ProviderAuthorization? Find(string? providerId)
     {
-        return string.IsNullOrWhiteSpace(providerId)
-            ? null
-            : All.FirstOrDefault(x => string.Equals(
-                x.ProviderId,
-                providerId,
-                StringComparison.OrdinalIgnoreCase));
+        if (!ProviderAuthorizationPolicy.IsValidProviderId(providerId))
+        {
+            return null;
+        }
+
+        return All.FirstOrDefault(x => string.Equals(
+            x.ProviderId,
+            providerId,
+            StringComparison.OrdinalIgnoreCase));
     }
 
     public static ProviderAuthorization Get(string providerId)
@@ -343,17 +677,26 @@ public static class ProviderAuthorizationRegistry
         ProviderPermissionScope scope,
         DateTime utcNow)
     {
-        return Find(providerId)?.IsAuthorized(scope, utcNow) ?? false;
+        if (!ProviderAuthorizationPolicy.IsValidProviderId(providerId))
+        {
+            return false;
+        }
+
+        return ProviderAuthorizationPolicy.IsAuthorized(
+            providerId!,
+            Find(providerId),
+            scope,
+            utcNow);
     }
 
-    private static ProviderScopeAuthorization Granted(
-        ProviderPermissionScope scope)
+    private static ProviderScopeAuthorization Grant(
+        ProviderPermissionScope scope,
+        string evidenceReference)
     {
-        return new ProviderScopeAuthorization
-        {
-            Scope = scope,
-            State = ProviderAuthorizationState.PermissionGranted
-        };
+        return ProviderScopeAuthorization.Create(
+            scope,
+            ProviderAuthorizationState.PermissionGranted,
+            evidenceReference);
     }
 
     private static ProviderScopeAuthorization NotEstablished(
@@ -370,19 +713,7 @@ public static class ProviderAuthorizationRegistry
         return Enum.GetValues<ProviderPermissionScope>()
             .ToDictionary(
                 scope => scope,
-                scope => new ProviderScopeAuthorization
-                {
-                    Scope = scope,
-                    State = state
-                });
-    }
-
-    private static IReadOnlyDictionary<
-        ProviderPermissionScope,
-        ProviderScopeAuthorization> Scopes(
-        params ProviderScopeAuthorization[] scopes)
-    {
-        return scopes.ToDictionary(x => x.Scope);
+                scope => ProviderScopeAuthorization.Create(scope, state));
     }
 }
 
@@ -426,12 +757,59 @@ public static class ProviderAuthorizationPolicy
             ]
         };
 
+    /// <summary>
+    /// True only when the record belongs to the provider being acted on and
+    /// the specific scope is a live grant with its own evidence. Identity
+    /// comparison is OrdinalIgnoreCase; surrounding or embedded whitespace is
+    /// an invalid identity, not a match.
+    /// </summary>
+    public static bool IsAuthorized(
+        string providerId,
+        ProviderAuthorization? authorization,
+        ProviderPermissionScope scope,
+        DateTime utcNow)
+    {
+        if (authorization is null ||
+            !IsSameProvider(providerId, authorization.ProviderId))
+        {
+            return false;
+        }
+
+        return IsAuthorized(authorization, scope, utcNow);
+    }
+
     public static bool IsAuthorized(
         ProviderAuthorization? authorization,
         ProviderPermissionScope scope,
         DateTime utcNow)
     {
-        return authorization?.IsAuthorized(scope, utcNow) ?? false;
+        if (authorization is null)
+        {
+            return false;
+        }
+
+        // Defensive domain check: even a record produced outside the validated
+        // factories cannot authorize a granted scope that carries no evidence.
+        var record = authorization.Scope(scope);
+
+        if (record.State == ProviderAuthorizationState.PermissionGranted &&
+            string.IsNullOrWhiteSpace(record.EvidenceReference))
+        {
+            return false;
+        }
+
+        return authorization.IsAuthorized(scope, utcNow);
+    }
+
+    public static ProviderAuthorizationState EffectiveState(
+        string providerId,
+        ProviderAuthorization? authorization,
+        DateTime utcNow)
+    {
+        return authorization is not null &&
+               IsSameProvider(providerId, authorization.ProviderId)
+            ? authorization.EffectiveState(utcNow)
+            : ProviderAuthorizationState.NotEstablished;
     }
 
     public static ProviderAuthorizationState EffectiveState(
@@ -440,6 +818,41 @@ public static class ProviderAuthorizationPolicy
     {
         return authorization?.EffectiveState(utcNow) ??
                ProviderAuthorizationState.NotEstablished;
+    }
+
+    /// <summary>
+    /// Case-insensitive provider identity that rejects null, empty,
+    /// whitespace-only and whitespace-padded ids.
+    /// </summary>
+    public static bool IsSameProvider(
+        string? expectedProviderId,
+        string? authorizationProviderId)
+    {
+        return IsValidProviderId(expectedProviderId) &&
+               IsValidProviderId(authorizationProviderId) &&
+               string.Equals(
+                   expectedProviderId,
+                   authorizationProviderId,
+                   StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static bool IsValidProviderId(string? providerId)
+    {
+        return !string.IsNullOrWhiteSpace(providerId) &&
+               !providerId.Any(char.IsWhiteSpace);
+    }
+
+    internal static void ValidateProviderId(
+        string? providerId,
+        string parameterName)
+    {
+        if (!IsValidProviderId(providerId))
+        {
+            throw new ArgumentException(
+                "A provider id must be a non-empty identifier without " +
+                "whitespace.",
+                parameterName);
+        }
     }
 
     public static void ValidateTransition(
@@ -462,8 +875,8 @@ public static class ProviderAuthorizationPolicy
 
     /// <summary>
     /// Applies one scope transition and returns a new immutable record with an
-    /// audit entry. Granting requires an evidence reference and a future
-    /// expiry, if an expiry is supplied at all.
+    /// audit entry. Granting requires a non-whitespace evidence reference and
+    /// a future expiry, if an expiry is supplied at all.
     /// </summary>
     public static ProviderAuthorization Transition(
         ProviderAuthorization authorization,
@@ -478,7 +891,7 @@ public static class ProviderAuthorizationPolicy
         ArgumentNullException.ThrowIfNull(authorization);
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
 
-        var utc = AsUtc(utcNow);
+        var utc = ProviderAuthorizationTime.Normalize(utcNow, nameof(utcNow));
         var current = authorization.Scope(scope);
         var currentState = current.EffectiveState(utc);
 
@@ -489,47 +902,27 @@ public static class ProviderAuthorizationPolicy
             if (string.IsNullOrWhiteSpace(evidenceReference))
             {
                 throw new InvalidProviderAuthorizationTransitionException(
-                    "Granting a scope requires an evidence reference.");
+                    "Granting a scope requires a non-whitespace evidence " +
+                    "reference.");
             }
 
-            if (expiresAtUtc is { } expiry && AsUtc(expiry) <= utc)
+            if (expiresAtUtc is { } expiry &&
+                ProviderAuthorizationTime.Normalize(
+                    expiry,
+                    nameof(expiresAtUtc)) <= utc)
             {
                 throw new InvalidProviderAuthorizationTransitionException(
                     "A grant's expiry must be in the future.");
             }
         }
 
-        var updated = current with
-        {
-            State = target,
-            EvidenceReference = target ==
-                ProviderAuthorizationState.PermissionGranted
-                    ? evidenceReference
-                    : current.EvidenceReference,
-            RequestedAtUtc = target ==
-                ProviderAuthorizationState.PermissionRequested
-                    ? utc
-                    : current.RequestedAtUtc,
-            DecidedAtUtc = utc,
-            ReviewDueAtUtc = target ==
-                ProviderAuthorizationState.PermissionRequested
-                    ? null
-                    : AsUtcOrNull(reviewDueAtUtc) ?? current.ReviewDueAtUtc,
-            ExpiresAtUtc = target switch
-            {
-                ProviderAuthorizationState.PermissionGranted =>
-                    AsUtcOrNull(expiresAtUtc),
-                ProviderAuthorizationState.PermissionRequested => null,
-                _ => current.ExpiresAtUtc
-            },
-            RevokedAtUtc = target switch
-            {
-                ProviderAuthorizationState.PermissionRevoked => utc,
-                ProviderAuthorizationState.PermissionRequested => null,
-                _ => current.RevokedAtUtc
-            },
-            Note = reason
-        };
+        var updated = current.TransitionTo(
+            target,
+            utc,
+            reason,
+            evidenceReference,
+            reviewDueAtUtc,
+            expiresAtUtc);
 
         var scopes = new Dictionary<
             ProviderPermissionScope,
@@ -539,29 +932,35 @@ public static class ProviderAuthorizationPolicy
         };
 
         var audit = authorization.Audit
-            .Append(new ProviderAuthorizationAuditEntry
-            {
-                TimestampUtc = utc,
-                ProviderId = authorization.ProviderId,
-                Scope = scope,
-                FromState = currentState,
-                ToState = target,
-                EvidenceReference = updated.EvidenceReference,
-                Reason = reason
-            })
+            .Append(ProviderAuthorizationAuditEntry.Create(
+                utc,
+                authorization.ProviderId,
+                scope,
+                currentState,
+                target,
+                updated.EvidenceReference,
+                reason))
             .ToList();
 
-        return authorization with
-        {
-            State = Summarize(scopes, utc),
-            Scopes = scopes,
-            Audit = audit
-        };
+        return ProviderAuthorization.Create(
+            authorization.ProviderId,
+            Summarize(scopes, utc),
+            scopes,
+            authorization.EvidenceReference,
+            authorization.ReviewDueAtUtc,
+            authorization.ExpiresAtUtc,
+            authorization.RevokedAtUtc,
+            authorization.Note,
+            audit);
     }
 
     /// <summary>
     /// Derives the provider summary from its scope records. The summary never
     /// promotes a scope: it only reflects the strongest live state present.
+    /// Precedence is Granted, Revoked, Expired, Denied, Requested and finally
+    /// NotEstablished: an active grant dominates, a withdrawn or expired
+    /// decision outranks a pending request, and a recorded refusal outranks a
+    /// request that has not produced a decision.
     /// </summary>
     public static ProviderAuthorizationState Summarize(
         IReadOnlyDictionary<
@@ -569,6 +968,8 @@ public static class ProviderAuthorizationPolicy
             ProviderScopeAuthorization> scopes,
         DateTime utcNow)
     {
+        ArgumentNullException.ThrowIfNull(scopes);
+
         var states = Enum.GetValues<ProviderPermissionScope>()
             .Select(scope => scopes.TryGetValue(scope, out var record)
                 ? record.EffectiveState(utcNow)
@@ -590,32 +991,63 @@ public static class ProviderAuthorizationPolicy
             return ProviderAuthorizationState.PermissionExpired;
         }
 
-        if (states.Contains(ProviderAuthorizationState.PermissionRequested))
-        {
-            return ProviderAuthorizationState.PermissionRequested;
-        }
-
         if (states.Contains(ProviderAuthorizationState.PermissionDenied))
         {
             return ProviderAuthorizationState.PermissionDenied;
         }
 
+        if (states.Contains(ProviderAuthorizationState.PermissionRequested))
+        {
+            return ProviderAuthorizationState.PermissionRequested;
+        }
+
         return ProviderAuthorizationState.NotEstablished;
     }
+}
 
-    private static DateTime AsUtc(DateTime value)
+/// <summary>
+/// Date handling shared by the authorization model. Dates are optional in the
+/// model because an unknown date must remain unknown; when a date is supplied
+/// it must be unambiguous and real.
+/// </summary>
+internal static class ProviderAuthorizationTime
+{
+    internal static DateTime Normalize(DateTime value, string parameterName)
     {
+        if (value == default)
+        {
+            throw new ArgumentOutOfRangeException(
+                parameterName,
+                "The default date (0001-01-01) is not a recorded " +
+                "authorization date.");
+        }
+
+        if (value == DateTime.MaxValue)
+        {
+            throw new ArgumentOutOfRangeException(
+                parameterName,
+                "DateTime.MaxValue is a sentinel, not a recorded " +
+                "authorization date.");
+        }
+
         return value.Kind switch
         {
             DateTimeKind.Utc => value,
             DateTimeKind.Local => value.ToUniversalTime(),
-            _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
+            _ => throw new ArgumentException(
+                "Authorization dates must be explicit UTC or local values; " +
+                "an Unspecified-kind DateTime is ambiguous.",
+                parameterName)
         };
     }
 
-    private static DateTime? AsUtcOrNull(DateTime? value)
+    internal static DateTime? NormalizeOrNull(
+        DateTime? value,
+        string parameterName)
     {
-        return value is null ? null : AsUtc(value.Value);
+        return value is null
+            ? null
+            : Normalize(value.Value, parameterName);
     }
 }
 

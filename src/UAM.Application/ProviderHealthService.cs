@@ -49,11 +49,16 @@ public interface IProviderHealthService
 public sealed class ProviderHealthService : IProviderHealthService
 {
     private readonly TrainingStoreFactory _storeFactory;
+    private readonly IProviderAuthorizationStore _authorizations;
 
-    public ProviderHealthService(TrainingStoreFactory storeFactory)
+    public ProviderHealthService(
+        TrainingStoreFactory storeFactory,
+        IProviderAuthorizationStore? authorizationStore = null)
     {
         _storeFactory = storeFactory
             ?? throw new ArgumentNullException(nameof(storeFactory));
+        _authorizations = authorizationStore ??
+            CodeDefinedProviderAuthorizationStore.Instance;
     }
 
     public async Task<IReadOnlyList<ProviderStatusSnapshot>> GetStatusesAsync(
@@ -73,7 +78,7 @@ public sealed class ProviderHealthService : IProviderHealthService
             .Select(provider => Describe(
                 provider,
                 importedProviders.Contains(provider.Id),
-                ProviderAuthorizationRegistry.Find(provider.Id),
+                FindAuthorization(provider),
                 now))
             .ToList();
     }
@@ -120,6 +125,7 @@ public sealed class ProviderHealthService : IProviderHealthService
         }
 
         var canImport = ProviderAuthorizationPolicy.IsAuthorized(
+            provider.Id,
             authorization,
             ProviderPermissionScope.CanonicalTrainingImport,
             utcNow);
@@ -140,5 +146,30 @@ public sealed class ProviderHealthService : IProviderHealthService
                       "authorized.",
             Authorization = authorization
         };
+    }
+
+    /// <summary>
+    /// A failed load or a record belonging to another provider means this
+    /// provider has no authorization; health never assumes a grant.
+    /// </summary>
+    private ProviderAuthorization? FindAuthorization(
+        ProviderDefinition provider)
+    {
+        try
+        {
+            var authorization = _authorizations.Find(provider.Id);
+
+            return authorization is not null &&
+                   ProviderAuthorizationPolicy.IsSameProvider(
+                       provider.Id,
+                       authorization.ProviderId)
+                ? authorization
+                : null;
+        }
+        catch (Exception exception)
+            when (exception is not OperationCanceledException)
+        {
+            return null;
+        }
     }
 }

@@ -63,16 +63,50 @@ change the other.
 
 ## Enforcement
 
-Canonical import checks two things in order:
+Canonical import checks three things in order:
 
 1. the provider's maturity and terms position (`ProviderDefinition.CanIntegrate`);
-2. a live `CanonicalTrainingImport` grant in that provider's own authorization
-   record.
+2. that the authorization record returned for this provider belongs to the
+   exact provider being imported (provider ids compared with
+   `OrdinalIgnoreCase`; null, empty, whitespace-padded and mismatched ids are
+   rejected);
+3. a live, evidence-backed `CanonicalTrainingImport` grant in that provider's
+   own authorization record.
 
-The second check runs before any observation is stored. If the record is
-missing, unknown, expired, revoked, ambiguous or not granted, the import throws
+The checks run before the store is created or any observation is written. If
+the record is missing, cannot be loaded, belongs to another provider, expired,
+revoked, ambiguous, not granted or lacks evidence, the import throws
 `ProviderNotAuthorizedException` and writes nothing. Terms looking acceptable
 is therefore not sufficient on its own.
+
+Import, `ProviderHealthService` and the Integrations page read authorization
+through `IProviderAuthorizationStore` (implemented by
+`CodeDefinedProviderAuthorizationStore`), so they cannot disagree. A store
+failure fails closed: the importer treats the record as absent and never falls
+back to the built-in baseline grants.
+
+### Grant evidence
+
+`ProviderScopeAuthorization` and `ProviderAuthorization` can only be created
+through their validated `Create` factories; they have no public constructor or
+public initializer. A `PermissionGranted` scope requires a non-whitespace
+evidence reference, and the import policy re-checks that evidence defensively.
+A lost, forged or whitespace-only evidence reference therefore cannot authorize
+anything.
+
+### Dates and collections
+
+Authorization dates must be explicit UTC or local values; ambiguous
+(`DateTimeKind.Unspecified`) and sentinel (`default`, `DateTime.MaxValue`)
+values are rejected, and local values are stored as UTC. The scope map and
+audit list are copied into read-only collections at construction, and every
+scope record must match its dictionary key.
+
+Provider summaries are derived from the scope map with the precedence
+`Granted`, `Revoked`, `Expired`, `Denied`, `Requested`, `NotEstablished`.
+Provider-level revocation and expiry are preserved over the scope summary. The
+UI shows active, pending, expired and revoked scopes separately, so an
+expired-only or revoked-only record never displays `PermissionGranted`.
 
 The research pipeline is separately scoped. An Aimlabs research document can be
 written for inspection as research data, but it cannot be converted to a
@@ -121,10 +155,36 @@ unknown; the code does not invent one.
 6. Add tests proving the new provider is independent and fails closed while
    incomplete.
 
+## Authorization lifecycle (current classification)
+
+This branch implements a **code-defined authorization baseline**, not an
+operational authorization system. The reasons:
+
+- Records in `ProviderAuthorizationRegistry` are the only authorization data.
+  `IProviderAuthorizationStore` is read-only and exposes no approve, grant or
+  revoke operation.
+- There is no persistence of authorization transitions. Audit entries exist on
+  a record produced by `ProviderAuthorizationPolicy.Transition`, but they live
+  only in that object; a process restart returns to the baseline.
+- No database schema or migration is added. The existing `uam.db` schema,
+  including v0.4 registration data, is unchanged and remains compatible.
+- The Integrations page has no approval or revocation controls. It reports the
+  recorded policy only, so nothing in the UI suggests an operational approval
+  that would not survive a restart.
+
+Persistence was deliberately deferred: silently persisting a transition in the
+same database as study data would mix governance state into research storage
+without an audited migration, backup and recovery story. Adding an
+`IProviderAuthorizationStore` now keeps every reader on one seam, so a future
+persistent implementation can replace
+`CodeDefinedProviderAuthorizationStore` without changing import, health or UI
+call sites. Any such implementation must write the transition and its audit
+entry atomically, fail closed when a read or write fails, and ship as a documented, additive migration.
+
 ## User interface
 
 The Integrations page lists each provider with its authorization state,
-authorized scopes, pending scopes, evidence reference, review date, and whether
-research collection and canonical training import are currently permitted.
-There is no approval button: the page reports recorded policy and cannot bypass
-evidence or governance checks.
+authorized scopes, pending scopes, expired scopes, revoked scopes, evidence
+reference, review date, and whether research collection and canonical training
+import are currently permitted. There is no approval button: the page reports
+recorded policy and cannot bypass evidence or governance checks.
