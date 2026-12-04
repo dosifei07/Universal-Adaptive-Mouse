@@ -23,6 +23,29 @@ public static class StudyExclusionReasons
     /// </summary>
     public const string PointerConfinementUnavailable =
         "pointer-confinement-unavailable";
+
+    /// <summary>The operator stopped the session before it followed the protocol.</summary>
+    public const string OperatorInterrupted = "operator-interrupted";
+
+    /// <summary>The mouse, sensor or connection failed during the session.</summary>
+    public const string HardwareFault = "hardware-fault";
+
+    /// <summary>The participant withdrew or asked to stop.</summary>
+    public const string ParticipantWithdrew = "participant-withdrew";
+
+    /// <summary>Every reason the audited exclusion command accepts.</summary>
+    public static IReadOnlyList<string> All { get; } =
+    [
+        PointerConfinementUnavailable,
+        OperatorInterrupted,
+        HardwareFault,
+        ParticipantWithdrew
+    ];
+
+    public static bool IsDefined(string? reason)
+    {
+        return reason is not null && All.Contains(reason, StringComparer.Ordinal);
+    }
 }
 
 /// <summary>

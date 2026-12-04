@@ -22,7 +22,7 @@ internal static class CliApplication
     private static readonly HashSet<string> ExcludeFlags = ["help"];
 
     private static readonly HashSet<string> ExcludeValues =
-        ["reason", "db", "actor"];
+        ["reason", "note", "db", "actor"];
 
     public static async Task<int> RunAsync(
         string[] args,
@@ -611,12 +611,24 @@ internal static class CliApplication
             string.IsNullOrWhiteSpace(reason))
         {
             throw new CliUsageException(
-                "exclude-session requires --reason <text>.");
+                "exclude-session requires --reason <reason>. Allowed: " +
+                string.Join(", ", StudyExclusionReasons.All) + ".");
+        }
+
+        reason = reason.Trim();
+
+        if (!StudyExclusionReasons.IsDefined(reason))
+        {
+            throw new CliUsageException(
+                $"unknown --reason '{reason}'. Allowed: " +
+                string.Join(", ", StudyExclusionReasons.All) +
+                ". Use --note <text> for free-text detail.");
         }
 
         var databasePath = options.GetValueOrDefault("db")
             ?? DefaultDatabasePath;
         var actor = options.GetValueOrDefault("actor");
+        var note = options.GetValueOrDefault("note");
 
         if (string.IsNullOrWhiteSpace(actor))
         {
@@ -624,7 +636,7 @@ internal static class CliApplication
         }
 
         actor = actor.Trim();
-        reason = reason.Trim();
+        note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
 
         await using var store = new TrainingStore(databasePath);
         await store.InitializeAsync(cancellationToken);
@@ -642,16 +654,40 @@ internal static class CliApplication
         }
 
         var databaseFullPath = Path.GetFullPath(databasePath);
-        var auditPath = Path.Combine(
-            Path.GetDirectoryName(databaseFullPath)!, "uam-exclusions.log");
+        var databaseDirectory = Path.GetDirectoryName(databaseFullPath)!;
+        var auditPath = Path.Combine(databaseDirectory, "uam-exclusions.log");
+
+        // An analysis written before this exclusion still contains the rows.
+        // Warn clearly and record it; never block the correction.
+        var existingReports = Directory
+            .GetFiles(
+                databaseDirectory,
+                "*-report.json",
+                SearchOption.TopDirectoryOnly)
+            .Select(Path.GetFileName)
+            .OrderBy(x => x, StringComparer.Ordinal)
+            .ToList();
+
+        if (existingReports.Count > 0)
+        {
+            Console.Error.WriteLine(
+                "WARNING: an analysis report already exists beside the " +
+                "database: " + string.Join(", ", existingReports) + ".");
+            Console.Error.WriteLine(
+                $"WARNING: excluding session '{sessionId}' now makes those " +
+                "reports stale; regenerate them before using their results.");
+        }
 
         var audit = JsonSerializer.Serialize(new
         {
             timestampUtc = DateTime.UtcNow,
             sessionId,
             reason,
+            note,
             actor,
             rowCount,
+            lateExclusion = existingReports.Count > 0,
+            existingReports,
             databasePath = databaseFullPath
         });
 
@@ -678,8 +714,8 @@ internal static class CliApplication
               UAM.Cli import <training-document.json> [--db <path>]
               UAM.Cli import --folder <path> [--db <path>]
               UAM.Cli sessions [--db <path>]
-              UAM.Cli exclude-session <sessionId> --reason <text>
-                  [--actor <name>] [--db <path>]
+              UAM.Cli exclude-session <sessionId> --reason <reason>
+                  [--note <text>] [--actor <name>] [--db <path>]
 
             Analyze options:
               --game <id>       Game to profile (default: first observation's game)
@@ -698,7 +734,11 @@ internal static class CliApplication
               --folder <path>   Import every *.json document in a folder
 
             Exclude-session options:
-              --reason <text>   Required: why the attempt is excluded
+              --reason <reason> Required: one of
+                                pointer-confinement-unavailable,
+                                operator-interrupted, hardware-fault,
+                                participant-withdrew
+              --note <text>     Optional free-text detail, written to the log
               --actor <name>    Who excluded it (default: OS user name)
               --db <path>       SQLite database path (default: uam.db)
 
@@ -709,7 +749,11 @@ internal static class CliApplication
               UAM.Cli import samples/training-document.json
               UAM.Cli import --folder imports
               UAM.Cli sessions
-              UAM.Cli exclude-session 1-calibration-1 --reason "participant withdrew"
+              UAM.Cli exclude-session 1-calibration-1 \
+                --reason participant-withdrew --note "asked to stop after block 2"
+
+            If a *-report.json already exists beside the database, the command
+            warns that the report is now stale and records it in the audit log.
             """);
     }
 }

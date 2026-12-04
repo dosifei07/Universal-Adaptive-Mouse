@@ -301,8 +301,8 @@ UAM.Cli analyze <training-session.json> [options]
 UAM.Cli import <training-document.json> [--db <path>]
 UAM.Cli import --folder <path> [--db <path>]
 UAM.Cli sessions [--db <path>]
-UAM.Cli exclude-session <sessionId> --reason <text>
-    [--actor <name>] [--db <path>]
+UAM.Cli exclude-session <sessionId> --reason <reason>
+    [--note <text>] [--actor <name>] [--db <path>]
 
 Analyze options:
   --game <id>       Game to profile (default: first observation's game)
@@ -318,7 +318,10 @@ Import options:
   --folder <path>   Import every *.json document in a folder
 
 Exclude-session options:
-  --reason <text>   Required: why the attempt is excluded
+  --reason <reason> Required: pointer-confinement-unavailable,
+                    operator-interrupted, hardware-fault or
+                    participant-withdrew
+  --note <text>     Optional free-text detail, written to the log
   --actor <name>    Who excluded it (default: OS user name)
   --db <path>       SQLite database path (default: uam.db)
 ```
@@ -336,14 +339,23 @@ Use the audited command rather than editing the database:
 ```bash
 dotnet run --project src/UAM.Cli -- \
   exclude-session 1-calibration-1 \
-  --reason "participant withdrew" \
+  --reason participant-withdrew \
+  --note "asked to stop after block 2" \
   --actor researcher-1 \
   --db uam.db
 ```
 
+`--reason` is restricted to the values defined in `StudyExclusionReasons`:
+`pointer-confinement-unavailable`, `operator-interrupted`, `hardware-fault`
+and `participant-withdrew`. Any other text is refused and the allowed list is
+printed. `--note` is optional free text for the audit trail.
+
 It writes that reason to every row of the session (no schema change) and
-appends a JSON line with the UTC time, session id, reason, actor, row count and
-database path to `uam-exclusions.log` next to the database. Only after all rows
+appends a JSON line with the UTC time, session id, reason, note, actor, row
+count and database path to `uam-exclusions.log` next to the database. If a
+`*-report.json` analysis report already exists in that directory, the command
+prints a warning and records `lateExclusion` and the report names in the log;
+the exclusion still proceeds, but the report must be regenerated. Only after all rows
 are tagged may the same participant, plan and session number be redone; the redo
 gets an `-attempt-N` id so it cannot share the original `SessionId`.
 
