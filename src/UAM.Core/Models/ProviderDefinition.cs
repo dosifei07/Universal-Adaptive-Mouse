@@ -28,6 +28,12 @@ public enum TermsPosition
     /// <summary>Permission has been requested or the terms are ambiguous.</summary>
     PermissionRequested,
 
+    /// <summary>
+    /// No terms review has produced a recorded decision. This is not a denial
+    /// and not a permission request; import stays blocked.
+    /// </summary>
+    NotEstablished,
+
     /// <summary>Terms prohibit the integration. No integration code may exist.</summary>
     NotPermitted
 }
@@ -35,8 +41,9 @@ public enum TermsPosition
 /// <summary>
 /// One training-data source known to UAM. A provider is only importable when
 /// it is both <see cref="ProviderMaturity.Available"/> and
-/// <see cref="TermsPosition.Permitted"/>; a "not permitted" entry never gets
-/// integration code.
+/// <see cref="TermsPosition.Permitted"/>, and the import path additionally
+/// requires a live <see cref="ProviderPermissionScope.CanonicalTrainingImport"/>
+/// grant; a "not permitted" entry never gets integration code.
 /// </summary>
 public sealed record ProviderDefinition
 {
@@ -71,6 +78,7 @@ public static class ProviderRegistry
     public const string UamLab = "uam-lab";
     public const string CanonicalJson = "canonical-json";
     public const string Aimlabs = "aimlabs";
+    public const string KovaaKs = "kovaaks";
     public const string Other = "other";
     public const string RiotTelemetry = "riot-telemetry";
 
@@ -112,6 +120,19 @@ public static class ProviderRegistry
                 "Researching how Aimlabs session data could be exported into " +
                 "the canonical format. UAM is not connected to Aimlabs and " +
                 "reads no data from it."
+        },
+        new ProviderDefinition
+        {
+            Id = KovaaKs,
+            Name = "KovaaK's",
+            Maturity = ProviderMaturity.Planned,
+            Terms = TermsPosition.NotEstablished,
+            TermsNote =
+                "Authorization has not been established. This is not a denial " +
+                "and not a permission request.",
+            Description =
+                "A possible future training-data source. No terms review, " +
+                "connector or data import exists for KovaaK's."
         },
         new ProviderDefinition
         {

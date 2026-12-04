@@ -134,6 +134,30 @@ public sealed class AimlabsReplayTests : IDisposable
         Assert.Contains("replay-relative", document.TimeBasis);
         Assert.Contains("trialIndex is null", document.TrialIndexBasis);
         Assert.Contains("PermissionRequested", document.ImportStatus);
+        Assert.False(ProviderAuthorizationRegistry.IsAuthorized(
+            ProviderRegistry.Aimlabs,
+            ProviderPermissionScope.CanonicalTrainingImport,
+            DateTime.UtcNow));
+    }
+
+    [Fact]
+    public void ResearchDocument_RemainsResearchOnlyUnderAuthorization()
+    {
+        var report = AimlabsReplayDecoder.ReadFile(WriteFixture());
+        var document = AimlabsReplayConverter.ToResearchDocument(report);
+        var authorization = ProviderAuthorizationRegistry.Get(
+            ProviderRegistry.Aimlabs);
+
+        Assert.Equal(ProviderRegistry.Aimlabs, document.Provider);
+        Assert.Equal(
+            ProviderAuthorizationState.PermissionRequested,
+            authorization.EffectiveState(DateTime.UtcNow));
+        Assert.Empty(authorization.AuthorizedScopes(DateTime.UtcNow));
+        Assert.DoesNotContain(
+            ProviderPermissionScope.CanonicalTrainingImport,
+            authorization.AuthorizedScopes(DateTime.UtcNow));
+        Assert.Throws<InvalidOperationException>(
+            () => AimlabsReplayConverter.ToTrainingDocument(report));
     }
 
     [Fact]

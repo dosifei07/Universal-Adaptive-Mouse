@@ -4,6 +4,23 @@ The protocol lives in `v0.4-protocol.md` (revision 3, status **DRAFT**, not
 registered). This file documents the operational commands that support it; it
 does not restate or change any protocol rule.
 
+## Provider authorization
+
+Research commands are not a route around provider authorization. Each provider
+has its own authorization record and independent scopes; see
+[`../provider-authorization.md`](../provider-authorization.md). In particular:
+
+- Aimlabs remains `Research` / `PermissionRequested` and has no granted scope.
+  Its replay tooling writes research reports/documents for inspection only.
+- KovaaK's remains `NotEstablished`, which is neither a denial nor a request.
+- Research collection, local storage, automated extraction, canonical import
+  and redistribution are separate scopes. A grant for one does not grant
+  another.
+- Canonical training import requires a live `CanonicalTrainingImport` grant.
+  Expired, revoked, missing or unknown authorization fails closed.
+- Provider authorization is not participant consent. The v0.4 registration
+  marker and per-session consent checks still apply independently.
+
 ## Session identity and the Lab canvas
 
 - `droppedEchoes` and `exclusionReason` are part of each canonical document's

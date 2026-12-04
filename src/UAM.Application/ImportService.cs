@@ -19,6 +19,34 @@ public sealed class ProviderNotPermittedException : InvalidOperationException
 }
 
 /// <summary>
+/// Thrown when the provider has no live grant for the scope an import needs.
+/// Terms can look acceptable while the specific import scope is missing,
+/// expired or revoked; that still fails closed before anything is stored.
+/// </summary>
+public sealed class ProviderNotAuthorizedException : InvalidOperationException
+{
+    public ProviderNotAuthorizedException(
+        ProviderDefinition provider,
+        ProviderPermissionScope scope,
+        ProviderAuthorizationState state)
+        : base(
+            $"Provider '{provider.Name}' is not authorized for {scope}: " +
+            $"{state}. Missing, expired, revoked or ambiguous authorization " +
+            "never permits canonical training import.")
+    {
+        Provider = provider;
+        Scope = scope;
+        State = state;
+    }
+
+    public ProviderDefinition Provider { get; }
+
+    public ProviderPermissionScope Scope { get; }
+
+    public ProviderAuthorizationState State { get; }
+}
+
+/// <summary>
 /// Thrown when a document is tagged as pilot rehearsal data. Pilot sessions
 /// run before registration to rehearse the protocol; nothing they record is
 /// study data, so the import refuses it before touching the store.
@@ -79,11 +107,16 @@ public interface IImportService
 public sealed class ImportService : IImportService
 {
     private readonly TrainingStoreFactory _storeFactory;
+    private readonly Func<string, ProviderAuthorization?> _authorizationSource;
 
-    public ImportService(TrainingStoreFactory storeFactory)
+    public ImportService(
+        TrainingStoreFactory storeFactory,
+        Func<string, ProviderAuthorization?>? authorizationSource = null)
     {
         _storeFactory = storeFactory
             ?? throw new ArgumentNullException(nameof(storeFactory));
+        _authorizationSource =
+            authorizationSource ?? ProviderAuthorizationRegistry.Find;
     }
 
     public async Task<ImportResult> ImportFileAsync(
@@ -133,6 +166,25 @@ public sealed class ImportService : IImportService
         if (!provider.CanIntegrate)
         {
             throw new ProviderNotPermittedException(provider);
+        }
+
+        // Terms position alone is not enough: canonical import is a separate
+        // scope with its own evidence, expiry and revocation record.
+        var authorization = _authorizationSource(provider.Id);
+        var nowForAuthorization = DateTime.UtcNow;
+
+        if (!ProviderAuthorizationPolicy.IsAuthorized(
+                authorization,
+                ProviderPermissionScope.CanonicalTrainingImport,
+                nowForAuthorization))
+        {
+            throw new ProviderNotAuthorizedException(
+                provider,
+                ProviderPermissionScope.CanonicalTrainingImport,
+                authorization?.ScopeState(
+                    ProviderPermissionScope.CanonicalTrainingImport,
+                    nowForAuthorization) ??
+                ProviderAuthorizationState.NotEstablished);
         }
 
         var block = ImportBlock.From(document);

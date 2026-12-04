@@ -111,6 +111,10 @@ Provider / UAM Lab / watched folder
         ImportService
       ProviderRegistry gate ──► ProviderNotPermittedException
               │
+      provider authorization gate
+      CanonicalTrainingImport scope
+              └──────────────► ProviderNotAuthorizedException
+              │
               ├── duplicate (provider + session or hash)
               │        └── touch LastImportedAtUtc / ImportCount
               ▼
@@ -129,12 +133,58 @@ Provider / UAM Lab / watched folder
   Duplicate detection also matches the hash alone, so white-space-only edits to a
   file still resolve to one session.
 - The provider registry records maturity (`Available`, `Research`, `Planned`) and
-  a terms position (`Permitted`, `PermissionRequested`, `NotPermitted`).
-  `ImportService` refuses any provider whose terms are not `Permitted` before
-  reading or storing observations.
+  a terms position (`Permitted`, `PermissionRequested`, `NotEstablished`,
+  `NotPermitted`). `ImportService` refuses any provider whose terms are not
+  `Permitted` before reading or storing observations.
 - Provider health is derived from real state: `Connected` only when import
-  records exist, `Ready` when working code exists without data, `NotConnected`
-  for research/planned providers, and `Blocked` for `NotPermitted`.
+  records exist, `Ready` when working code exists and canonical import is
+  authorized without data, `NotConnected` for research/planned or unauthorized
+  providers, and `Blocked` for `NotPermitted`.
+
+## Provider-specific authorization
+
+Terms position and authorization are separate records. A provider can have
+acceptable terms and still lack permission for a particular action.
+
+```text
+ProviderDefinition (identity, maturity, terms summary)
+        │
+        ▼
+ProviderAuthorization (per provider)
+        │
+        ├── ResearchCollection
+        ├── AutomatedExtraction
+        ├── LocalResearchStorage
+        ├── CanonicalTrainingImport
+        └── Redistribution
+        │
+        ▼
+ProviderAuthorizationPolicy.IsAuthorized(provider, scope, now)
+        │
+        ├── false / missing / unknown / expired / revoked
+        │        └── fail closed
+        ▼
+ImportService canonical import
+```
+
+- Each provider has its own `ProviderAuthorization` record in
+  `src/UAM.Core/Models/ProviderAuthorization.cs`. There is no inheritance and
+  no shared grant.
+- Unknown provider ids have no authorization record and are therefore
+  unauthorized.
+- `ImportService` requires a live `CanonicalTrainingImport` grant in addition to
+  permitted terms. A missing, expired, revoked or ambiguous grant throws
+  `ProviderNotAuthorizedException` before any observation is stored.
+- Scope transitions are validated by `ProviderAuthorizationPolicy` and append
+  an immutable audit entry. A grant requires an evidence reference.
+- Aimlabs remains `Research` / `PermissionRequested` and has no granted scope.
+  KovaaK's remains `NotEstablished` and has no granted scope; neither state
+  implies the other.
+- Provider authorization is distinct from participant consent. The v0.4 study
+  registration and per-session consent rules are unchanged.
+
+See [`provider-authorization.md`](provider-authorization.md) for the state
+model, scope table, transitions and new-provider checklist.
 
 ## UAM Lab (v0.3)
 

@@ -32,6 +32,12 @@ public sealed record ProviderStatusSnapshot
     public required ProviderHealth Health { get; init; }
 
     public required string Detail { get; init; }
+
+    /// <summary>
+    /// The provider's own authorization record. Null means no record exists,
+    /// which callers must treat as unauthorized rather than inheriting one.
+    /// </summary>
+    public ProviderAuthorization? Authorization { get; init; }
 }
 
 public interface IProviderHealthService
@@ -61,14 +67,22 @@ public sealed class ProviderHealthService : IProviderHealthService
             .Select(x => x.Provider)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+        var now = DateTime.UtcNow;
+
         return ProviderRegistry.All
-            .Select(provider => Describe(provider, importedProviders.Contains(provider.Id)))
+            .Select(provider => Describe(
+                provider,
+                importedProviders.Contains(provider.Id),
+                ProviderAuthorizationRegistry.Find(provider.Id),
+                now))
             .ToList();
     }
 
     private static ProviderStatusSnapshot Describe(
         ProviderDefinition provider,
-        bool hasImportedData)
+        bool hasImportedData,
+        ProviderAuthorization? authorization,
+        DateTime utcNow)
     {
         if (provider.Terms == TermsPosition.NotPermitted)
         {
@@ -76,7 +90,21 @@ public sealed class ProviderHealthService : IProviderHealthService
             {
                 Provider = provider,
                 Health = ProviderHealth.Blocked,
-                Detail = provider.TermsNote
+                Detail = provider.TermsNote,
+                Authorization = authorization
+            };
+        }
+
+        if (provider.Terms == TermsPosition.NotEstablished)
+        {
+            return new ProviderStatusSnapshot
+            {
+                Provider = provider,
+                Health = ProviderHealth.NotConnected,
+                Detail =
+                    "Authorization not established; no import or collection " +
+                    "is permitted. This is not a denial.",
+                Authorization = authorization
             };
         }
 
@@ -86,19 +114,31 @@ public sealed class ProviderHealthService : IProviderHealthService
             {
                 Provider = provider,
                 Health = ProviderHealth.NotConnected,
-                Detail = provider.Description
+                Detail = provider.Description,
+                Authorization = authorization
             };
         }
+
+        var canImport = ProviderAuthorizationPolicy.IsAuthorized(
+            authorization,
+            ProviderPermissionScope.CanonicalTrainingImport,
+            utcNow);
 
         return new ProviderStatusSnapshot
         {
             Provider = provider,
             Health = hasImportedData
                 ? ProviderHealth.Connected
-                : ProviderHealth.Ready,
+                : canImport
+                    ? ProviderHealth.Ready
+                    : ProviderHealth.NotConnected,
             Detail = hasImportedData
                 ? "Data from this provider has been imported."
-                : provider.Description
+                : canImport
+                    ? provider.Description
+                    : "Working code exists but canonical import is not " +
+                      "authorized.",
+            Authorization = authorization
         };
     }
 }

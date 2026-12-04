@@ -1,9 +1,12 @@
 # Aimlabs replay research
 
 Status: **research only**. Aimlabs remains `Research` /
-`PermissionRequested` in the provider registry, so replay data is **not**
-imported or stored. The tooling below decodes files the user already has and
-writes reports or a research document for inspection.
+`PermissionRequested` in the provider registry, and its independent
+authorization record grants **no** scope. In particular, the
+`CanonicalTrainingImport` scope is not granted, so replay data cannot enter
+canonical training. This is separate from participant consent and from every
+other provider's authorization. The tooling below decodes files the user
+already has and writes reports or a research document for inspection.
 
 ## What the decoder accepts
 
