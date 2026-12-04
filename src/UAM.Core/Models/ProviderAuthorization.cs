@@ -1,4 +1,6 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Text;
 
 namespace UAM.Core.Models;
 
@@ -58,7 +60,7 @@ public enum ProviderPermissionScope
 /// A single authorization record for a provider scope. Instances can only be
 /// produced by the validated factories below: there is no public constructor
 /// and no public initializer, so a granted record can never exist without a
-/// non-whitespace evidence reference.
+/// visible evidence reference.
 /// </summary>
 public sealed record ProviderScopeAuthorization
 {
@@ -88,7 +90,7 @@ public sealed record ProviderScopeAuthorization
     /// <summary>
     /// Creates and validates one scope record. A <see
     /// cref="ProviderAuthorizationState.PermissionGranted"/> record requires a
-    /// non-whitespace evidence reference and, when an expiry is supplied, an
+    /// visible evidence reference and, when an expiry is supplied, an
     /// expiry strictly after its decision time. Dates must be explicit UTC or
     /// local values; ambiguous (unspecified-kind) and sentinel dates are
     /// rejected.
@@ -105,11 +107,12 @@ public sealed record ProviderScopeAuthorization
         string? note = null)
     {
         if (state == ProviderAuthorizationState.PermissionGranted &&
-            string.IsNullOrWhiteSpace(evidenceReference))
+            ProviderAuthorizationText.ContainsOnlyInvisible(evidenceReference))
         {
             throw new InvalidProviderAuthorizationTransitionException(
-                "A PermissionGranted scope requires a non-whitespace evidence " +
-                "reference. Evidence-free grants are not permitted.");
+                "A PermissionGranted scope requires a visible evidence " +
+                "reference. Empty, whitespace-only and invisible-only " +
+                "references are not evidence.");
         }
 
         var requested = ProviderAuthorizationTime.NormalizeOrNull(
@@ -521,13 +524,20 @@ public sealed record ProviderAuthorization
         }
 
         if ((state is ProviderAuthorizationState.PermissionRequested or
-                ProviderAuthorizationState.NotEstablished) &&
+                ProviderAuthorizationState.NotEstablished or
+                ProviderAuthorizationState.PermissionDenied) &&
             hasGrantedScope)
         {
             throw new ArgumentException(
                 $"A provider summary of {state} cannot contain a granted scope.",
                 nameof(state));
         }
+
+        // Revoked and Expired are the only terminal summaries that may keep a
+        // historical granted scope: the grant happened, and the provider-level
+        // revocation or expiry supersedes it without rewriting the evidence.
+        // EffectiveState always returns the terminal state for such records, so
+        // they cannot authorize an import.
 
         var auditCopy = Array.AsReadOnly((audit ?? []).ToArray());
 
@@ -758,10 +768,11 @@ public static class ProviderAuthorizationPolicy
         };
 
     /// <summary>
-    /// True only when the record belongs to the provider being acted on and
-    /// the specific scope is a live grant with its own evidence. Identity
-    /// comparison is OrdinalIgnoreCase; surrounding or embedded whitespace is
-    /// an invalid identity, not a match.
+    /// The only public authorization entry point. True only when the record
+    /// belongs to the provider being acted on and the specific scope is a live
+    /// grant with visible evidence. Identity comparison is OrdinalIgnoreCase;
+    /// surrounding, embedded or invisible whitespace is an invalid identity,
+    /// not a match.
     /// </summary>
     public static bool IsAuthorized(
         string providerId,
@@ -775,25 +786,14 @@ public static class ProviderAuthorizationPolicy
             return false;
         }
 
-        return IsAuthorized(authorization, scope, utcNow);
-    }
-
-    public static bool IsAuthorized(
-        ProviderAuthorization? authorization,
-        ProviderPermissionScope scope,
-        DateTime utcNow)
-    {
-        if (authorization is null)
-        {
-            return false;
-        }
-
         // Defensive domain check: even a record produced outside the validated
-        // factories cannot authorize a granted scope that carries no evidence.
+        // factories cannot authorize a granted scope that carries no visible
+        // evidence.
         var record = authorization.Scope(scope);
 
         if (record.State == ProviderAuthorizationState.PermissionGranted &&
-            string.IsNullOrWhiteSpace(record.EvidenceReference))
+            ProviderAuthorizationText.ContainsOnlyInvisible(
+                record.EvidenceReference))
         {
             return false;
         }
@@ -801,6 +801,10 @@ public static class ProviderAuthorizationPolicy
         return authorization.IsAuthorized(scope, utcNow);
     }
 
+    /// <summary>
+    /// Effective provider state, but only for the provider the record belongs
+    /// to. A foreign record is reported as not established.
+    /// </summary>
     public static ProviderAuthorizationState EffectiveState(
         string providerId,
         ProviderAuthorization? authorization,
@@ -812,17 +816,9 @@ public static class ProviderAuthorizationPolicy
             : ProviderAuthorizationState.NotEstablished;
     }
 
-    public static ProviderAuthorizationState EffectiveState(
-        ProviderAuthorization? authorization,
-        DateTime utcNow)
-    {
-        return authorization?.EffectiveState(utcNow) ??
-               ProviderAuthorizationState.NotEstablished;
-    }
-
     /// <summary>
     /// Case-insensitive provider identity that rejects null, empty,
-    /// whitespace-only and whitespace-padded ids.
+    /// whitespace-only, whitespace-padded and invisible-character ids.
     /// </summary>
     public static bool IsSameProvider(
         string? expectedProviderId,
@@ -836,10 +832,17 @@ public static class ProviderAuthorizationPolicy
                    StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// True only for a non-empty identifier made entirely of visible,
+    /// non-format, non-control characters. Identifiers are never trimmed or
+    /// normalised: rejecting an invisible character is safer than silently
+    /// changing an identity in a way that could collide with another one.
+    /// </summary>
     public static bool IsValidProviderId(string? providerId)
     {
         return !string.IsNullOrWhiteSpace(providerId) &&
-               !providerId.Any(char.IsWhiteSpace);
+               providerId.EnumerateRunes().All(
+                   ProviderAuthorizationText.IsValidIdentifierRune);
     }
 
     internal static void ValidateProviderId(
@@ -849,8 +852,9 @@ public static class ProviderAuthorizationPolicy
         if (!IsValidProviderId(providerId))
         {
             throw new ArgumentException(
-                "A provider id must be a non-empty identifier without " +
-                "whitespace.",
+                "A provider id must be a non-empty identifier containing only " +
+                "visible characters (no whitespace, control or format " +
+                "characters).",
                 parameterName);
         }
     }
@@ -875,8 +879,8 @@ public static class ProviderAuthorizationPolicy
 
     /// <summary>
     /// Applies one scope transition and returns a new immutable record with an
-    /// audit entry. Granting requires a non-whitespace evidence reference and
-    /// a future expiry, if an expiry is supplied at all.
+    /// audit entry. Granting requires a visible evidence reference and a
+    /// future expiry, if an expiry is supplied at all.
     /// </summary>
     public static ProviderAuthorization Transition(
         ProviderAuthorization authorization,
@@ -899,11 +903,13 @@ public static class ProviderAuthorizationPolicy
 
         if (target == ProviderAuthorizationState.PermissionGranted)
         {
-            if (string.IsNullOrWhiteSpace(evidenceReference))
+            if (ProviderAuthorizationText.ContainsOnlyInvisible(
+                    evidenceReference))
             {
                 throw new InvalidProviderAuthorizationTransitionException(
-                    "Granting a scope requires a non-whitespace evidence " +
-                    "reference.");
+                    "Granting a scope requires a visible evidence reference; " +
+                    "empty, whitespace-only and invisible-only references " +
+                    "are not evidence.");
             }
 
             if (expiresAtUtc is { } expiry &&
@@ -1002,6 +1008,58 @@ public static class ProviderAuthorizationPolicy
         }
 
         return ProviderAuthorizationState.NotEstablished;
+    }
+}
+
+/// <summary>
+/// Text handling shared by the authorization model. Visible content is
+/// required for evidence, and identities reject invisible code points instead
+/// of being normalised.
+/// </summary>
+internal static class ProviderAuthorizationText
+{
+    /// <summary>
+    /// True for null, empty, whitespace-only and invisible-only values.
+    /// Invisible means control, format (for example U+200B ZERO WIDTH SPACE or
+    /// U+FEFF BOM), surrogate or unassigned code points.
+    /// </summary>
+    internal static bool ContainsOnlyInvisible(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return true;
+        }
+
+        foreach (var rune in value.EnumerateRunes())
+        {
+            if (IsVisible(rune))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    internal static bool IsValidIdentifierRune(Rune rune)
+    {
+        if (Rune.IsWhiteSpace(rune) || Rune.IsControl(rune))
+        {
+            return false;
+        }
+
+        return Rune.GetUnicodeCategory(rune) switch
+        {
+            UnicodeCategory.Format => false,
+            UnicodeCategory.Surrogate => false,
+            UnicodeCategory.OtherNotAssigned => false,
+            _ => true
+        };
+    }
+
+    private static bool IsVisible(Rune rune)
+    {
+        return IsValidIdentifierRune(rune);
     }
 }
 

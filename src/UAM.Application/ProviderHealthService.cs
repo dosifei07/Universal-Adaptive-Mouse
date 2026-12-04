@@ -75,11 +75,19 @@ public sealed class ProviderHealthService : IProviderHealthService
         var now = DateTime.UtcNow;
 
         return ProviderRegistry.All
-            .Select(provider => Describe(
-                provider,
-                importedProviders.Contains(provider.Id),
-                FindAuthorization(provider),
-                now))
+            .Select(provider =>
+            {
+                var authorization = FindAuthorization(
+                    provider,
+                    out var failureDetail);
+
+                return Describe(
+                    provider,
+                    importedProviders.Contains(provider.Id),
+                    authorization,
+                    failureDetail,
+                    now);
+            })
             .ToList();
     }
 
@@ -87,6 +95,7 @@ public sealed class ProviderHealthService : IProviderHealthService
         ProviderDefinition provider,
         bool hasImportedData,
         ProviderAuthorization? authorization,
+        string? authorizationFailure,
         DateTime utcNow)
     {
         if (provider.Terms == TermsPosition.NotPermitted)
@@ -97,6 +106,20 @@ public sealed class ProviderHealthService : IProviderHealthService
                 Health = ProviderHealth.Blocked,
                 Detail = provider.TermsNote,
                 Authorization = authorization
+            };
+        }
+
+        // A record that cannot be loaded, or that belongs to another provider,
+        // is an unavailable authorization, not an ordinary "not connected"
+        // state. Import fails closed in either case.
+        if (authorizationFailure is not null)
+        {
+            return new ProviderStatusSnapshot
+            {
+                Provider = provider,
+                Health = ProviderHealth.Unavailable,
+                Detail = authorizationFailure,
+                Authorization = null
             };
         }
 
@@ -150,25 +173,43 @@ public sealed class ProviderHealthService : IProviderHealthService
 
     /// <summary>
     /// A failed load or a record belonging to another provider means this
-    /// provider has no authorization; health never assumes a grant.
+    /// provider has no authorization; health never assumes a grant and reports
+    /// the distinction through <paramref name="failureDetail"/>. A genuinely
+    /// missing record is not a failure.
     /// </summary>
     private ProviderAuthorization? FindAuthorization(
-        ProviderDefinition provider)
+        ProviderDefinition provider,
+        out string? failureDetail)
     {
+        failureDetail = null;
+
         try
         {
             var authorization = _authorizations.Find(provider.Id);
 
-            return authorization is not null &&
-                   ProviderAuthorizationPolicy.IsSameProvider(
-                       provider.Id,
-                       authorization.ProviderId)
-                ? authorization
-                : null;
+            if (authorization is null)
+            {
+                return null;
+            }
+
+            if (!ProviderAuthorizationPolicy.IsSameProvider(
+                    provider.Id,
+                    authorization.ProviderId))
+            {
+                failureDetail =
+                    "Provider authorization record does not belong to this " +
+                    "provider; import stays blocked.";
+                return null;
+            }
+
+            return authorization;
         }
         catch (Exception exception)
             when (exception is not OperationCanceledException)
         {
+            failureDetail =
+                "Provider authorization could not be loaded; import stays " +
+                "blocked.";
             return null;
         }
     }

@@ -132,6 +132,8 @@ Provider / UAM Lab / watched folder
 - Import identity is provider + source session id + SHA-256 of the exact content.
   Duplicate detection also matches the hash alone, so white-space-only edits to a
   file still resolve to one session.
+- Every canonical write goes through `ImportService`, including the CLI's
+  `analyze --save`; there is no raw observation-save route in the application.
 - The provider registry records maturity (`Available`, `Research`, `Planned`) and
   a terms position (`Permitted`, `PermissionRequested`, `NotEstablished`,
   `NotPermitted`). `ImportService` refuses any provider whose terms are not
@@ -186,9 +188,10 @@ ImportService canonical import
   code-defined baseline. Transitions are not persisted and there are no UI
   approval or revocation controls.
 - Scope transitions are validated by `ProviderAuthorizationPolicy` and append
-  an immutable audit entry. A grant requires a non-whitespace evidence
-  reference; the domain factories reject evidence-free grants, key/identity
-  mismatches, ambiguous dates and mutable collection inputs.
+  an immutable audit entry. A grant requires a visible evidence reference
+  (invisible-only values such as U+200B are rejected); the domain factories
+  reject evidence-free grants, key/identity mismatches, ambiguous dates and
+  mutable collection inputs.
 - Aimlabs remains `Research` / `PermissionRequested` and has no granted scope.
   KovaaK's remains `NotEstablished` and has no granted scope; neither state
   implies the other.

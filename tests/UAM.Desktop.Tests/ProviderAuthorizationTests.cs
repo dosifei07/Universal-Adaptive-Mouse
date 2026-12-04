@@ -119,12 +119,16 @@ public sealed class ProviderAuthorizationTests
             ProviderPermissionScope.CanonicalTrainingImport,
             Now));
         Assert.False(ProviderAuthorizationPolicy.IsAuthorized(
+            "a-provider-that-does-not-exist",
             authorization,
             ProviderPermissionScope.CanonicalTrainingImport,
             Now));
         Assert.Equal(
             ProviderAuthorizationState.NotEstablished,
-            ProviderAuthorizationPolicy.EffectiveState(authorization, Now));
+            ProviderAuthorizationPolicy.EffectiveState(
+                "a-provider-that-does-not-exist",
+                authorization,
+                Now));
     }
 
     [Fact]
@@ -158,7 +162,7 @@ public sealed class ProviderAuthorizationTests
             DateTime.UtcNow));
 
         using var fixture = new ImportFixture(
-            new StubAuthorizationStore(aimlabsGrant));
+            new MisroutedAuthorizationStore(aimlabsGrant));
 
         var exception = await Assert.ThrowsAsync<ProviderNotAuthorizedException>(
             () => fixture.Import(Document("mismatched-provider-identity")));
@@ -345,6 +349,76 @@ public sealed class ProviderAuthorizationTests
     }
 
     [Fact]
+    public void InvisibleEvidence_IsRejectedByGrantPaths()
+    {
+        var aimlabs = ProviderAuthorizationRegistry.Get(ProviderRegistry.Aimlabs);
+        var invisibleValues = new[]
+        {
+            "\u200B",
+            "\uFEFF",
+            "\u200D",
+            " \u200B "
+        };
+
+        foreach (var evidence in invisibleValues)
+        {
+            Assert.Throws<InvalidProviderAuthorizationTransitionException>(() =>
+                ProviderScopeAuthorization.Create(
+                    ProviderPermissionScope.CanonicalTrainingImport,
+                    ProviderAuthorizationState.PermissionGranted,
+                    evidence,
+                    decidedAtUtc: Now));
+
+            Assert.Throws<InvalidProviderAuthorizationTransitionException>(() =>
+                ProviderAuthorizationPolicy.Transition(
+                    aimlabs,
+                    ProviderPermissionScope.CanonicalTrainingImport,
+                    ProviderAuthorizationState.PermissionGranted,
+                    Now,
+                    "Invisible evidence is not evidence.",
+                    evidenceReference: evidence));
+        }
+
+        var valid = ProviderScopeAuthorization.Create(
+            ProviderPermissionScope.CanonicalTrainingImport,
+            ProviderAuthorizationState.PermissionGranted,
+            "https://example.test/provider-terms#import",
+            decidedAtUtc: Now);
+
+        Assert.Equal(
+            "https://example.test/provider-terms#import",
+            valid.EvidenceReference);
+    }
+
+    [Fact]
+    public void InvisibleProviderIdentifiers_AreRejected()
+    {
+        var canonical = ProviderAuthorizationRegistry.Get(
+            ProviderRegistry.CanonicalJson);
+
+        Assert.False(ProviderAuthorizationPolicy.IsValidProviderId(
+            "canonical-json\u200B"));
+        Assert.False(ProviderAuthorizationPolicy.IsValidProviderId(
+            "\uFEFFcanonical-json"));
+        Assert.False(ProviderAuthorizationPolicy.IsValidProviderId("\u200B"));
+        Assert.False(ProviderAuthorizationPolicy.IsValidProviderId(
+            "canonical-json\u200D"));
+        Assert.True(ProviderAuthorizationPolicy.IsValidProviderId(
+            ProviderRegistry.CanonicalJson));
+
+        Assert.Throws<ArgumentException>(() => ProviderAuthorization.Create(
+            "canonical-json\u200B",
+            canonical.State,
+            canonical.Scopes));
+        Assert.Throws<ArgumentException>(() => ProviderAuthorization.Create(
+            "\uFEFFcanonical-json",
+            canonical.State,
+            canonical.Scopes));
+
+        Assert.Null(ProviderAuthorizationRegistry.Find("canonical-json\u200B"));
+    }
+
+    [Fact]
     public void WhitespaceOnlyEvidence_IsRejectedByGrantPaths()
     {
         var aimlabs = ProviderAuthorizationRegistry.Get(ProviderRegistry.Aimlabs);
@@ -501,6 +575,52 @@ public sealed class ProviderAuthorizationTests
     }
 
     [Fact]
+    public void DeniedProviderSummary_WithGrantedScope_IsRejected()
+    {
+        var scopes = new Dictionary<
+            ProviderPermissionScope,
+            ProviderScopeAuthorization>
+        {
+            [ProviderPermissionScope.CanonicalTrainingImport] =
+                GrantedScope(ProviderPermissionScope.CanonicalTrainingImport)
+        };
+
+        Assert.Throws<ArgumentException>(() => ProviderAuthorization.Create(
+            ProviderRegistry.CanonicalJson,
+            ProviderAuthorizationState.PermissionDenied,
+            scopes));
+    }
+
+    [Fact]
+    public void RevokedProviderSummary_MayKeepHistoricalGrantButNeverAuthorizes()
+    {
+        var scopes = new Dictionary<
+            ProviderPermissionScope,
+            ProviderScopeAuthorization>
+        {
+            [ProviderPermissionScope.CanonicalTrainingImport] =
+                GrantedScope(ProviderPermissionScope.CanonicalTrainingImport)
+        };
+
+        var revoked = ProviderAuthorization.Create(
+            ProviderRegistry.CanonicalJson,
+            ProviderAuthorizationState.PermissionRevoked,
+            scopes);
+
+        Assert.Equal(
+            ProviderAuthorizationState.PermissionRevoked,
+            revoked.EffectiveState(Now));
+        Assert.False(revoked.IsAuthorized(
+            ProviderPermissionScope.CanonicalTrainingImport,
+            Now));
+        Assert.False(ProviderAuthorizationPolicy.IsAuthorized(
+            ProviderRegistry.CanonicalJson,
+            revoked,
+            ProviderPermissionScope.CanonicalTrainingImport,
+            Now));
+    }
+
+    [Fact]
     public void ProviderLevelRevocationAndExpiry_ArePreserved()
     {
         var canonical = ProviderAuthorizationRegistry.Get(
@@ -589,7 +709,7 @@ public sealed class ProviderAuthorizationTests
     }
 
     [Fact]
-    public void UiForAnotherProvidersGrant_ReportsNotEstablished()
+    public void UiForAnotherProvidersGrant_ReportsUnavailable()
     {
         var provider = ProviderRegistry.Get(ProviderRegistry.CanonicalJson);
         var aimlabsGrant = GrantAllScopes(
@@ -600,9 +720,177 @@ public sealed class ProviderAuthorizationTests
         Assert.Equal(
             ProviderAuthorizationState.NotEstablished,
             vm.AuthorizationState);
-        Assert.Contains("not established", vm.AuthorizationStateText);
+        Assert.False(vm.IsAuthorizationAvailable);
+        Assert.Contains("unavailable", vm.AuthorizationStateText);
+        Assert.DoesNotContain(
+            "granted",
+            vm.AuthorizationStateText,
+            StringComparison.OrdinalIgnoreCase);
         Assert.False(vm.CanImportCanonical);
+        Assert.Contains("not permitted", vm.ImportPermissionText);
         Assert.Equal("none", vm.AuthorizedScopesText);
+    }
+
+    [Fact]
+    public void NullAuthorizationSnapshot_ShowsUnavailableAndNoPermission()
+    {
+        var provider = ProviderRegistry.Get(ProviderRegistry.CanonicalJson);
+
+        var vm = ProviderStatusViewModel.FromSnapshot(
+            new ProviderStatusSnapshot
+            {
+                Provider = provider,
+                Health = ProviderHealth.NotConnected,
+                Detail =
+                    "Working code exists but canonical import is not authorized.",
+                Authorization = null
+            });
+
+        Assert.False(vm.IsAuthorizationAvailable);
+        Assert.Null(vm.Authorization);
+        Assert.Equal("Authorization: unavailable", vm.AuthorizationStateText);
+        Assert.DoesNotContain(
+            "granted",
+            vm.AuthorizationStateText,
+            StringComparison.OrdinalIgnoreCase);
+        Assert.False(vm.CanImportCanonical);
+        Assert.Contains("not permitted", vm.ImportPermissionText);
+        Assert.Equal("none", vm.AuthorizedScopesText);
+        Assert.Equal("none", vm.ExpiredScopesText);
+        Assert.Equal("none", vm.RevokedScopesText);
+    }
+
+    [Fact]
+    public async Task HealthStoreFailure_IsUnavailableAndUiShowsNoGrant()
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(),
+            "uam-authorization-health-tests",
+            Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+
+        try
+        {
+            var health = new ProviderHealthService(
+                new TrainingStoreFactory(Path.Combine(directory, "uam.db")),
+                new ThrowingAuthorizationStore());
+
+            var statuses = await health.GetStatusesAsync();
+            var canonical = statuses.Single(x =>
+                x.Provider.Id == ProviderRegistry.CanonicalJson);
+
+            Assert.Equal(ProviderHealth.Unavailable, canonical.Health);
+            Assert.Null(canonical.Authorization);
+            Assert.Contains(
+                "could not be loaded",
+                canonical.Detail,
+                StringComparison.OrdinalIgnoreCase);
+
+            var vm = ProviderStatusViewModel.FromSnapshot(canonical);
+
+            Assert.False(vm.IsAuthorizationAvailable);
+            Assert.Contains("unavailable", vm.AuthorizationStateText);
+            Assert.False(vm.CanImportCanonical);
+            Assert.Contains("not permitted", vm.ImportPermissionText);
+            Assert.Equal("none", vm.AuthorizedScopesText);
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+
+    [Fact]
+    public async Task HealthIdentityMismatch_IsUnavailableAndUiShowsNoGrant()
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(),
+            "uam-authorization-health-tests",
+            Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+
+        try
+        {
+            var aimlabsGrant = GrantAllScopes(
+                ProviderAuthorizationRegistry.Get(ProviderRegistry.Aimlabs));
+            var health = new ProviderHealthService(
+                new TrainingStoreFactory(Path.Combine(directory, "uam.db")),
+                new MisroutedAuthorizationStore(aimlabsGrant));
+
+            var statuses = await health.GetStatusesAsync();
+            var canonical = statuses.Single(x =>
+                x.Provider.Id == ProviderRegistry.CanonicalJson);
+
+            Assert.Equal(ProviderHealth.Unavailable, canonical.Health);
+            Assert.Null(canonical.Authorization);
+            Assert.Contains(
+                "does not belong",
+                canonical.Detail,
+                StringComparison.OrdinalIgnoreCase);
+
+            var vm = ProviderStatusViewModel.FromSnapshot(canonical);
+
+            Assert.False(vm.IsAuthorizationAvailable);
+            Assert.Contains("unavailable", vm.AuthorizationStateText);
+            Assert.False(vm.CanImportCanonical);
+            Assert.Contains("not permitted", vm.ImportPermissionText);
+            Assert.Equal("none", vm.AuthorizedScopesText);
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+
+    [Fact]
+    public void ForeignProviderRecord_IsRejectedByEveryPublicPolicyEntryPoint()
+    {
+        var aimlabsGrant = GrantAllScopes(
+            ProviderAuthorizationRegistry.Get(ProviderRegistry.Aimlabs));
+
+        Assert.False(ProviderAuthorizationPolicy.IsAuthorized(
+            ProviderRegistry.CanonicalJson,
+            aimlabsGrant,
+            ProviderPermissionScope.CanonicalTrainingImport,
+            Now));
+        Assert.Equal(
+            ProviderAuthorizationState.NotEstablished,
+            ProviderAuthorizationPolicy.EffectiveState(
+                ProviderRegistry.CanonicalJson,
+                aimlabsGrant,
+                Now));
+
+        // Every public policy entry point that accepts a record must also
+        // require the provider identity it belongs to.
+        var recordMethods = typeof(ProviderAuthorizationPolicy)
+            .GetMethods(System.Reflection.BindingFlags.Public |
+                System.Reflection.BindingFlags.Static)
+            .Where(method => method.Name is "IsAuthorized" or "EffectiveState")
+            .ToList();
+
+        Assert.NotEmpty(recordMethods);
+        Assert.All(recordMethods, method =>
+        {
+            Assert.Contains(
+                method.GetParameters(),
+                parameter => parameter.Name == "providerId");
+            Assert.Contains(
+                method.GetParameters(),
+                parameter => parameter.ParameterType ==
+                    typeof(ProviderAuthorization));
+        });
     }
 
     [Fact]
@@ -871,6 +1159,25 @@ public sealed class ProviderAuthorizationTests
                 providerId,
                 StringComparison.OrdinalIgnoreCase));
         }
+    }
+
+    /// <summary>
+    /// Returns one provider's record whatever id is requested, which is how a
+    /// broken or hostile store could cross the provider boundary.
+    /// </summary>
+    private sealed class MisroutedAuthorizationStore :
+        IProviderAuthorizationStore
+    {
+        private readonly ProviderAuthorization _record;
+
+        public MisroutedAuthorizationStore(ProviderAuthorization record)
+        {
+            _record = record;
+        }
+
+        public IReadOnlyList<ProviderAuthorization> All => [_record];
+
+        public ProviderAuthorization? Find(string? providerId) => _record;
     }
 
     private sealed class ThrowingAuthorizationStore : IProviderAuthorizationStore

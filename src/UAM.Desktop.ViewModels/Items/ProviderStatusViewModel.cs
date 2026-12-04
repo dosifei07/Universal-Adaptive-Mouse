@@ -10,21 +10,24 @@ namespace UAM.Desktop.ViewModels;
 /// </summary>
 public sealed class ProviderStatusViewModel
 {
+    /// <summary>
+    /// Creates the presentation from an already-resolved authorization record.
+    /// A null record stays null: this type never reloads a baseline grant on
+    /// behalf of a caller that supplied no record. Use <see cref="FromDefinition"/>,
+    /// which performs the intentional baseline lookup, when that is wanted.
+    /// </summary>
     public ProviderStatusViewModel(
         ProviderDefinition provider,
         ProviderHealth health,
         string detail,
-        ProviderAuthorization? authorization = null,
-        IProviderAuthorizationStore? authorizationStore = null)
+        ProviderAuthorization? authorization = null)
     {
         ArgumentNullException.ThrowIfNull(provider);
 
         Provider = provider;
         Health = health;
         Detail = detail;
-        Authorization = authorization ??
-            (authorizationStore ?? CodeDefinedProviderAuthorizationStore.Instance)
-                .Find(provider.Id);
+        Authorization = authorization;
     }
 
     public ProviderDefinition Provider { get; }
@@ -47,28 +50,36 @@ public sealed class ProviderStatusViewModel
 
     public bool CanIntegrate => Provider.CanIntegrate;
 
+    /// <summary>
+    /// True only when a usable record for this provider was supplied. Absent
+    /// and foreign records both report false, so no permission is displayed.
+    /// </summary>
+    public bool IsAuthorizationAvailable => EffectiveAuthorization is not null;
+
     public ProviderAuthorizationState AuthorizationState =>
         ProviderAuthorizationPolicy.EffectiveState(
             Id,
             EffectiveAuthorization,
             DateTime.UtcNow);
 
-    public string AuthorizationStateText => AuthorizationState switch
-    {
-        ProviderAuthorizationState.NotEstablished =>
-            "Authorization: not established",
-        ProviderAuthorizationState.PermissionRequested =>
-            "Authorization: permission requested",
-        ProviderAuthorizationState.PermissionGranted =>
-            "Authorization: permission granted",
-        ProviderAuthorizationState.PermissionDenied =>
-            "Authorization: permission denied",
-        ProviderAuthorizationState.PermissionRevoked =>
-            "Authorization: revoked",
-        ProviderAuthorizationState.PermissionExpired =>
-            "Authorization: expired",
-        _ => $"Authorization: {AuthorizationState}"
-    };
+    public string AuthorizationStateText => !IsAuthorizationAvailable
+        ? "Authorization: unavailable"
+        : AuthorizationState switch
+        {
+            ProviderAuthorizationState.NotEstablished =>
+                "Authorization: not established",
+            ProviderAuthorizationState.PermissionRequested =>
+                "Authorization: permission requested",
+            ProviderAuthorizationState.PermissionGranted =>
+                "Authorization: permission granted",
+            ProviderAuthorizationState.PermissionDenied =>
+                "Authorization: permission denied",
+            ProviderAuthorizationState.PermissionRevoked =>
+                "Authorization: revoked",
+            ProviderAuthorizationState.PermissionExpired =>
+                "Authorization: expired",
+            _ => $"Authorization: {AuthorizationState}"
+        };
 
     public string AuthorizedScopesText =>
         FormatScopes(EffectiveAuthorization?.AuthorizedScopes(DateTime.UtcNow));
@@ -178,7 +189,20 @@ public sealed class ProviderStatusViewModel
 
         var store = authorizationStore ??
             CodeDefinedProviderAuthorizationStore.Instance;
-        var authorization = store.Find(provider.Id);
+        ProviderAuthorization? authorization;
+
+        try
+        {
+            authorization = store.Find(provider.Id);
+        }
+        catch (Exception exception)
+            when (exception is not OperationCanceledException)
+        {
+            // The page reports an unavailable authorization instead of loading
+            // a baseline grant after a store failure.
+            authorization = null;
+        }
+
         var canImport = ProviderAuthorizationPolicy.IsAuthorized(
             provider.Id,
             authorization,
@@ -199,8 +223,7 @@ public sealed class ProviderStatusViewModel
             provider,
             health,
             provider.Description,
-            authorization,
-            store);
+            authorization);
     }
 
     public static ProviderStatusViewModel FromSnapshot(ProviderStatusSnapshot snapshot)

@@ -83,16 +83,34 @@ Import, `ProviderHealthService` and the Integrations page read authorization
 through `IProviderAuthorizationStore` (implemented by
 `CodeDefinedProviderAuthorizationStore`), so they cannot disagree. A store
 failure fails closed: the importer treats the record as absent and never falls
-back to the built-in baseline grants.
+back to the built-in baseline grants. `ProviderHealthService` reports such a
+failure, and a record that does not belong to the provider, as `Unavailable`
+rather than an ordinary "not connected" state.
+
+The Integrations page distinguishes an authorization record that was not
+supplied from one that was intentionally looked up. A snapshot with no record
+(other than the page's own baseline lookup) renders `Authorization: unavailable`
+with `none` authorized scopes and `not permitted` capabilities; it never
+reloads a baseline grant to fill the gap.
 
 ### Grant evidence
 
 `ProviderScopeAuthorization` and `ProviderAuthorization` can only be created
 through their validated `Create` factories; they have no public constructor or
-public initializer. A `PermissionGranted` scope requires a non-whitespace
-evidence reference, and the import policy re-checks that evidence defensively.
-A lost, forged or whitespace-only evidence reference therefore cannot authorize
-anything.
+public initializer. A `PermissionGranted` scope requires a visible evidence
+reference: empty, whitespace-only and invisible-only values (including U+200B
+ZERO WIDTH SPACE, U+FEFF and other Unicode format characters) are rejected, and
+the import policy re-checks that evidence defensively. A lost, forged or
+invisible evidence reference therefore cannot authorize anything.
+
+Provider ids are validated the same way. Identifiers are never trimmed or
+Unicode-normalised; an id containing whitespace, control or format characters
+is rejected rather than silently rewritten into a different identity.
+
+A `PermissionDenied` provider summary cannot contain a granted scope record.
+`PermissionRevoked` and `PermissionExpired` may keep a historical granted scope
+so the original evidence is not rewritten; `EffectiveState` returns the
+terminal state and such a record never authorizes an import.
 
 ### Dates and collections
 
@@ -187,4 +205,6 @@ The Integrations page lists each provider with its authorization state,
 authorized scopes, pending scopes, expired scopes, revoked scopes, evidence
 reference, review date, and whether research collection and canonical training
 import are currently permitted. There is no approval button: the page reports
-recorded policy and cannot bypass evidence or governance checks.
+recorded policy and cannot bypass evidence or governance checks. If an
+authorization record cannot be supplied, the page says `unavailable` and shows
+no permitted scope; it does not substitute the code-defined baseline.

@@ -14,7 +14,12 @@ namespace UAM.Application;
 /// </summary>
 public interface IProviderAuthorizationStore
 {
-    /// <summary>All known authorization records, copied and read-only.</summary>
+    /// <summary>
+    /// All known authorization records as a read-only list. The code-defined
+    /// implementation returns the registry's own read-only list; an
+    /// implementation backed by persistence must return a read-only snapshot
+    /// rather than expose mutable storage.
+    /// </summary>
     IReadOnlyList<ProviderAuthorization> All { get; }
 
     /// <summary>
