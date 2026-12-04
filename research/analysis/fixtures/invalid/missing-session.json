@@ -1,0 +1,13 @@
+{
+  "scenario": "invalid: observation without sessionId",
+  "observations": [
+    {
+      "participantId": "p1",
+      "directionDegrees": 0.0,
+      "condition": "a",
+      "studyPhase": "experimental",
+      "blockIndex": 0,
+      "trialIndex": 0
+    }
+  ]
+}

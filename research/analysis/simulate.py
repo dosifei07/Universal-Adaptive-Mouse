@@ -671,8 +671,8 @@ def run_once(raw, warm_up, iterations, seed, selected_methods):
             row["participantId"], row.get("simulatedTrueEffect", 0.0)
         )
 
-    rows, _excluded = analyze.normalise(raw, warm_up)
-    metrics = analyze.block_metrics(rows)
+    rows, _excluded, block_totals = analyze.normalise(raw, warm_up)
+    metrics = analyze.block_metrics(rows, block_totals)
     pairs = analyze.condition_effect(metrics, "a", "d")
 
     if not pairs:
