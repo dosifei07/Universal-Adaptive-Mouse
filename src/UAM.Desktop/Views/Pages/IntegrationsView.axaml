@@ -152,9 +152,9 @@
                 </Border>
             </Grid>
 
-            <TextBlock Classes="section" Text="PROVIDER REGISTRY AND TERMS" />
+            <TextBlock Classes="section" Text="PROVIDER REGISTRY AND AUTHORIZATION" />
             <TextBlock Classes="muted" TextWrapping="Wrap"
-                       Text="A source is importable only when its terms position is permitted and working code exists. 'Not permitted' sources never get integration code." />
+                       Text="Each provider has its own authorization record and its own scopes. Authorizing one provider or scope never grants another. A source is importable only when its terms are permitted, working code exists, and the canonical training import scope is a live grant. Missing, expired, revoked or unknown authorization fails closed." />
 
             <ItemsControl ItemsSource="{Binding Registry}">
                 <ItemsControl.ItemTemplate>
@@ -167,6 +167,19 @@
                                 </Grid>
                                 <TextBlock Classes="caption" Text="{Binding MaturityText}" />
                                 <TextBlock FontSize="11" Text="{Binding TermsText}" />
+                                <TextBlock Text="{Binding AuthorizationStateText}" FontWeight="SemiBold" />
+                                <TextBlock FontSize="11" Text="{Binding ImportPermissionText}" />
+                                <TextBlock FontSize="11" Text="{Binding ResearchCollectionPermissionText}" />
+                                <TextBlock FontSize="11" TextWrapping="Wrap"
+                                           Text="{Binding AuthorizedScopesText, StringFormat='Authorized scopes: {0}'}" />
+                                <TextBlock FontSize="11" TextWrapping="Wrap"
+                                           Text="{Binding PendingScopesText, StringFormat='Pending scopes: {0}'}" />
+                                <TextBlock FontSize="11" TextWrapping="Wrap"
+                                           Text="{Binding ExpiredScopesText, StringFormat='Expired scopes: {0}'}" />
+                                <TextBlock FontSize="11" TextWrapping="Wrap"
+                                           Text="{Binding RevokedScopesText, StringFormat='Revoked scopes: {0}'}" />
+                                <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding AuthorizationEvidenceText}" />
+                                <TextBlock Classes="caption" Text="{Binding ReviewDueText}" />
                                 <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding Description}" />
                                 <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding TermsNote}" />
                             </StackPanel>

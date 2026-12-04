@@ -213,20 +213,25 @@ internal static class CliApplication
             var databasePath = options.GetValueOrDefault("db")
                 ?? DefaultDatabasePath;
 
-            await using var store = new TrainingStore(databasePath);
-            await store.InitializeAsync(cancellationToken);
-
-            var saveResult = await store.SaveObservationsAsync(
-                observations,
+            // Analyze's --save must use the same import gate as every other
+            // write. A raw store write here would bypass provider terms,
+            // provider authorization and import provenance.
+            var importService = new ImportService(
+                new TrainingStoreFactory(databasePath));
+            var import = await importService.ImportContentAsync(
+                json,
                 cancellationToken);
 
             Console.WriteLine();
-            Console.WriteLine($"Stored {saveResult.SavedCount} observation(s) in {databasePath}.");
+            Console.WriteLine(import.Outcome == ImportOutcome.Duplicate
+                ? $"Already imported; no observations were written again " +
+                  $"({databasePath})."
+                : $"Stored {import.SavedCount} observation(s) in {databasePath}.");
 
-            if (saveResult.RejectedCount > 0)
+            if (import.RejectedCount > 0)
             {
                 Console.WriteLine(
-                    $"Skipped {saveResult.RejectedCount} invalid observation(s).");
+                    $"Skipped {import.RejectedCount} invalid observation(s).");
             }
         }
 

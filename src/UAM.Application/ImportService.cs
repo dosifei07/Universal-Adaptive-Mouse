@@ -19,6 +19,34 @@ public sealed class ProviderNotPermittedException : InvalidOperationException
 }
 
 /// <summary>
+/// Thrown when the provider has no live grant for the scope an import needs.
+/// Terms can look acceptable while the specific import scope is missing,
+/// expired or revoked; that still fails closed before anything is stored.
+/// </summary>
+public sealed class ProviderNotAuthorizedException : InvalidOperationException
+{
+    public ProviderNotAuthorizedException(
+        ProviderDefinition provider,
+        ProviderPermissionScope scope,
+        ProviderAuthorizationState state)
+        : base(
+            $"Provider '{provider.Name}' is not authorized for {scope}: " +
+            $"{state}. Missing, expired, revoked or ambiguous authorization " +
+            "never permits canonical training import.")
+    {
+        Provider = provider;
+        Scope = scope;
+        State = state;
+    }
+
+    public ProviderDefinition Provider { get; }
+
+    public ProviderPermissionScope Scope { get; }
+
+    public ProviderAuthorizationState State { get; }
+}
+
+/// <summary>
 /// Thrown when a document is tagged as pilot rehearsal data. Pilot sessions
 /// run before registration to rehearse the protocol; nothing they record is
 /// study data, so the import refuses it before touching the store.
@@ -79,11 +107,16 @@ public interface IImportService
 public sealed class ImportService : IImportService
 {
     private readonly TrainingStoreFactory _storeFactory;
+    private readonly IProviderAuthorizationStore _authorizations;
 
-    public ImportService(TrainingStoreFactory storeFactory)
+    public ImportService(
+        TrainingStoreFactory storeFactory,
+        IProviderAuthorizationStore? authorizationStore = null)
     {
         _storeFactory = storeFactory
             ?? throw new ArgumentNullException(nameof(storeFactory));
+        _authorizations = authorizationStore ??
+            CodeDefinedProviderAuthorizationStore.Instance;
     }
 
     public async Task<ImportResult> ImportFileAsync(
@@ -133,6 +166,41 @@ public sealed class ImportService : IImportService
         if (!provider.CanIntegrate)
         {
             throw new ProviderNotPermittedException(provider);
+        }
+
+        // Terms position alone is not enough: canonical import is a separate
+        // scope with its own evidence, expiry and revocation record. The
+        // authorization check runs before the store is created or any row is
+        // written, and it fails closed if the record cannot be loaded or
+        // belongs to a different provider.
+        var authorization = LoadAuthorization(provider);
+        var nowForAuthorization = DateTime.UtcNow;
+        const ProviderPermissionScope requiredScope =
+            ProviderPermissionScope.CanonicalTrainingImport;
+
+        if (!ProviderAuthorizationPolicy.IsAuthorized(
+                provider.Id,
+                authorization,
+                requiredScope,
+                nowForAuthorization))
+        {
+            // Report the state of the scope the import actually needs. A
+            // foreign or missing record has no valid state for this provider
+            // and is reported as not established.
+            var denialState =
+                authorization is not null &&
+                ProviderAuthorizationPolicy.IsSameProvider(
+                    provider.Id,
+                    authorization.ProviderId)
+                    ? authorization.ScopeState(
+                        requiredScope,
+                        nowForAuthorization)
+                    : ProviderAuthorizationState.NotEstablished;
+
+            throw new ProviderNotAuthorizedException(
+                provider,
+                requiredScope,
+                denialState);
         }
 
         var block = ImportBlock.From(document);
@@ -257,5 +325,23 @@ public sealed class ImportService : IImportService
     internal static bool IsParseFailure(Exception exception)
     {
         return exception is JsonException or TrainingDocumentVersionException;
+    }
+
+    /// <summary>
+    /// Loads this provider's own authorization record. A store failure is a
+    /// "cannot load" result and must fail closed: it never falls back to the
+    /// built-in baseline grants.
+    /// </summary>
+    private ProviderAuthorization? LoadAuthorization(ProviderDefinition provider)
+    {
+        try
+        {
+            return _authorizations.Find(provider.Id);
+        }
+        catch (Exception exception)
+            when (exception is not OperationCanceledException)
+        {
+            return null;
+        }
     }
 }

@@ -33,7 +33,8 @@ public sealed class IntegrationsViewModel : PageViewModelBase
         PilotLabGains? pilotGains = null,
         Func<StudyRegistration?>? registrationSource = null,
         string? frozenGainsPath = null,
-        string? pilotGainsPath = null)
+        string? pilotGainsPath = null,
+        IProviderAuthorizationStore? authorizationStore = null)
         : base(PageKey.Integrations)
     {
         _healthService = healthService;
@@ -69,7 +70,9 @@ public sealed class IntegrationsViewModel : PageViewModelBase
 
         foreach (var provider in ProviderRegistry.All)
         {
-            Registry.Add(ProviderStatusViewModel.FromDefinition(provider));
+            Registry.Add(ProviderStatusViewModel.FromDefinition(
+                provider,
+                authorizationStore));
         }
 
         RefreshCommand = new AsyncRelayCommand(

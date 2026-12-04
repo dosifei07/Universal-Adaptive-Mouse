@@ -465,8 +465,14 @@ public sealed class ImportAndLabTests : IDisposable
     {
         var vm = new IntegrationsViewModel();
 
-        Assert.Equal(5, vm.Registry.Count);
+        Assert.Equal(6, vm.Registry.Count);
         Assert.Contains(vm.Registry, x => x.Id == ProviderRegistry.UamLab);
+        Assert.Contains(
+            vm.Registry,
+            x => x.Id == ProviderRegistry.KovaaKs &&
+                 x.AuthorizationStateText.Contains(
+                     "not established",
+                     StringComparison.Ordinal));
         Assert.Contains(vm.Registry, x => x.Id == ProviderRegistry.RiotTelemetry && x.IsBlocked);
         Assert.NotNull(vm.Lab);
         Assert.Single(vm.Providers, x => x.IsAvailable);

@@ -111,6 +111,10 @@ Provider / UAM Lab / watched folder
         ImportService
       ProviderRegistry gate ──► ProviderNotPermittedException
               │
+      provider authorization gate
+      CanonicalTrainingImport scope
+              └──────────────► ProviderNotAuthorizedException
+              │
               ├── duplicate (provider + session or hash)
               │        └── touch LastImportedAtUtc / ImportCount
               ▼
@@ -128,13 +132,74 @@ Provider / UAM Lab / watched folder
 - Import identity is provider + source session id + SHA-256 of the exact content.
   Duplicate detection also matches the hash alone, so white-space-only edits to a
   file still resolve to one session.
+- Every canonical write goes through `ImportService`, including the CLI's
+  `analyze --save`; there is no raw observation-save route in the application.
 - The provider registry records maturity (`Available`, `Research`, `Planned`) and
-  a terms position (`Permitted`, `PermissionRequested`, `NotPermitted`).
-  `ImportService` refuses any provider whose terms are not `Permitted` before
-  reading or storing observations.
+  a terms position (`Permitted`, `PermissionRequested`, `NotEstablished`,
+  `NotPermitted`). `ImportService` refuses any provider whose terms are not
+  `Permitted` before reading or storing observations.
 - Provider health is derived from real state: `Connected` only when import
-  records exist, `Ready` when working code exists without data, `NotConnected`
-  for research/planned providers, and `Blocked` for `NotPermitted`.
+  records exist, `Ready` when working code exists and canonical import is
+  authorized without data, `NotConnected` for research/planned or unauthorized
+  providers, and `Blocked` for `NotPermitted`.
+
+## Provider-specific authorization
+
+Terms position and authorization are separate records. A provider can have
+acceptable terms and still lack permission for a particular action.
+
+```text
+ProviderDefinition (identity, maturity, terms summary)
+        │
+        ▼
+ProviderAuthorization (per provider)
+        │
+        ├── ResearchCollection
+        ├── AutomatedExtraction
+        ├── LocalResearchStorage
+        ├── CanonicalTrainingImport
+        └── Redistribution
+        │
+        ▼
+IProviderAuthorizationStore.Find(providerId)
+        │  (code-defined baseline, read-only; no persistence)
+        ▼
+ProviderAuthorizationPolicy.IsAuthorized(providerId, record, scope, now)
+        │
+        ├── false / missing / unknown / expired / revoked / mismatched id /
+        │   evidence-free / store failure
+        │        └── fail closed
+        ▼
+ImportService canonical import
+```
+
+- Each provider has its own `ProviderAuthorization` record in
+  `src/UAM.Core/Models/ProviderAuthorization.cs`. There is no inheritance and
+  no shared grant.
+- Unknown provider ids have no authorization record and are therefore
+  unauthorized.
+- `ImportService` requires a live, evidence-backed `CanonicalTrainingImport`
+  grant for the same provider id in addition to permitted terms. A missing,
+  expired, revoked, ambiguous, evidence-free or foreign-provider grant throws
+  `ProviderNotAuthorizedException` before the store is created or any
+  observation is stored. A store load failure also fails closed.
+- Import, provider health and the Integrations page read authorization through
+  the read-only `IProviderAuthorizationStore`; its only implementation is the
+  code-defined baseline. Transitions are not persisted and there are no UI
+  approval or revocation controls.
+- Scope transitions are validated by `ProviderAuthorizationPolicy` and append
+  an immutable audit entry. A grant requires a visible evidence reference
+  (invisible-only values such as U+200B are rejected); the domain factories
+  reject evidence-free grants, key/identity mismatches, ambiguous dates and
+  mutable collection inputs.
+- Aimlabs remains `Research` / `PermissionRequested` and has no granted scope.
+  KovaaK's remains `NotEstablished` and has no granted scope; neither state
+  implies the other.
+- Provider authorization is distinct from participant consent. The v0.4 study
+  registration and per-session consent rules are unchanged.
+
+See [`provider-authorization.md`](provider-authorization.md) for the state
+model, scope table, transitions and new-provider checklist.
 
 ## UAM Lab (v0.3)
 

@@ -255,6 +255,9 @@ dotnet run --project src/UAM.Cli -- \
   --db uam.db
 ```
 
+`--save` writes through the same provider-authorization and provenance gate as
+`import`; it does not write observations directly to the store.
+
 Store and inspect sessions:
 
 ```bash
@@ -306,7 +309,7 @@ Analyze options:
   --game <id>       Game to profile (default: first observation's game)
   --player <id>     Player id (default: player-001)
   --db <path>       SQLite database path (default: uam.db)
-  --save            Store accepted observations locally
+  --save            Store accepted observations through the import gate
   --export <path>   Export the approved profile as JSON
   --approve         Explicitly approve the recommendation for export
   --help            Show help
