@@ -101,6 +101,15 @@ public static class StudyRegistrationFile
                 "registeredAtUtc (for example 2026-12-01T00:00:00Z).");
         }
 
+        if (marker.RegisteredAtUtc > DateTime.UtcNow)
+        {
+            throw new JsonException(
+                $"The registration marker's registeredAtUtc " +
+                $"({marker.RegisteredAtUtc:O}) is in the future. A future " +
+                "boundary would silently exclude all calibration data as " +
+                "pre-registration.");
+        }
+
         var fixtures = marker.FixturesSha256
             ?? throw new JsonException(
                 "The registration marker needs sha256 hashes for the " +

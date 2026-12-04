@@ -29,26 +29,27 @@ public sealed class LabCanvasControl : Control
 {
     private const double RecentreMargin = 16;
 
-    private static readonly Cursor HiddenCursor =
-        new(StandardCursorType.None);
+    private static readonly Lazy<Cursor> HiddenCursor = new(
+        () => new Cursor(StandardCursorType.None));
 
     private readonly Stopwatch _clock = new();
     private readonly LabPointerDeltaTracker _deltas = new();
     private readonly LabPointerRecentreGate _recentreGate = new();
+    private readonly LabPointerConfinementState _confinement = new();
     private LabPointerSurface? _surface;
     private LabViewModel? _lab;
+    private LabViewModel? _subscribedLab;
+    private WeakReference<LabViewModel>? _labForReattach;
     private WindowBase? _window;
     private X11PointerWarp? _warp;
     private IPointer? _capturedPointer;
     private bool _isAttached;
-    private bool _isConfinementActive;
     private bool _isReleasingCapture;
     private bool _releaseFromButtonUp;
     private bool _blockArmPending;
     private int _lastBlockNumber;
     private int _trajectoryCheckpoint;
     private int _sessionDropped;
-    private string _confinementDetail = "Pointer confinement is not active.";
     private LabGainSet _gains = LabGainSet.Neutral();
     private double _windowMs = MotionGainTransform.DefaultWindowMilliseconds;
 
@@ -73,22 +74,50 @@ public sealed class LabCanvasControl : Control
                 return;
             }
 
-            if (_lab is not null)
-            {
-                _lab.PropertyChanged -= OnLabPropertyChanged;
-            }
+            UnsubscribeFromLab();
 
             _lab = value;
 
-            if (_lab is not null)
+            // Keep only a weak reference for re-attachment. The canvas is
+            // replaced on every navigation, and a strong reference here would
+            // keep the long-lived page view model alive.
+            _labForReattach = value is null
+                ? null
+                : new WeakReference<LabViewModel>(value);
+
+            if (_isAttached)
             {
-                _lab.PropertyChanged += OnLabPropertyChanged;
+                SubscribeToLab();
                 SyncGains();
             }
 
             ResetSurface();
             UpdateSessionState();
         }
+    }
+
+    private void SubscribeToLab()
+    {
+        if (!_isAttached || _lab is null ||
+            ReferenceEquals(_subscribedLab, _lab))
+        {
+            return;
+        }
+
+        UnsubscribeFromLab();
+        _lab.PropertyChanged += OnLabPropertyChanged;
+        _subscribedLab = _lab;
+    }
+
+    private void UnsubscribeFromLab()
+    {
+        if (_subscribedLab is null)
+        {
+            return;
+        }
+
+        _subscribedLab.PropertyChanged -= OnLabPropertyChanged;
+        _subscribedLab = null;
     }
 
     /// <summary>The session surface, created from the arranged canvas size.</summary>
@@ -111,6 +140,21 @@ public sealed class LabCanvasControl : Control
     {
         base.OnAttachedToVisualTree(e);
         _isAttached = true;
+
+        if (_lab is null &&
+            _labForReattach is not null &&
+            _labForReattach.TryGetTarget(out var lab))
+        {
+            _lab = lab;
+        }
+
+        SubscribeToLab();
+
+        if (_lab is not null)
+        {
+            SyncGains();
+        }
+
         AttachWindow();
         UpdateSessionState();
     }
@@ -118,7 +162,16 @@ public sealed class LabCanvasControl : Control
     protected override void OnDetachedFromVisualTree(
         VisualTreeAttachmentEventArgs e)
     {
+        // End confinement first: it releases capture, restores the cursor and
+        // still tags a block whose confinement was genuinely running.
         EndConfinement("The Lab canvas left the visual tree.");
+        UnsubscribeFromLab();
+
+        // The detached canvas must not keep the long-lived Lab alive. The weak
+        // reference lets the same canvas subscribe again if it is re-attached.
+        _lab = null;
+        _blockArmPending = false;
+        _releaseFromButtonUp = false;
         DetachWindow();
         _warp?.Dispose();
         _warp = null;
@@ -181,7 +234,7 @@ public sealed class LabCanvasControl : Control
             here.X,
             here.Y);
 
-        if (_isConfinementActive &&
+        if (_confinement.IsActive &&
             !_recentreGate.AllowsBoundsEvaluation(insideCanvas))
         {
             // This position was measured before the recentre warp took effect,
@@ -195,7 +248,7 @@ public sealed class LabCanvasControl : Control
             return;
         }
 
-        if (_isConfinementActive && !insideCanvas)
+        if (_confinement.IsActive && !insideCanvas)
         {
             // The pointer was actually seen outside the canvas, so this is a
             // confinement failure rather than a recoverable capture release.
@@ -209,7 +262,7 @@ public sealed class LabCanvasControl : Control
             return;
         }
 
-        var recentreTo = _isConfinementActive && ShouldRecentre(position)
+        var recentreTo = _confinement.IsActive && ShouldRecentre(position)
             ? CanvasCentre()
             : (LabPoint?)null;
 
@@ -243,13 +296,13 @@ public sealed class LabCanvasControl : Control
             }
         }
 
-        if (_isConfinementActive)
+        if (_confinement.IsActive)
         {
             _lab?.ReportPointerMoved(
                 here.X,
                 here.Y,
                 canvas,
-                _confinementDetail,
+                _confinement.Detail,
                 _sessionDropped);
         }
 
@@ -388,8 +441,6 @@ public sealed class LabCanvasControl : Control
             return;
         }
 
-        Cursor = HiddenCursor;
-
         if (_surface is null)
         {
             // The surface is created by the next arrange pass. Do not claim
@@ -397,13 +448,15 @@ public sealed class LabCanvasControl : Control
             return;
         }
 
+        Cursor = HiddenCursor.Value;
+
         if (!BeginConfinement())
         {
             // Keep the drawn cursor available even when the OS pointer cannot
             // be confined; the warning explains why the session is tagged.
             _lab.ReportPointerConfinement(
                 false,
-                _confinementDetail,
+                _confinement.Detail,
                 _sessionDropped);
 
             return;
@@ -411,13 +464,13 @@ public sealed class LabCanvasControl : Control
 
         _lab.ReportPointerConfinement(
             true,
-            _confinementDetail,
+            _confinement.Detail,
             _sessionDropped);
     }
 
     private bool BeginConfinement()
     {
-        if (_isConfinementActive)
+        if (_confinement.IsActive)
         {
             return true;
         }
@@ -428,15 +481,14 @@ public sealed class LabCanvasControl : Control
 
             if (_warp is null)
             {
-                _confinementDetail = detail;
+                _confinement.Refused(detail);
                 UamTrace.Write(
                     $"Lab pointer confinement unavailable ({detail}).");
                 return false;
             }
         }
 
-        _confinementDetail = _warp.Detail;
-        _isConfinementActive = true;
+        _confinement.Started(_warp.Detail);
 
         // Bring the pointer to the canvas as soon as the block starts, rather
         // than waiting for an event that might be generated outside it. The
@@ -456,17 +508,16 @@ public sealed class LabCanvasControl : Control
             }
 
             UamTrace.Write(
-                $"Lab pointer confinement started ({_confinementDetail}).");
+                $"Lab pointer confinement started ({_confinement.Detail}).");
             return true;
         }
 
-        _isConfinementActive = false;
-        _confinementDetail = _warpError ??
-                             "The initial X11 pointer recentre failed.";
+        _confinement.Refused(
+            _warpError ?? "The initial X11 pointer recentre failed.");
         _deltas.ResetPosition();
 
         UamTrace.Write(
-            $"Lab pointer confinement unavailable ({_confinementDetail}).");
+            $"Lab pointer confinement unavailable ({_confinement.Detail}).");
 
         return false;
     }
@@ -475,8 +526,12 @@ public sealed class LabCanvasControl : Control
     {
         var dropped = _sessionDropped;
 
-        _isConfinementActive = false;
-        _confinementDetail = reason;
+        // Only confinement that was actually running can fail. A canvas that is
+        // not attached yet, or a page rebuilt after navigation whose old canvas
+        // still receives the page's session, ends confinement it never started:
+        // that cleans up but reports no failure, even mid-block.
+        var wasActive = _confinement.End(reason);
+
         _releaseFromButtonUp = false;
         Cursor = null;
         ReleaseCapture("confinement ended: " + reason);
@@ -487,12 +542,13 @@ public sealed class LabCanvasControl : Control
         var running = _lab?.IsRunning == true;
 
         UamTrace.Write(
-            $"Lab pointer confinement ended ({reason}; " +
+            $"Lab pointer confinement ended ({reason}; wasActive={wasActive}, " +
             $"block running={running}).");
 
-        // Only a running block can be tagged. Reset and completion must not
-        // turn the "Not started" state into a confinement failure.
-        if (running)
+        // Only a running block can be tagged, and only when the confinement it
+        // had was ended here. Reset and completion must not turn the "Not
+        // started" state into a confinement failure.
+        if (wasActive && running)
         {
             _lab!.ReportPointerConfinement(false, reason, dropped);
         }
@@ -513,7 +569,7 @@ public sealed class LabCanvasControl : Control
         UamTrace.Write(
             $"Lab pointer capture gained ({reason}; captured={captured}).");
 
-        if (captured && _isConfinementActive)
+        if (captured && _confinement.IsActive)
         {
             _lab?.ReportPointerCaptureGained(
                 "X11 pointer capture and recentre.",
@@ -681,8 +737,8 @@ public sealed class LabCanvasControl : Control
         if (_lab is not null)
         {
             _lab.ReportPointerConfinement(
-                _isConfinementActive,
-                _confinementDetail,
+                _confinement.IsActive,
+                _confinement.Detail,
                 dropped);
         }
     }

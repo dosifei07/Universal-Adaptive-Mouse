@@ -153,8 +153,11 @@ public sealed class ConditionAnalysisTool
         ArgumentException.ThrowIfNullOrWhiteSpace(playerId);
         ArgumentNullException.ThrowIfNull(observations);
 
+        // A tagged session never contributes metrics in any other analysis
+        // consumer, and this tool must not silently include one either.
         var experimental = observations
             .Where(x => x.StudyPhase == StudyPhase.Experimental)
+            .Where(x => string.IsNullOrWhiteSpace(x.ExclusionReason))
             .ToList();
 
         var buckets = experimental
@@ -199,8 +202,9 @@ public sealed class ConditionAnalysisTool
             ProtocolCorrections =
                 $"Warm-up trials excluded ({_options.WarmUpTrialsPerBlock} per " +
                 "scored block); only experimental-phase rows are analysed; " +
-                "effective throughput uses endpoint spread when distance and " +
-                "diameter metadata are present."
+                "exclusion-tagged sessions are omitted; effective throughput " +
+                "uses endpoint spread when distance and diameter metadata are " +
+                "present."
         };
     }
 

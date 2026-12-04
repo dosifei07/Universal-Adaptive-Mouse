@@ -123,8 +123,11 @@ public static class BlockMetrics
             Condition = first.Condition,
             StudyPhase = first.StudyPhase,
             IsReturnToBaseline = first.IsReturnToBaseline,
-            TrialCount = ordered.Count,
-            ExcludedCount = ordered.Count - scored.Count,
+            // TrialCount covers every recorded row, including exclusion-tagged
+            // and warm-up rows. ExcludedCount is the difference between that
+            // total and the scored trials, so exported counts reconcile.
+            TrialCount = rows.Count,
+            ExcludedCount = rows.Count - scored.Count,
             ScoredCount = scored.Count,
             ThroughputBitsPerSecond = Throughput(scored),
             MeanMovementTimeMs = scored.Count == 0

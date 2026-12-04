@@ -6,15 +6,15 @@
              x:CompileBindings="False">
 
     <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="24" Spacing="12">
+        <StackPanel Margin="30,24,30,32" Spacing="14">
 
             <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Content="Refresh" Command="{Binding RefreshCommand}" />
+                <Button Content="Refresh" Classes="ghost" Command="{Binding RefreshCommand}" />
                 <ComboBox Width="220"
                           PlaceholderText="All games"
                           ItemsSource="{Binding Games}"
                           SelectedItem="{Binding SelectedGame, Mode=TwoWay}" />
-                <Button Content="Optimization"
+                <Button Content="Optimization" Classes="primary"
                         Command="{Binding GenerateRecommendationCommand}"
                         IsEnabled="{Binding HasData}" />
             </StackPanel>
@@ -28,28 +28,30 @@
             </Border>
 
             <WrapPanel>
-                <Border Classes="card" Width="180" Margin="0,0,10,10">
-                    <StackPanel>
-                        <TextBlock Classes="muted" Text="Observations" />
+                <Border Classes="card" Width="176" Margin="0,0,12,12">
+                    <StackPanel Spacing="2">
+                        <TextBlock Classes="caption" Text="OBSERVATIONS" LetterSpacing="0.7" />
                         <TextBlock Classes="metric" Text="{Binding TotalObservationsText}" />
                     </StackPanel>
                 </Border>
-                <Border Classes="card" Width="180" Margin="0,0,10,10">
-                    <StackPanel>
-                        <TextBlock Classes="muted" Text="Accepted" />
-                        <TextBlock Classes="metric" Text="{Binding AcceptedText}" />
+                <Border Classes="card" Width="176" Margin="0,0,12,12">
+                    <StackPanel Spacing="2">
+                        <TextBlock Classes="caption" Text="ACCEPTED" LetterSpacing="0.7" />
+                        <TextBlock Classes="metric" Text="{Binding AcceptedText}"
+                                   Foreground="{DynamicResource SuccessBrush}" />
                     </StackPanel>
                 </Border>
-                <Border Classes="card" Width="180" Margin="0,0,10,10">
-                    <StackPanel>
-                        <TextBlock Classes="muted" Text="Rejected" />
-                        <TextBlock Classes="metric" Text="{Binding RejectedText}" />
+                <Border Classes="card" Width="176" Margin="0,0,12,12">
+                    <StackPanel Spacing="2">
+                        <TextBlock Classes="caption" Text="REJECTED" LetterSpacing="0.7" />
+                        <TextBlock Classes="metric" Text="{Binding RejectedText}"
+                                   Foreground="{DynamicResource DangerBrush}" />
                     </StackPanel>
                 </Border>
             </WrapPanel>
 
             <Border Classes="card" IsVisible="{Binding HasRejections}">
-                <StackPanel Spacing="4">
+                <StackPanel Spacing="6">
                     <TextBlock Text="Rejected observations" FontWeight="SemiBold" />
                     <TextBlock Classes="muted" TextWrapping="Wrap"
                                Text="Rows that failed validation are reported here and never influence the model." />
@@ -63,7 +65,7 @@
                 </StackPanel>
             </Border>
 
-            <TextBlock Classes="section" Text="Global directional bias" />
+            <TextBlock Classes="section" Text="GLOBAL DIRECTIONAL BIAS" />
             <ItemsControl ItemsSource="{Binding GlobalHeatmap}">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
@@ -72,23 +74,23 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <Border Width="140" Height="128" Margin="0,0,9,9" CornerRadius="10"
-                                BorderBrush="#D7DBE2" BorderThickness="1" Padding="10"
+                        <Border Width="148" Height="134" Margin="0,0,10,10" CornerRadius="12"
+                                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="12"
                                 Background="{Binding Converter={StaticResource EstimateBrush}}"
                                 ToolTip.Tip="{Binding ToolTip}">
-                            <StackPanel Spacing="1">
+                            <StackPanel Spacing="2">
                                 <TextBlock Text="{Binding Arrow}" FontSize="22" />
                                 <TextBlock Text="{Binding Direction}" FontWeight="SemiBold" FontSize="12" />
                                 <TextBlock Text="{Binding BiasText}" FontSize="12" />
-                                <TextBlock Classes="muted" FontSize="11" Text="{Binding ErrorText}" />
-                                <TextBlock Classes="muted" FontSize="11" Text="{Binding ConfidenceText}" />
+                                <TextBlock Classes="caption" Text="{Binding ErrorText}" />
+                                <TextBlock Classes="caption" Text="{Binding ConfidenceText}" />
                             </StackPanel>
                         </Border>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
 
-            <TextBlock Classes="section" Text="Selected game directional bias" />
+            <TextBlock Classes="section" Text="SELECTED GAME DIRECTIONAL BIAS" />
             <ItemsControl ItemsSource="{Binding GameHeatmap}">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
@@ -97,59 +99,61 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <Border Width="140" Height="128" Margin="0,0,9,9" CornerRadius="10"
-                                BorderBrush="#D7DBE2" BorderThickness="1" Padding="10"
+                        <Border Width="148" Height="134" Margin="0,0,10,10" CornerRadius="12"
+                                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="12"
                                 Background="{Binding Converter={StaticResource EstimateBrush}}"
                                 ToolTip.Tip="{Binding ToolTip}">
-                            <StackPanel Spacing="1">
+                            <StackPanel Spacing="2">
                                 <TextBlock Text="{Binding Arrow}" FontSize="22" />
                                 <TextBlock Text="{Binding Direction}" FontWeight="SemiBold" FontSize="12" />
                                 <TextBlock Text="{Binding BiasText}" FontSize="12" />
-                                <TextBlock Classes="muted" FontSize="11" Text="{Binding ErrorText}" />
-                                <TextBlock Classes="muted" FontSize="11" Text="{Binding ConfidenceText}" />
+                                <TextBlock Classes="caption" Text="{Binding ErrorText}" />
+                                <TextBlock Classes="caption" Text="{Binding ConfidenceText}" />
                             </StackPanel>
                         </Border>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
 
-            <TextBlock Classes="section" Text="Global speed bands" />
-            <ItemsControl ItemsSource="{Binding GlobalSpeeds}">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <Border Margin="0,0,0,6" CornerRadius="8" Padding="12"
-                                BorderBrush="#D7DBE2" BorderThickness="1"
-                                Background="{Binding Converter={StaticResource EstimateBrush}}">
-                            <Grid ColumnDefinitions="100,110,120,110,*">
-                                <TextBlock Text="{Binding BandText}" FontWeight="SemiBold" />
-                                <TextBlock Grid.Column="1" Text="{Binding BiasText}" />
-                                <TextBlock Grid.Column="2" Text="{Binding ErrorText}" />
-                                <TextBlock Grid.Column="3" Text="{Binding ConfidenceText}" />
-                                <TextBlock Grid.Column="4" Classes="muted" Text="{Binding SampleText}" />
-                            </Grid>
-                        </Border>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
+            <TextBlock Classes="section" Text="GLOBAL SPEED BANDS" />
+            <Border Classes="card flush">
+                <ItemsControl ItemsSource="{Binding GlobalSpeeds}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Margin="8,4" CornerRadius="10" Padding="12,10"
+                                    Background="{Binding Converter={StaticResource EstimateBrush}}">
+                                <Grid ColumnDefinitions="110,120,130,120,*">
+                                    <TextBlock Text="{Binding BandText}" FontWeight="SemiBold" />
+                                    <TextBlock Grid.Column="1" Text="{Binding BiasText}" />
+                                    <TextBlock Grid.Column="2" Text="{Binding ErrorText}" />
+                                    <TextBlock Grid.Column="3" Text="{Binding ConfidenceText}" />
+                                    <TextBlock Grid.Column="4" Classes="muted" Text="{Binding SampleText}" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </Border>
 
-            <TextBlock Classes="section" Text="Selected game speed bands" />
-            <ItemsControl ItemsSource="{Binding GameSpeeds}">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <Border Margin="0,0,0,6" CornerRadius="8" Padding="12"
-                                BorderBrush="#D7DBE2" BorderThickness="1"
-                                Background="{Binding Converter={StaticResource EstimateBrush}}">
-                            <Grid ColumnDefinitions="100,110,120,110,*">
-                                <TextBlock Text="{Binding BandText}" FontWeight="SemiBold" />
-                                <TextBlock Grid.Column="1" Text="{Binding BiasText}" />
-                                <TextBlock Grid.Column="2" Text="{Binding ErrorText}" />
-                                <TextBlock Grid.Column="3" Text="{Binding ConfidenceText}" />
-                                <TextBlock Grid.Column="4" Classes="muted" Text="{Binding SampleText}" />
-                            </Grid>
-                        </Border>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
+            <TextBlock Classes="section" Text="SELECTED GAME SPEED BANDS" />
+            <Border Classes="card flush">
+                <ItemsControl ItemsSource="{Binding GameSpeeds}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Margin="8,4" CornerRadius="10" Padding="12,10"
+                                    Background="{Binding Converter={StaticResource EstimateBrush}}">
+                                <Grid ColumnDefinitions="110,120,130,120,*">
+                                    <TextBlock Text="{Binding BandText}" FontWeight="SemiBold" />
+                                    <TextBlock Grid.Column="1" Text="{Binding BiasText}" />
+                                    <TextBlock Grid.Column="2" Text="{Binding ErrorText}" />
+                                    <TextBlock Grid.Column="3" Text="{Binding ConfidenceText}" />
+                                    <TextBlock Grid.Column="4" Classes="muted" Text="{Binding SampleText}" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </Border>
 
             <TextBlock Text="{Binding ErrorMessage}" Classes="error"
                        IsVisible="{Binding HasError}" TextWrapping="Wrap" />

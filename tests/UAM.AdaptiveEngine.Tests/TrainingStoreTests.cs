@@ -166,7 +166,7 @@ public sealed class TrainingStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task SavingSameSessionTwice_UpdatesSummary()
+    public async Task SavingSameObservationTwice_IsIdempotent()
     {
         var observations = TestData.Repeat(3);
 
@@ -176,14 +176,17 @@ public sealed class TrainingStoreTests : IDisposable
 
         await store.InitializeAsync();
 
-        await store.SaveObservationsAsync(observations);
-        await store.SaveObservationsAsync(observations);
+        var first = await store.SaveObservationsAsync(observations);
+        var second = await store.SaveObservationsAsync(observations);
+
+        Assert.Equal(3, first.SavedCount);
+        Assert.Equal(0, second.SavedCount);
 
         var session = Assert.Single(await store.GetSessionsAsync());
-        Assert.Equal(6, session.ObservationCount);
+        Assert.Equal(3, session.ObservationCount);
 
         var loaded = await store.LoadObservationsAsync();
-        Assert.Equal(6, loaded.Count);
+        Assert.Equal(3, loaded.Count);
     }
 
     public void Dispose()

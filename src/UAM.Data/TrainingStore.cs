@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using UAM.Core.Models;
@@ -66,13 +67,56 @@ public sealed class TrainingStore : IAsyncDisposable
         // EnsureCreated only creates a brand-new database. Existing UAM
         // databases need additive columns/tables, so these upgrade statements
         // keep old files usable without a destructive migration.
-        foreach (var sql in SchemaUpgradeStatements)
+        foreach (var sql in SchemaCreateStatements)
         {
-            await ExecuteUpgradeAsync(sql, cancellationToken);
+            await _db.Database.ExecuteSqlRawAsync(sql, cancellationToken);
+        }
+
+        // Ask SQLite which columns already exist instead of attempting every
+        // ALTER on every open and swallowing the resulting exceptions. A freshly
+        // created database therefore runs no failing statements at all.
+        foreach (var group in AdditiveColumns.GroupBy(x => x.Table))
+        {
+            var existing = await GetTableColumnsAsync(
+                group.Key,
+                cancellationToken);
+
+            foreach (var column in group)
+            {
+                if (existing.Contains(column.Column))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    // Table, column and definition are compile-time constants,
+                    // not user input; SQLite does not parameterize identifiers.
+#pragma warning disable EF1003
+                    await _db.Database.ExecuteSqlRawAsync(
+                        $"ALTER TABLE \"{column.Table}\" " +
+                        $"ADD COLUMN \"{column.Column}\" {column.Definition};",
+                        cancellationToken);
+#pragma warning restore EF1003
+                }
+                catch (SqliteException exception) when (
+                    exception.Message.Contains(
+                        "duplicate column name",
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    // Another connection added the column between the check and
+                    // the ALTER. The end state is the same.
+                }
+            }
+        }
+
+        foreach (var sql in SchemaIndexStatements)
+        {
+            await ExecuteIndexUpgradeAsync(sql, cancellationToken);
         }
     }
 
-    private static readonly string[] SchemaUpgradeStatements =
+    private static readonly string[] SchemaCreateStatements =
     [
         """
         CREATE TABLE IF NOT EXISTS "ImportRecords" (
@@ -90,107 +134,41 @@ public sealed class TrainingStore : IAsyncDisposable
             "LastImportedAtUtc" TEXT NOT NULL,
             "ImportCount" INTEGER NOT NULL
         );
-        """,
         """
-        ALTER TABLE "ImportRecords"
-        ADD COLUMN "Condition" INTEGER NOT NULL DEFAULT 0;
-        """,
-        """
-        ALTER TABLE "ImportRecords"
-        ADD COLUMN "StudyPhase" INTEGER NOT NULL DEFAULT 1;
-        """,
-        """
-        ALTER TABLE "ImportRecords"
-        ADD COLUMN "IsReturnToBaseline" INTEGER NOT NULL DEFAULT 0;
-        """,
-        """
-        ALTER TABLE "ImportRecords"
-        ADD COLUMN "BlockIndex" INTEGER NOT NULL DEFAULT 0;
-        """,
-        """
-        ALTER TABLE "TrainingObservations"
-        ADD COLUMN "Condition" INTEGER NOT NULL DEFAULT 0;
-        """,
-        """
-        ALTER TABLE "TrainingObservations"
-        ADD COLUMN "StudyPhase" INTEGER NOT NULL DEFAULT 1;
-        """,
-        """
-        ALTER TABLE "TrainingObservations"
-        ADD COLUMN "IsReturnToBaseline" INTEGER NOT NULL DEFAULT 0;
-        """,
-        """
-        ALTER TABLE "TrainingObservations"
-        ADD COLUMN "IsWarmUp" INTEGER NOT NULL DEFAULT 0;
-        """,
-        """
-        ALTER TABLE "TrainingObservations"
-        ADD COLUMN "BlockIndex" INTEGER NOT NULL DEFAULT 0;
-        """,
-        """
-        ALTER TABLE "TrainingObservations"
-        ADD COLUMN "TrialIndex" INTEGER NOT NULL DEFAULT 0;
-        """,
-        """
-        ALTER TABLE "TrainingObservations"
-        ADD COLUMN "AppliedGainsJson" TEXT NULL;
-        """,
-        """
-        ALTER TABLE "TrainingObservations"
-        ADD COLUMN "GainsHash" TEXT NULL;
-        """,
-        """
-        ALTER TABLE "TrainingObservations"
-        ADD COLUMN "RandomSeed" INTEGER NULL;
-        """,
-        """
-        ALTER TABLE "TrainingObservations"
-        ADD COLUMN "LatinSquareRow" INTEGER NULL;
-        """,
-        """
-        ALTER TABLE "TrainingObservations"
-        ADD COLUMN "TargetDistancePixels" REAL NULL;
-        """,
-        """
-        ALTER TABLE "TrainingObservations"
-        ADD COLUMN "TargetDiameterPixels" REAL NULL;
-        """,
-        """
-        ALTER TABLE "TrainingSessions"
-        ADD COLUMN "ParticipantId" TEXT NULL;
-        """,
-        """
-        ALTER TABLE "TrainingObservations"
-        ADD COLUMN "ParticipantId" TEXT NULL;
-        """,
-        """
-        ALTER TABLE "TrainingSessions"
-        ADD COLUMN "StudyId" TEXT NULL;
-        """,
-        """
-        ALTER TABLE "TrainingSessions"
-        ADD COLUMN "GainWindowMilliseconds" REAL NULL;
-        """,
-        """
-        ALTER TABLE "TrainingObservations"
-        ADD COLUMN "StudyId" TEXT NULL;
-        """,
-        """
-        ALTER TABLE "TrainingObservations"
-        ADD COLUMN "GainWindowMilliseconds" REAL NULL;
-        """,
-        """
-        ALTER TABLE "TrainingObservations"
-        ADD COLUMN "ExclusionReason" TEXT NULL;
-        """,
-        """
-        ALTER TABLE "ImportRecords"
-        ADD COLUMN "StudyId" TEXT NULL;
-        """,
-        """
-        ALTER TABLE "ImportRecords"
-        ADD COLUMN "GainWindowMilliseconds" REAL NULL;
-        """,
+    ];
+
+    private static readonly (string Table, string Column, string Definition)[]
+        AdditiveColumns =
+        [
+            ("ImportRecords", "Condition", "INTEGER NOT NULL DEFAULT 0"),
+            ("ImportRecords", "StudyPhase", "INTEGER NOT NULL DEFAULT 1"),
+            ("ImportRecords", "IsReturnToBaseline", "INTEGER NOT NULL DEFAULT 0"),
+            ("ImportRecords", "BlockIndex", "INTEGER NOT NULL DEFAULT 0"),
+            ("ImportRecords", "StudyId", "TEXT NULL"),
+            ("ImportRecords", "GainWindowMilliseconds", "REAL NULL"),
+            ("TrainingObservations", "Condition", "INTEGER NOT NULL DEFAULT 0"),
+            ("TrainingObservations", "StudyPhase", "INTEGER NOT NULL DEFAULT 1"),
+            ("TrainingObservations", "IsReturnToBaseline", "INTEGER NOT NULL DEFAULT 0"),
+            ("TrainingObservations", "IsWarmUp", "INTEGER NOT NULL DEFAULT 0"),
+            ("TrainingObservations", "BlockIndex", "INTEGER NOT NULL DEFAULT 0"),
+            ("TrainingObservations", "TrialIndex", "INTEGER NOT NULL DEFAULT 0"),
+            ("TrainingObservations", "AppliedGainsJson", "TEXT NULL"),
+            ("TrainingObservations", "GainsHash", "TEXT NULL"),
+            ("TrainingObservations", "RandomSeed", "INTEGER NULL"),
+            ("TrainingObservations", "LatinSquareRow", "INTEGER NULL"),
+            ("TrainingObservations", "TargetDistancePixels", "REAL NULL"),
+            ("TrainingObservations", "TargetDiameterPixels", "REAL NULL"),
+            ("TrainingObservations", "ParticipantId", "TEXT NULL"),
+            ("TrainingObservations", "StudyId", "TEXT NULL"),
+            ("TrainingObservations", "GainWindowMilliseconds", "REAL NULL"),
+            ("TrainingObservations", "ExclusionReason", "TEXT NULL"),
+            ("TrainingSessions", "ParticipantId", "TEXT NULL"),
+            ("TrainingSessions", "StudyId", "TEXT NULL"),
+            ("TrainingSessions", "GainWindowMilliseconds", "REAL NULL")
+        ];
+
+    private static readonly string[] SchemaIndexStatements =
+    [
         """
         DROP INDEX IF EXISTS
             "IX_ImportRecords_Provider_SourceSessionId_ContentHash";
@@ -230,7 +208,40 @@ public sealed class TrainingStore : IAsyncDisposable
         """
     ];
 
-    private async Task ExecuteUpgradeAsync(
+    private async Task<HashSet<string>> GetTableColumnsAsync(
+        string table,
+        CancellationToken cancellationToken)
+    {
+        var connection = _db.Database.GetDbConnection();
+
+        if (connection.State != System.Data.ConnectionState.Open)
+        {
+            await connection.OpenAsync(cancellationToken);
+        }
+
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            "SELECT name FROM pragma_table_info($table);";
+
+        var parameter = command.CreateParameter();
+        parameter.ParameterName = "$table";
+        parameter.Value = table;
+        command.Parameters.Add(parameter);
+
+        var columns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        await using var reader = await command.ExecuteReaderAsync(
+            cancellationToken);
+
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            columns.Add(reader.GetString(0));
+        }
+
+        return columns;
+    }
+
+    private async Task ExecuteIndexUpgradeAsync(
         string sql,
         CancellationToken cancellationToken)
     {
@@ -239,11 +250,24 @@ public sealed class TrainingStore : IAsyncDisposable
             await _db.Database.ExecuteSqlRawAsync(sql, cancellationToken);
         }
         catch (SqliteException exception) when (
-            exception.Message.Contains(
-                "duplicate column name",
-                StringComparison.OrdinalIgnoreCase))
+            exception.Message.Contains("UNIQUE", StringComparison.OrdinalIgnoreCase))
         {
-            // The column already exists (new database or a prior upgrade).
+            // An old database can contain duplicate provenance records from
+            // before the identity was enforced. Keep the first record for each
+            // identity, then create the unique index.
+            await _db.Database.ExecuteSqlRawAsync(
+                """
+                DELETE FROM "ImportRecords"
+                WHERE rowid NOT IN (
+                    SELECT MIN(rowid) FROM "ImportRecords"
+                    GROUP BY "Provider", "SourceSessionId", "Condition",
+                             "StudyPhase", "IsReturnToBaseline", "BlockIndex",
+                             "ContentHash"
+                );
+                """,
+                cancellationToken);
+
+            await _db.Database.ExecuteSqlRawAsync(sql, cancellationToken);
         }
     }
 
@@ -268,6 +292,35 @@ public sealed class TrainingStore : IAsyncDisposable
             {
                 rejections.Add(new RejectedObservation(observation, validation));
             }
+        }
+
+        // Saving is idempotent for observations already in this database. The
+        // same file can be analysed with --save repeatedly (or a retry can run
+        // after an interrupted import) without doubling its statistical weight.
+        // Rows duplicated within one batch are retained: they are a producer's
+        // data, not a repeated save.
+        if (accepted.Count > 0)
+        {
+            var sessionIds = accepted
+                .Select(x => x.SessionId)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+            var existingKeys = new HashSet<string>(StringComparer.Ordinal);
+
+            var existing = await _db.Observations
+                .AsNoTracking()
+                .Where(x => sessionIds.Contains(x.SessionId))
+                .ToListAsync(cancellationToken);
+
+            foreach (var entity in existing)
+            {
+                existingKeys.Add(BuildObservationKey(entity));
+            }
+
+            accepted = accepted
+                .Where(x => !existingKeys.Contains(BuildObservationKey(x)))
+                .ToList();
         }
 
         foreach (var group in accepted.GroupBy(
@@ -366,6 +419,42 @@ public sealed class TrainingStore : IAsyncDisposable
         };
     }
 
+    /// <summary>
+    /// Writes an import's observations and its provenance record in one
+    /// transaction. Either both persist or neither does, so a failed record
+    /// cannot leave rows that the next import would write again.
+    /// </summary>
+    public async Task<TrainingStoreSaveResult> SaveImportAsync(
+        IEnumerable<TrainingObservation> observations,
+        ImportRecord record,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(observations);
+        ArgumentNullException.ThrowIfNull(record);
+
+        await using var transaction = await _db.Database.BeginTransactionAsync(
+            cancellationToken);
+
+        var save = await SaveObservationsAsync(observations, cancellationToken);
+
+        // A document whose rows were all already present is still a distinct
+        // document by content hash; record that it was seen rather than
+        // reporting a validation failure. Only a document with no valid rows at
+        // all is refused provenance.
+        var allRejected = save.SavedCount == 0 && save.RejectedCount > 0;
+
+        if (!allRejected)
+        {
+            await AddImportRecordAsync(
+                record with { ObservationCount = save.SavedCount },
+                cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+
+        return save;
+    }
+
     public async Task<IReadOnlyList<TrainingObservation>> LoadObservationsAsync(
         string? gameId = null,
         CancellationToken cancellationToken = default)
@@ -416,6 +505,134 @@ public sealed class TrainingStore : IAsyncDisposable
             TargetDistancePixels = x.TargetDistancePixels,
             TargetDiameterPixels = x.TargetDiameterPixels
         };
+    }
+
+    private static string BuildObservationKey(TrainingObservation x)
+    {
+        return BuildObservationKey(
+            x.SessionId,
+            x.GameId,
+            x.ScenarioId,
+            x.ParticipantId,
+            x.TimestampUtc.Ticks,
+            x.DirectionDegrees,
+            x.SpeedPixelsPerSecond,
+            x.SignedErrorRatio,
+            x.AcquisitionTimeMs,
+            x.Hit,
+            x.MovementKind,
+            x.Condition,
+            x.StudyPhase,
+            x.IsReturnToBaseline,
+            x.IsWarmUp,
+            x.BlockIndex,
+            x.TrialIndex,
+            x.AppliedGains is null
+                ? null
+                : LabGainSetJson.Serialize(x.AppliedGains),
+            x.GainsHash,
+            x.RandomSeed,
+            x.LatinSquareRow,
+            x.StudyId,
+            x.GainWindowMilliseconds,
+            x.ExclusionReason,
+            x.TargetDistancePixels,
+            x.TargetDiameterPixels);
+    }
+
+    private static string BuildObservationKey(TrainingObservationEntity x)
+    {
+        return BuildObservationKey(
+            x.SessionId,
+            x.GameId,
+            x.ScenarioId,
+            x.ParticipantId,
+            x.TimestampUtc.Ticks,
+            x.DirectionDegrees,
+            x.SpeedPixelsPerSecond,
+            x.SignedErrorRatio,
+            x.AcquisitionTimeMs,
+            x.Hit,
+            x.MovementKind,
+            x.Condition,
+            x.StudyPhase,
+            x.IsReturnToBaseline,
+            x.IsWarmUp,
+            x.BlockIndex,
+            x.TrialIndex,
+            x.AppliedGainsJson,
+            x.GainsHash,
+            x.RandomSeed,
+            x.LatinSquareRow,
+            x.StudyId,
+            x.GainWindowMilliseconds,
+            x.ExclusionReason,
+            x.TargetDistancePixels,
+            x.TargetDiameterPixels);
+    }
+
+    private static string BuildObservationKey(
+        string sessionId,
+        string gameId,
+        string scenarioId,
+        string? participantId,
+        long timestampTicks,
+        double directionDegrees,
+        double speedPixelsPerSecond,
+        double signedErrorRatio,
+        double acquisitionTimeMs,
+        bool hit,
+        MovementKind movementKind,
+        StudyCondition condition,
+        StudyPhase studyPhase,
+        bool isReturnToBaseline,
+        bool isWarmUp,
+        int blockIndex,
+        int trialIndex,
+        string? appliedGainsJson,
+        string? gainsHash,
+        long? randomSeed,
+        int? latinSquareRow,
+        string? studyId,
+        double? gainWindowMilliseconds,
+        string? exclusionReason,
+        double? targetDistancePixels,
+        double? targetDiameterPixels)
+    {
+        static string Number(double value) =>
+            value.ToString("R", CultureInfo.InvariantCulture);
+
+        static string NumberOrEmpty(double? value) =>
+            value is null ? "" : Number(value.Value);
+
+        return string.Join(
+            '\u001f',
+            sessionId,
+            gameId,
+            scenarioId,
+            participantId ?? "",
+            timestampTicks.ToString(CultureInfo.InvariantCulture),
+            Number(directionDegrees),
+            Number(speedPixelsPerSecond),
+            Number(signedErrorRatio),
+            Number(acquisitionTimeMs),
+            hit ? "1" : "0",
+            ((int)movementKind).ToString(CultureInfo.InvariantCulture),
+            ((int)condition).ToString(CultureInfo.InvariantCulture),
+            ((int)studyPhase).ToString(CultureInfo.InvariantCulture),
+            isReturnToBaseline ? "1" : "0",
+            isWarmUp ? "1" : "0",
+            blockIndex.ToString(CultureInfo.InvariantCulture),
+            trialIndex.ToString(CultureInfo.InvariantCulture),
+            appliedGainsJson ?? "",
+            gainsHash ?? "",
+            randomSeed?.ToString(CultureInfo.InvariantCulture) ?? "",
+            latinSquareRow?.ToString(CultureInfo.InvariantCulture) ?? "",
+            studyId ?? "",
+            NumberOrEmpty(gainWindowMilliseconds),
+            exclusionReason ?? "",
+            NumberOrEmpty(targetDistancePixels),
+            NumberOrEmpty(targetDiameterPixels));
     }
 
     public async Task<IReadOnlyList<TrainingSessionSummary>> GetSessionsAsync(

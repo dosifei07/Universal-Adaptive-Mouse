@@ -97,6 +97,33 @@ public sealed class V04LabPointerConfinementTests
     }
 
     [Fact]
+    public void DeltaTracker_AbsorbsPixelRoundingInARecentreEcho()
+    {
+        var tracker = new LabPointerDeltaTracker();
+        var recentre = new LabPoint(320, 320);
+
+        tracker.MarkRecentre(recentre);
+
+        // X11 reports whole physical pixels; converting back to canvas
+        // coordinates can be a fraction of a logical pixel off the requested
+        // point. That is still the warp echo, not participant movement.
+        Assert.False(tracker.TryReadDelta(
+            new LabPoint(320.5, 320.5),
+            null,
+            out _,
+            out _));
+        Assert.Equal(1, tracker.DroppedEventCount);
+        Assert.Equal(0, tracker.SampleCount);
+
+        Assert.True(tracker.TryReadDelta(
+            new LabPoint(323, 320),
+            null,
+            out var delta,
+            out _));
+        Assert.Equal(new LabPoint(3, 0), delta);
+    }
+
+    [Fact]
     public void DeltaTracker_AccumulatesOnlyRelativeDeltasAndNeverAddsWarpSamples()
     {
         var tracker = new LabPointerDeltaTracker();

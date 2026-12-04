@@ -157,9 +157,15 @@ public sealed class MotionGainTransform
         var windowStart = Math.Max(cutoff, _samples[0].Start);
         var span = _elapsedSeconds - windowStart;
 
-        var speed = span <= double.Epsilon
-            ? 0
-            : pathLength / span;
+        // The very first delta has no measured duration (the surface passes 0
+        // for it). Treat it as spanning the configured window rather than
+        // dividing by zero or reporting an artificially slow speed.
+        if (span <= double.Epsilon)
+        {
+            span = windowSeconds;
+        }
+
+        var speed = pathLength / span;
 
         var hasDirectionalEvidence =
             netDistance >= MinimumWindowMovementPixels;

@@ -139,6 +139,34 @@ public sealed class CaptureValidationTests : IDisposable
     }
 
     [Fact]
+    public void Evaluate_ZeroThresholds_AreInclusive()
+    {
+        var file = CaptureValidation.LoadThresholds(
+            WriteThresholds(
+                """
+                {
+                  "medianInterEventTolerancePercent": 5,
+                  "maximumDroppedEventPercent": 0,
+                  "maximumJitterP95Milliseconds": 2
+                }
+                """));
+
+        var perfect = CaptureValidation.Evaluate(Sample(), file);
+        var oneDrop = CaptureValidation.Evaluate(
+            Sample(expected: 100, observed: 99),
+            file);
+
+        Assert.True(perfect.Passed);
+        Assert.All(perfect.Gates, gate => Assert.True(gate.Passed, gate.Name));
+
+        Assert.False(oneDrop.Passed);
+        Assert.False(
+            Assert.Single(
+                oneDrop.Gates,
+                x => x.Name == CaptureGateNames.DroppedEvents).Passed);
+    }
+
+    [Fact]
     public void Evaluate_FailsWhenJitterIsTooHigh()
     {
         var file = CaptureValidation.LoadThresholds(

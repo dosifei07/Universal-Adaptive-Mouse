@@ -349,7 +349,9 @@ public static class CaptureValidation
                 Name = CaptureGateNames.DroppedEvents,
                 Measured = droppedPercent,
                 Threshold = limits.MaximumDroppedEventPercent,
-                Passed = droppedPercent < limits.MaximumDroppedEventPercent
+                // "Maximum" is inclusive, consistently with the median gate.
+                // A zero requirement therefore passes exactly zero drops.
+                Passed = droppedPercent <= limits.MaximumDroppedEventPercent
             });
 
             gates.Add(new CaptureGateResult
@@ -357,7 +359,7 @@ public static class CaptureValidation
                 Name = CaptureGateNames.Jitter,
                 Measured = jitter,
                 Threshold = limits.MaximumJitterP95Milliseconds,
-                Passed = jitter < limits.MaximumJitterP95Milliseconds
+                Passed = jitter <= limits.MaximumJitterP95Milliseconds
             });
 
             gates.Add(new CaptureGateResult

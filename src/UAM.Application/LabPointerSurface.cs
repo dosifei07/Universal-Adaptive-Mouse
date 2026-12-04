@@ -25,6 +25,7 @@ public sealed class LabPointerSurface
 {
     private readonly List<LabTrajectoryPoint> _trajectory = [];
     private double _lastTimestamp;
+    private bool _hasTimestamp;
 
     public LabPointerSurface(
         double width,
@@ -115,10 +116,16 @@ public sealed class LabPointerSurface
                 "Pointer timestamps must be finite and non-decreasing.");
         }
 
-        var deltaSeconds =
-            (timestampMilliseconds - _lastTimestamp) / 1000.0;
+        // The first sample of a surface is the origin of relative movement, not
+        // a sample that lasted since session time zero. Carrying the whole
+        // elapsed session time would weight the delta down to almost nothing in
+        // the trailing window and understate the first window's speed.
+        var deltaSeconds = _hasTimestamp
+            ? (timestampMilliseconds - _lastTimestamp) / 1000.0
+            : 0.0;
 
         _lastTimestamp = timestampMilliseconds;
+        _hasTimestamp = true;
 
         var gained = Transform.Apply(deltaX, deltaY, deltaSeconds);
 

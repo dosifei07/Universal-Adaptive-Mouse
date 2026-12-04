@@ -6,13 +6,13 @@
              x:CompileBindings="False">
 
     <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="24" Spacing="12">
+        <StackPanel Margin="30,24,30,32" Spacing="14">
 
             <WrapPanel>
-                <Button Content="Refresh" Command="{Binding RefreshCommand}" Margin="0,0,8,0" />
-                <Button Content="Edit profile" Command="{Binding BeginEditCommand}"
+                <Button Content="Refresh" Classes="ghost" Command="{Binding RefreshCommand}" Margin="0,0,8,0" />
+                <Button Content="Edit profile" Classes="ghost" Command="{Binding BeginEditCommand}"
                         IsEnabled="{Binding CanBeginEdit}" Margin="0,0,8,0" />
-                <Button Content="Optimization" Command="{Binding ViewOptimizationCommand}" />
+                <Button Content="Optimization" Classes="primary" Command="{Binding ViewOptimizationCommand}" />
             </WrapPanel>
 
             <Border Classes="card" IsVisible="{Binding IsEmpty}">
@@ -24,16 +24,16 @@
             </Border>
 
             <Grid ColumnDefinitions="300,*" ColumnSpacing="14">
-                <Border Grid.Column="0" Classes="card" Padding="6">
+                <Border Grid.Column="0" Classes="card" Padding="8">
                     <ListBox ItemsSource="{Binding Profiles}"
                              SelectedItem="{Binding SelectedProfile, Mode=TwoWay}"
                              MinHeight="200">
                         <ListBox.ItemTemplate>
                             <DataTemplate>
-                                <StackPanel Spacing="2" Margin="2,4">
+                                <StackPanel Spacing="2" Margin="2,3">
                                     <TextBlock Text="{Binding GameId}" FontWeight="SemiBold" />
-                                    <TextBlock Classes="muted" FontSize="11" Text="{Binding ApprovedText}" />
-                                    <TextBlock FontSize="11" Text="{Binding OriginText}" />
+                                    <TextBlock Classes="caption" Text="{Binding ApprovedText}" />
+                                    <TextBlock Classes="caption" Text="{Binding OriginText}" />
                                 </StackPanel>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
@@ -41,10 +41,10 @@
                 </Border>
 
                 <Border Grid.Column="1" Classes="card">
-                    <StackPanel Spacing="8" IsVisible="{Binding HasSelection}">
+                    <StackPanel Spacing="10" IsVisible="{Binding HasSelection}">
 
-                        <StackPanel IsVisible="{Binding !IsEditing}" Spacing="8">
-                            <TextBlock Text="{Binding SelectedProfile.GameId}" FontSize="18" FontWeight="SemiBold" />
+                        <StackPanel IsVisible="{Binding !IsEditing}" Spacing="10">
+                            <TextBlock Text="{Binding SelectedProfile.GameId}" FontSize="19" FontWeight="Bold" />
                             <Grid ColumnDefinitions="180,*" RowDefinitions="Auto,Auto,Auto,Auto">
                                 <TextBlock Classes="muted" Text="Approved by" />
                                 <TextBlock Grid.Column="1" Text="{Binding SelectedProfile.ApprovedBy}" />
@@ -56,7 +56,7 @@
                                 <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding SelectedProfile.InGameSensitivityText}" />
                             </Grid>
 
-                            <TextBlock Classes="section" Text="Directional gains" />
+                            <TextBlock Classes="section" Text="DIRECTIONAL GAINS" />
                             <ItemsControl ItemsSource="{Binding SelectedProfile.DirectionalGains}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
@@ -69,7 +69,7 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
 
-                            <TextBlock Classes="section" Text="Speed gains" />
+                            <TextBlock Classes="section" Text="SPEED GAINS" />
                             <ItemsControl ItemsSource="{Binding SelectedProfile.SpeedGains}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
@@ -83,40 +83,40 @@
                             </ItemsControl>
                         </StackPanel>
 
-                        <StackPanel IsVisible="{Binding IsEditing}" Spacing="8">
-                            <TextBlock Text="Edit approved profile" FontSize="18" FontWeight="SemiBold" />
+                        <StackPanel IsVisible="{Binding IsEditing}" Spacing="10">
+                            <TextBlock Text="Edit approved profile" FontSize="19" FontWeight="Bold" />
                             <TextBlock Classes="muted" TextWrapping="Wrap"
                                        Text="Saving creates a new manually-edited version. Pending recommendations are never reachable from this page." />
 
                             <Grid ColumnDefinitions="180,180">
-                                <StackPanel>
-                                    <TextBlock Classes="muted" Text="DPI" />
+                                <StackPanel Spacing="2">
+                                    <TextBlock Classes="caption" Text="DPI" />
                                     <TextBox Text="{Binding EditDpi, Mode=TwoWay}" />
                                 </StackPanel>
-                                <StackPanel Grid.Column="1">
-                                    <TextBlock Classes="muted" Text="In-game sensitivity" />
+                                <StackPanel Grid.Column="1" Spacing="2" Margin="12,0,0,0">
+                                    <TextBlock Classes="caption" Text="IN-GAME SENSITIVITY" />
                                     <TextBox Text="{Binding EditInGameSensitivity, Mode=TwoWay}" />
                                 </StackPanel>
                             </Grid>
 
-                            <TextBlock Classes="section" Text="Directional gains" />
+                            <TextBlock Classes="section" Text="DIRECTIONAL GAINS" />
                             <ItemsControl ItemsSource="{Binding EditDirectionalGains}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <Grid ColumnDefinitions="160,*" Margin="0,2">
-                                            <TextBlock Text="{Binding Label}" />
+                                            <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
                                             <TextBox Grid.Column="1" Text="{Binding Gain, Mode=TwoWay}" />
                                         </Grid>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
 
-                            <TextBlock Classes="section" Text="Speed gains" />
+                            <TextBlock Classes="section" Text="SPEED GAINS" />
                             <ItemsControl ItemsSource="{Binding EditSpeedGains}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <Grid ColumnDefinitions="160,*" Margin="0,2">
-                                            <TextBlock Text="{Binding Label}" />
+                                            <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
                                             <TextBox Grid.Column="1" Text="{Binding Gain, Mode=TwoWay}" />
                                         </Grid>
                                     </DataTemplate>
@@ -124,23 +124,25 @@
                             </ItemsControl>
 
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button Content="Save edits" Command="{Binding SaveEditCommand}"
+                                <Button Content="Save edits" Classes="primary"
+                                        Command="{Binding SaveEditCommand}"
                                         IsEnabled="{Binding CanSaveEdit}" />
-                                <Button Content="Discard" Command="{Binding DiscardEditCommand}" />
+                                <Button Content="Discard" Classes="ghost" Command="{Binding DiscardEditCommand}" />
                             </StackPanel>
-                            <TextBlock Classes="muted" IsVisible="{Binding !EditorIsValid}"
+                            <TextBlock Classes="warning" IsVisible="{Binding !EditorIsValid}"
+                                       TextWrapping="Wrap"
                                        Text="Every gain must be positive; DPI and sensitivity cannot be negative." />
                         </StackPanel>
 
-                        <TextBlock Classes="section" Text="Export" />
+                        <TextBlock Classes="section" Text="EXPORT" />
                         <Grid ColumnDefinitions="*,120">
                             <TextBox Text="{Binding ExportPath, Mode=TwoWay}" />
-                            <Button Grid.Column="1" Content="Export JSON" Margin="8,0,0,0"
+                            <Button Grid.Column="1" Content="Export JSON" Classes="ghost" Margin="8,0,0,0"
                                     Command="{Binding ExportCommand}" IsEnabled="{Binding CanExport}" />
                         </Grid>
 
                         <TextBlock Text="{Binding StatusMessage}" IsVisible="{Binding HasStatusMessage}"
-                                   Foreground="#067647" TextWrapping="Wrap" />
+                                   Classes="success" TextWrapping="Wrap" />
                     </StackPanel>
                 </Border>
             </Grid>

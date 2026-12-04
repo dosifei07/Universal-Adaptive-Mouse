@@ -83,6 +83,26 @@ public sealed class V04MotionGainTests
     }
 
     [Fact]
+    public void Apply_TreatsTheFirstDeltaAsSpanningTheWindow()
+    {
+        // The surface reports zero elapsed time for its first sample. Dividing
+        // by that span would report zero speed (Slow) and skip the Medium gain
+        // that 20 px over the 40 ms window actually selects.
+        var transform = new MotionGainTransform(
+            Gains(speed: new Dictionary<SpeedBand, double>
+            {
+                [SpeedBand.Slow] = 2.0,
+                [SpeedBand.Medium] = 3.0,
+                [SpeedBand.Fast] = 1.0
+            }),
+            windowMilliseconds: 40);
+
+        var result = transform.Apply(20, 0, 0);
+
+        Assert.Equal(new LabPoint(60, 0), result);
+    }
+
+    [Fact]
     public void Apply_DropsSamplesOutsideTheTrailingWindow()
     {
         // The early right-hand samples must be evicted after more than W of

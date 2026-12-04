@@ -135,6 +135,22 @@ public sealed class OptimizationEngineTests
     }
 
     [Fact]
+    public void Confidence_ReportsOnlyEstimatesThatProducedAdjustments()
+    {
+        var model = TestData.Model(
+            directional:
+            [
+                TestData.Direction(0, 0.5, samples: 200, confidence: 0.90),
+                TestData.Direction(1, 0.0, samples: 200, confidence: 1.0)
+            ]);
+
+        var recommendation = Recommend(model, model);
+
+        Assert.True(recommendation.IsActionable);
+        Assert.Equal(0.90, recommendation.Confidence, 10);
+    }
+
+    [Fact]
     public void LargeErrors_StayWithinSafetyLimits()
     {
         var directional = Enumerable.Range(0, 8)
