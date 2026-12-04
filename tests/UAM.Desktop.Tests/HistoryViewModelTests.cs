@@ -1,3 +1,5 @@
+using UAM.Core.Models;
+using UAM.Data;
 using UAM.Desktop.ViewModels;
 
 namespace UAM.Desktop.Tests;
@@ -116,6 +118,101 @@ public sealed class HistoryViewModelTests
         Assert.True(vm.IsEmpty);
         Assert.False(vm.IsFilteredEmpty);
         Assert.Equal("0", vm.SessionCountText);
+    }
+
+    [Fact]
+    public void SessionRow_ShowsExclusionStatus()
+    {
+        var baseSession = Samples.Session("session", observations: 10);
+
+        Assert.Equal(
+            "Included",
+            new SessionRowViewModel(baseSession).ExclusionStatusText);
+        Assert.Equal(
+            "Partly excluded (4)",
+            new SessionRowViewModel(baseSession with
+            {
+                ExcludedObservationCount = 4
+            }).ExclusionStatusText);
+        Assert.Equal(
+            "Excluded",
+            new SessionRowViewModel(baseSession with
+            {
+                ExcludedObservationCount = 10
+            }).ExclusionStatusText);
+    }
+
+    [Fact]
+    public async Task StoreSessionSummary_ReportsExclusionCounts()
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(),
+            "uam-history-store-tests",
+            Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+
+        try
+        {
+            await using var store = new TrainingStore(
+                Path.Combine(directory, "uam.db"));
+            await store.InitializeAsync();
+
+            await store.SaveObservationsAsync(
+            [
+                Observation("mixed", 0, excluded: false),
+                Observation("mixed", 1, excluded: true),
+                Observation("mixed", 2, excluded: true),
+                Observation("all-tagged", 0, excluded: true)
+            ]);
+
+            var sessions = await store.GetSessionsAsync();
+            var mixed = sessions.Single(x => x.SessionId == "mixed");
+            var tagged = sessions.Single(x => x.SessionId == "all-tagged");
+
+            Assert.Equal(3, mixed.ObservationCount);
+            Assert.Equal(2, mixed.ExcludedObservationCount);
+            Assert.True(mixed.HasExclusions);
+            Assert.False(mixed.IsExcluded);
+
+            Assert.Equal(1, tagged.ObservationCount);
+            Assert.True(tagged.IsExcluded);
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+
+    private static TrainingObservation Observation(
+        string sessionId,
+        int index,
+        bool excluded)
+    {
+        return new TrainingObservation
+        {
+            SessionId = sessionId,
+            GameId = "uam-lab",
+            ScenarioId = "2d-flick-grid",
+            TimestampUtc = Samples.Now.AddMilliseconds(index),
+            DirectionDegrees = 0,
+            SpeedPixelsPerSecond = 650,
+            SignedErrorRatio = 0.1,
+            AcquisitionTimeMs = 300,
+            Hit = true,
+            MovementKind = MovementKind.Flick,
+            Condition = StudyCondition.A,
+            StudyPhase = StudyPhase.Calibration,
+            BlockIndex = 0,
+            TrialIndex = index,
+            StudyId = StudyIds.UamV04,
+            ExclusionReason = excluded ? "test-exclusion" : null
+        };
     }
 
     [Fact]

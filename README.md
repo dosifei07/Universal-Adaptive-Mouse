@@ -301,6 +301,8 @@ UAM.Cli analyze <training-session.json> [options]
 UAM.Cli import <training-document.json> [--db <path>]
 UAM.Cli import --folder <path> [--db <path>]
 UAM.Cli sessions [--db <path>]
+UAM.Cli exclude-session <sessionId> --reason <text>
+    [--actor <name>] [--db <path>]
 
 Analyze options:
   --game <id>       Game to profile (default: first observation's game)
@@ -314,9 +316,36 @@ Analyze options:
 Import options:
   --db <path>       SQLite database path (default: uam.db)
   --folder <path>   Import every *.json document in a folder
+
+Exclude-session options:
+  --reason <text>   Required: why the attempt is excluded
+  --actor <name>    Who excluded it (default: OS user name)
+  --db <path>       SQLite database path (default: uam.db)
 ```
 
 The shorthand `UAM.Cli session.json` remains supported.
+
+### Excluding a completed attempt
+
+A study attempt becomes excludable only when **every stored observation row**
+of its `SessionId` carries an exclusion reason. A partially tagged attempt is
+still treated as completed data and cannot be redone.
+
+Use the audited command rather than editing the database:
+
+```bash
+dotnet run --project src/UAM.Cli -- \
+  exclude-session 1-calibration-1 \
+  --reason "participant withdrew" \
+  --actor researcher-1 \
+  --db uam.db
+```
+
+It writes that reason to every row of the session (no schema change) and
+appends a JSON line with the UTC time, session id, reason, actor, row count and
+database path to `uam-exclusions.log` next to the database. Only after all rows
+are tagged may the same participant, plan and session number be redone; the redo
+gets an `-attempt-N` id so it cannot share the original `SessionId`.
 
 ### UAM.Research commands
 
@@ -343,7 +372,8 @@ UAM.Research --help
 - `export-blocks` writes one canonical training document per stored block plus
   `block-metrics.csv` (participant, session, block, condition, warm-up
   exclusion, throughput, movement time, hit rate, absolute error and per-sector
-  bias).
+  bias) and `exclusions.csv` (participant, session id, plan, reason and row
+  count for excluded attempts, with no trial data).
 - `freeze-gains` writes the gains file the desktop app loads. `--kind frozen`
   requires a registration marker and refuses to overwrite an existing freeze;
   `--kind pilot` is refused once a marker exists. `--db` has no default. Without

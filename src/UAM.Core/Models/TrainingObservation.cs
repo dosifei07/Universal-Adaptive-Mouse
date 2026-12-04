@@ -116,4 +116,28 @@ public static class TrainingObservationExtensions
 
         return !string.IsNullOrWhiteSpace(observation.ExclusionReason);
     }
+
+    /// <summary>
+    /// True for the explicitly unscored warm-up block. This is the shared
+    /// definition of a warm-up row; the first 16 trials of a scored block are
+    /// a separate protocol 9.2 adaptation rule, not warm-up rows.
+    /// </summary>
+    public static bool IsWarmUpTrial(this TrainingObservation observation)
+    {
+        ArgumentNullException.ThrowIfNull(observation);
+
+        return observation.IsWarmUp;
+    }
+
+    /// <summary>
+    /// The one shared rule for rows that may enter a model or a score: not
+    /// tagged for exclusion and not an explicit warm-up trial. Consumers add
+    /// their own study, condition and phase filters on top.
+    /// </summary>
+    public static bool IsScorableTrial(this TrainingObservation observation)
+    {
+        ArgumentNullException.ThrowIfNull(observation);
+
+        return !observation.IsExcluded() && !observation.IsWarmUpTrial();
+    }
 }

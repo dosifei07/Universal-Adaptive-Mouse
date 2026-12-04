@@ -29,3 +29,5 @@ docs/research/*-pilot-gains.json
 # OS
 .DS_Store
 Thumbs.db
+*.db
+uam-exclusions.log

@@ -16,19 +16,10 @@ public sealed class IntegrationsViewModel : PageViewModelBase
 {
     private readonly IProviderHealthService? _healthService;
 
-    public IntegrationsViewModel()
-        : this(null, null)
-    {
-    }
-
-    public IntegrationsViewModel(ILabSessionService? labService)
-        : this(labService, null)
-    {
-    }
-
     public IntegrationsViewModel(
         ILabSessionService? labService,
         IProviderHealthService? healthService,
+        IStudySessionAttemptService attemptService,
         FrozenLabGains? frozenGains = null,
         PilotLabGains? pilotGains = null,
         Func<StudyRegistration?>? registrationSource = null,
@@ -37,9 +28,11 @@ public sealed class IntegrationsViewModel : PageViewModelBase
         : base(PageKey.Integrations)
     {
         _healthService = healthService;
+        ArgumentNullException.ThrowIfNull(attemptService);
         Lab = new LabViewModel(labService);
         Study = new StudySessionViewModel(
             Lab,
+            attemptService,
             frozenGains: frozenGains,
             pilotGains: pilotGains,
             registrationSource: registrationSource,

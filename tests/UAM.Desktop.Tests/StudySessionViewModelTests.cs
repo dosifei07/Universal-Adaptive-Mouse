@@ -135,6 +135,7 @@ public sealed class StudySessionViewModelTests : IDisposable
 
         return new StudySessionViewModel(
             lab,
+            new StubStudySessionAttemptService(),
             Options(),
             frozen,
             new StubProbe(acceleration),
@@ -811,7 +812,10 @@ public sealed class StudySessionViewModelTests : IDisposable
     [Fact]
     public void IntegrationsPage_ExposesTheStudyPanelNextToThePlainLabTask()
     {
-        var vm = new IntegrationsViewModel();
+        var vm = new IntegrationsViewModel(
+            null,
+            null,
+            new StubStudySessionAttemptService());
 
         Assert.NotNull(vm.Study);
         Assert.Equal(3, vm.Study.PlanTypes.Count);
@@ -845,6 +849,7 @@ public sealed class StudySessionViewModelTests : IDisposable
         var vm = new IntegrationsViewModel(
             null,
             null,
+            new StubStudySessionAttemptService(),
             Frozen(marker),
             Pilot(),
             () => marker);

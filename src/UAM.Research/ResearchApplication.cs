@@ -16,6 +16,9 @@ public sealed record BlockExportResult
 
     /// <summary>Absolute path of the per-block metrics CSV.</summary>
     public string? MetricsFile { get; init; }
+
+    /// <summary>Absolute path of the excluded-attempt CSV.</summary>
+    public required string ExclusionsFile { get; init; }
 }
 
 /// <summary>
@@ -869,6 +872,28 @@ public static class ResearchApplication
             .Where(x => string.IsNullOrWhiteSpace(x.ExclusionReason))
             .ToList();
 
+        var exclusions = observations
+            .Where(x => !string.IsNullOrWhiteSpace(x.ExclusionReason))
+            .GroupBy(x => new
+            {
+                x.ParticipantId,
+                x.SessionId,
+                x.StudyPhase,
+                x.ExclusionReason
+            })
+            .OrderBy(x => x.Key.SessionId, StringComparer.Ordinal)
+            .ThenBy(x => x.Key.StudyPhase)
+            .ThenBy(x => x.Key.ExclusionReason, StringComparer.Ordinal)
+            .Select(group => new SessionExclusionRow
+            {
+                ParticipantId = group.Key.ParticipantId ?? string.Empty,
+                SessionId = group.Key.SessionId,
+                Plan = group.Key.StudyPhase,
+                Reason = group.Key.ExclusionReason!,
+                RowCount = group.Count()
+            })
+            .ToList();
+
         Directory.CreateDirectory(outputDirectory);
 
         var blocks = included
@@ -940,11 +965,21 @@ public static class ResearchApplication
             BlockMetricsCsv.Serialize(metrics),
             cancellationToken);
 
+        var exclusionsFile = Path.Combine(
+            outputDirectory,
+            SessionExclusionsCsv.FileName);
+
+        await File.WriteAllTextAsync(
+            exclusionsFile,
+            SessionExclusionsCsv.Serialize(exclusions),
+            cancellationToken);
+
         return new BlockExportResult
         {
             Files = files,
             ObservationCount = included.Count,
-            MetricsFile = Path.GetFullPath(metricsFile)
+            MetricsFile = Path.GetFullPath(metricsFile),
+            ExclusionsFile = Path.GetFullPath(exclusionsFile)
         };
     }
 

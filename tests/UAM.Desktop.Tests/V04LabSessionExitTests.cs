@@ -339,6 +339,7 @@ public sealed class V04LabSessionExitTests
             new StubAccelerationProbe(PointerAccelerationState.Disabled));
         var study = new StudySessionViewModel(
             lab,
+            new StubStudySessionAttemptService(),
             new LabSessionGeneratorOptions
             {
                 TrialsPerBlock = 8,

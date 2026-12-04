@@ -264,6 +264,32 @@ internal sealed class FakeHistoryService : IHistoryService
     }
 }
 
+/// <summary>
+/// Permissive attempt rule for tests that are not exercising the start guard.
+/// It keeps the legacy id shape so those tests do not need a database.
+/// </summary>
+internal sealed class StubStudySessionAttemptService
+    : IStudySessionAttemptService
+{
+    public Task<StudySessionAttemptDecision> PlanAsync(
+        string participantId,
+        StudyPlanKind kind,
+        int sessionNumber,
+        bool isPilot,
+        long seed,
+        CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(StudySessionAttemptDecision.Allow(
+            StudySessionIds.FallbackSessionId(
+                participantId,
+                kind,
+                sessionNumber,
+                isPilot,
+                seed),
+            attemptNumber: 1));
+    }
+}
+
 /// <summary>Minimal page for exercising <see cref="MainViewModel"/> routing.</summary>
 internal sealed class StubPage : PageViewModelBase
 {

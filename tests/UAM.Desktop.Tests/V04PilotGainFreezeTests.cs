@@ -85,6 +85,50 @@ public sealed class V04PilotGainFreezeTests
             .ToList();
 
     [Fact]
+    public void PilotFreeze_Uses192RowsFromTwoCalibrationSessions()
+    {
+        // Each session records 112 rows: a 16-trial warm-up block plus a
+        // 96-trial scored block. The freezer drops the 16 explicit warm-up rows
+        // and keeps all 96 scored rows, so two sessions contribute 192.
+        var observations = new[] { "cal-a", "cal-b" }
+            .SelectMany(session => Enumerable.Range(0, 112)
+                .Select(x => Calibration(session, x) with
+                {
+                    IsWarmUp = x < 16
+                }))
+            .ToList();
+
+        var pilot = LabGainFreezer.FreezePilot(observations);
+
+        Assert.Equal(2, pilot.SessionIds.Count);
+        Assert.Equal(192, pilot.ObservationCount);
+    }
+
+    [Fact]
+    public void PilotFreeze_CountsAttemptIdsSeparatelyAndIgnoresExcludedRows()
+    {
+        var observations = Enumerable.Range(0, 10)
+            .Select(x => Calibration("p-calibration-1", x))
+            .Concat(Enumerable.Range(0, 10)
+                .Select(x => Calibration("p-calibration-1-attempt-2", x)))
+            .Concat(Enumerable.Range(0, 10)
+                .Select(x => Calibration("p-calibration-1-excluded", x)
+                    with
+                    {
+                        ExclusionReason = "pointer-confinement-unavailable"
+                    }))
+            .ToList();
+
+        var pilot = LabGainFreezer.FreezePilot(observations);
+
+        Assert.Equal(2, pilot.SessionIds.Count);
+        Assert.Equal(
+            ["p-calibration-1", "p-calibration-1-attempt-2"],
+            pilot.SessionIds);
+        Assert.Equal(20, pilot.ObservationCount);
+    }
+
+    [Fact]
     public void PilotFreeze_IsLabelledUnfrozen()
     {
         var pilot = LabGainFreezer.FreezePilot(TwoSessions());
