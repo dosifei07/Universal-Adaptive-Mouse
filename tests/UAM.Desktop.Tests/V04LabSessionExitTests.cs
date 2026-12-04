@@ -12,7 +12,7 @@ namespace UAM.Desktop.Tests;
 /// current screen position, and the first position after a recentre can never
 /// be mistaken for the pointer escaping the canvas.
 /// </summary>
-public sealed class V05LabSessionExitTests
+public sealed class V04LabSessionExitTests
 {
     private const string ConfinedDetail = "X11 pointer capture and recentre.";
 

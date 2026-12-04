@@ -87,6 +87,38 @@ public sealed class V05LabCanvasTests
     }
 
     [Fact]
+    public void Surface_DoesNotChargeTheFirstDeltaWithElapsedSessionTime()
+    {
+        var neutral = LabGainSet.Neutral();
+        var transform = new MotionGainTransform(
+            new LabGainSet
+            {
+                GlobalGain = 1.0,
+                DirectionalGains = neutral.DirectionalGains,
+                SpeedGains = new Dictionary<SpeedBand, double>
+                {
+                    [SpeedBand.Slow] = 2.0,
+                    [SpeedBand.Medium] = 3.0,
+                    [SpeedBand.Fast] = 1.0
+                }
+            },
+            windowMilliseconds: 40);
+
+        var surface = new LabPointerSurface(
+            520,
+            320,
+            transform,
+            startX: 260,
+            startY: 160);
+
+        // 20 px over the 40 ms window is Medium, even though this is the first
+        // sample and its absolute timestamp is five seconds into the session.
+        var first = surface.ApplyDelta(20, 0, 5_000);
+
+        Assert.Equal(new LabPoint(320, 160), first);
+    }
+
+    [Fact]
     public void Surface_ClampsItsOwnCursorToTheCanvas()
     {
         var surface = new LabPointerSurface(

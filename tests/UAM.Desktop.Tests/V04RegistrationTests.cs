@@ -148,6 +148,16 @@ public sealed class V04RegistrationTests : IDisposable
     }
 
     [Fact]
+    public void Load_RejectsARegistrationTimeInTheFuture()
+    {
+        var path = WriteMarker(
+            registeredAt: DateTime.UtcNow.AddDays(1).ToString("O"));
+
+        Assert.Throws<JsonException>(
+            () => StudyRegistrationFile.Load(path));
+    }
+
+    [Fact]
     public void Load_RejectsAnotherStudy()
     {
         var path = WriteMarker(studyId: "uam-v0.5");

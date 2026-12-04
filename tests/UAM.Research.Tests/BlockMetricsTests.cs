@@ -140,7 +140,9 @@ public sealed class BlockMetricsTests : IDisposable
         // rows never contribute to the count.
         var metrics = BlockMetrics.Compute(rows, warmUpTrialsPerBlock: 0);
 
-        Assert.Equal(1, metrics.TrialCount);
+        // Every recorded row is counted; tagged rows are excluded from scoring.
+        Assert.Equal(20, metrics.TrialCount);
+        Assert.Equal(19, metrics.ExcludedCount);
         Assert.Equal(1, metrics.ScoredCount);
     }
 

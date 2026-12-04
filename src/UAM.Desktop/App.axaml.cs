@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using UAM.Desktop.Theming;
 using UAM.Desktop.Views;
 
 namespace UAM.Desktop;
@@ -18,6 +19,10 @@ public partial class App : Avalonia.Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            // The palette must be in place before the first window is built so
+            // the shell never flashes the design-time default colours.
+            ThemeService.Instance.Apply(ThemeService.Instance.Current);
+
             _composition = AppComposition.Create();
 
             desktop.MainWindow = new MainWindow

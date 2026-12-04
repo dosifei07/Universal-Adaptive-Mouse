@@ -107,6 +107,7 @@ public sealed class OptimizationEngine
         var speedGains = new Dictionary<SpeedBand, double>();
 
         var highestConfidence = 0.0;
+        var highestAdjustedConfidence = 0.0;
         var adjustedEstimateCount = 0;
 
         for (var sector = 0; sector < _options.DirectionSectors; sector++)
@@ -114,9 +115,10 @@ public sealed class OptimizationEngine
             var global = FindEstimate(globalModel.DirectionalEstimates, sector);
             var game = FindEstimate(gameModel.DirectionalEstimates, sector);
 
-            var confidence = Math.Max(
-                global?.Confidence ?? 0,
-                game?.Confidence ?? 0);
+            var confidence = BlendConfidence(
+                global?.Confidence,
+                game?.Confidence,
+                game?.SampleCount ?? 0);
 
             var error = BlendError(
                 global?.MeanErrorRatio,
@@ -131,6 +133,9 @@ public sealed class OptimizationEngine
             if (Math.Abs(gain - 1.0) > GainEpsilon)
             {
                 adjustedEstimateCount++;
+                highestAdjustedConfidence = Math.Max(
+                    highestAdjustedConfidence,
+                    confidence);
             }
         }
 
@@ -139,9 +144,10 @@ public sealed class OptimizationEngine
             var global = FindEstimate(globalModel.SpeedEstimates, band);
             var game = FindEstimate(gameModel.SpeedEstimates, band);
 
-            var confidence = Math.Max(
-                global?.Confidence ?? 0,
-                game?.Confidence ?? 0);
+            var confidence = BlendConfidence(
+                global?.Confidence,
+                game?.Confidence,
+                game?.SampleCount ?? 0);
 
             var error = BlendError(
                 global?.MeanErrorRatio,
@@ -156,10 +162,16 @@ public sealed class OptimizationEngine
             if (Math.Abs(gain - 1.0) > GainEpsilon)
             {
                 adjustedEstimateCount++;
+                highestAdjustedConfidence = Math.Max(
+                    highestAdjustedConfidence,
+                    confidence);
             }
         }
 
         var isActionable = adjustedEstimateCount > 0;
+        var reportedConfidence = isActionable
+            ? highestAdjustedConfidence
+            : highestConfidence;
         var now = DateTime.UtcNow;
 
         var profile = new GameProfile
@@ -177,9 +189,12 @@ public sealed class OptimizationEngine
             ProposedProfile = profile,
             RequiresApproval = isActionable,
             IsActionable = isActionable,
-            Confidence = highestConfidence,
+            Confidence = reportedConfidence,
             CreatedAtUtc = now,
-            Reason = BuildReason(isActionable, adjustedEstimateCount, highestConfidence)
+            Reason = BuildReason(
+                isActionable,
+                adjustedEstimateCount,
+                reportedConfidence)
         };
     }
 
@@ -217,6 +232,34 @@ public sealed class OptimizationEngine
 
         return (globalError.Value * (1 - gameWeight))
              + (gameError.Value * gameWeight);
+    }
+
+    /// <summary>
+    /// Confidence behind the blended error, using the same game/global weight
+    /// as <see cref="BlendError"/>. Taking the higher of the two would advertise
+    /// evidence from an estimate that contributed only a small share of the
+    /// error behind the gain.
+    /// </summary>
+    private double BlendConfidence(
+        double? globalConfidence,
+        double? gameConfidence,
+        int gameSampleCount)
+    {
+        if (globalConfidence is null)
+        {
+            return gameConfidence ?? 0;
+        }
+
+        if (gameConfidence is null)
+        {
+            return globalConfidence.Value;
+        }
+
+        var gameWeight = gameSampleCount /
+            (gameSampleCount + _options.PriorWeight);
+
+        return (globalConfidence.Value * (1 - gameWeight))
+             + (gameConfidence.Value * gameWeight);
     }
 
     private double CalculateGain(double error, double confidence)

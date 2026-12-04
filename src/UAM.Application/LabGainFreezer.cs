@@ -267,6 +267,7 @@ public static class LabGainFreezer
                && string.IsNullOrWhiteSpace(observation.ExclusionReason)
                && observation.Condition == StudyCondition.A
                && observation.StudyPhase == StudyPhase.Calibration
+               && !observation.IsWarmUp
                && (observation.AppliedGains is null ||
                    observation.AppliedGains.IsNeutral());
     }

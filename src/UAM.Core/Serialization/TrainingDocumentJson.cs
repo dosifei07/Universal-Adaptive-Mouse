@@ -34,7 +34,9 @@ public static class TrainingDocumentJson
 
         if (parsed.RootElement.ValueKind == JsonValueKind.Array)
         {
-            return Normalize(FromLegacyArray(json, parsed.RootElement));
+            var legacy = Normalize(FromLegacyArray(json, parsed.RootElement));
+            Validate(legacy);
+            return legacy;
         }
 
         if (parsed.RootElement.ValueKind != JsonValueKind.Object)
@@ -236,6 +238,13 @@ public static class TrainingDocumentJson
                 throw new JsonException(
                     $"Observation '{observation.SessionId}' has an unknown " +
                     $"study phase: {observation.StudyPhase}.");
+            }
+
+            if (!Enum.IsDefined(observation.MovementKind))
+            {
+                throw new JsonException(
+                    $"Observation '{observation.SessionId}' has an unknown " +
+                    $"movement kind: {observation.MovementKind}.");
             }
 
             if (StudyConditions.IsAdjusted(observation.Condition) &&

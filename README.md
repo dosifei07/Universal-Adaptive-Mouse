@@ -42,10 +42,7 @@ Implemented through v0.3:
 - UAM Lab: a first-party 2D pointer capture task whose completed trials are
   imported automatically and appear in the dashboard and history with no manual
   JSON handling.
-- 531 automated tests across three test projects, covering the engine,
-  analytics, validation, storage, serialization, import identity, provider
-  gating, the Lab pipeline, the desktop view models and the v0.4 research
-  tooling.
+- 550 automated tests across three test projects, covering the engine,
 
 Deliberately not included yet:
 
@@ -232,8 +229,8 @@ dotnet build
 dotnet test
 ```
 
-`dotnet test UAM.slnx` currently passes 531 tests: 75 in
-`UAM.AdaptiveEngine.Tests`, 358 in `UAM.Desktop.Tests`, and 98 in
+`dotnet test UAM.slnx` currently passes 550 tests: 77 in
+`UAM.AdaptiveEngine.Tests`, 373 in `UAM.Desktop.Tests`, and 100 in
 `UAM.Research.Tests`.
 
 ---

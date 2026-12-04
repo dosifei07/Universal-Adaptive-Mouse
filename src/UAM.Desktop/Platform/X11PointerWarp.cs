@@ -67,6 +67,21 @@ internal sealed class X11PointerWarp : IDisposable
 
         try
         {
+            // Xlib is not thread-safe unless this is called before any other
+            // Xlib function. Today the display is opened and used on one
+            // thread, but making the library safe keeps the control robust if
+            // the warp ever moves to a worker thread.
+            if (NativeLibrary.TryGetExport(
+                    library,
+                    "XInitThreads",
+                    out var initThreadsPointer))
+            {
+                var initThreads =
+                    Marshal.GetDelegateForFunctionPointer<XInitThreadsDelegate>(
+                        initThreadsPointer);
+                initThreads();
+            }
+
             var openDisplay = GetExport<XOpenDisplayDelegate>(
                 library,
                 "XOpenDisplay");
@@ -175,6 +190,9 @@ internal sealed class X11PointerWarp : IDisposable
         return Marshal.GetDelegateForFunctionPointer<T>(
             NativeLibrary.GetExport(library, name));
     }
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int XInitThreadsDelegate();
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate nint XOpenDisplayDelegate(string? name);

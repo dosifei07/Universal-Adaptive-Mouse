@@ -162,6 +162,26 @@ public sealed class V04LabGainFreezeTests
     }
 
     [Fact]
+    public void Freeze_ExcludesWarmUpRows()
+    {
+        var observations = TwoSessions();
+
+        observations.AddRange(
+            Enumerable.Range(0, 10)
+                .Select(x => Calibration("warm-up", x, errorRatio: 3.0) with
+                {
+                    IsWarmUp = true
+                }));
+
+        var frozen = LabGainFreezer.Freeze(observations, Registered.Value);
+
+        Assert.Equal(2, frozen.Inputs.SessionCount);
+        Assert.Equal(20, frozen.Inputs.ObservationCount);
+        Assert.DoesNotContain("warm-up", frozen.Inputs.SessionIds);
+        Assert.Equal(0.98, frozen.Gains.DirectionalGains[0], 10);
+    }
+
+    [Fact]
     public void Freeze_RequiresAtLeastTwoCalibrationSessions()
     {
         var oneSession = Enumerable.Range(0, 10)

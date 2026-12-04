@@ -10,10 +10,14 @@ namespace UAM.Application;
 public sealed class LabPointerDeltaTracker
 {
     /// <summary>
-    /// A warp echo is reported at the recentre point. A small tolerance absorbs
-    /// platform rounding without swallowing a genuine sample.
+    /// A warp echo is reported at the recentre point. X11 warps to whole
+    /// physical pixels, and converting that position back to canvas coordinates
+    /// can be off by roughly half a physical pixel on each axis (about 0.7
+    /// logical pixels at 1x, more at a fractional render scale). A one-logical-
+    /// pixel tolerance absorbs that rounding; the tighter 0.01 px value let a
+    /// 1x-display echo through as a genuine sample.
     /// </summary>
-    public const double RecenterTolerance = 0.01;
+    public const double RecenterTolerance = 1.0;
 
     private LabPoint? _last;
     private LabPoint? _pendingRecenter;

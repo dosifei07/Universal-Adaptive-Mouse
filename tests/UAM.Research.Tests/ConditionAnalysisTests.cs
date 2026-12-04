@@ -91,4 +91,25 @@ public sealed class ConditionAnalysisTests
         Assert.Equal(16, metrics.BlockWarmUpExcludedCount);
         Assert.Equal(4, metrics.ScoredCount);
     }
+
+    [Fact]
+    public void Analyze_OmitsExclusionTaggedSessions()
+    {
+        var observations = Enumerable.Range(0, 16)
+            .Select(x => Observation(x, StudyCondition.A, 0.1) with
+            {
+                ExclusionReason =
+                    StudyExclusionReasons.PointerConfinementUnavailable
+            })
+            .ToList();
+
+        var report = new ConditionAnalysisTool(
+            new ConditionAnalysisOptions { WarmUpTrialsPerBlock = 0 })
+            .Analyze("participant-1", observations);
+
+        Assert.Empty(report.Conditions);
+        Assert.Empty(report.Comparisons);
+        Assert.False(report.HasData);
+        Assert.Null(report.BaselineLabel);
+    }
 }
