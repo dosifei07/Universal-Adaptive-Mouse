@@ -1,18 +1,61 @@
 # Release notes
 
-## Unreleased — Aimlabs replay research
+## v1.0 — stable release
+
+The first stable release packages the v0.1–v0.4 pipeline with two explicit
+opt-in surfaces and no silent input modification.
+
+### Experimental Mode
+
+- Added an **Experimental Mode** switch to Settings. It is off by default and is
+  persisted in `uam-experimental.json` beside the local database.
+- Enabling it requires a visible acknowledgement of the Aimlabs warning. The
+  acknowledgement timestamp and exact accepted text are stored locally.
+- While enabled, the Aimlabs provider may enter the canonical import path
+  through `ExperimentalProviderImportPolicy`. The opt-in is limited to
+  `Research` / `PermissionRequested` providers: a `NotPermitted` provider is
+  still refused.
+- `ExperimentalModeAuthorizationStore` derives an audited
+  `CanonicalTrainingImport` grant from the baseline record, using the local
+  acknowledgement as evidence. With Experimental Mode off, the baseline record
+  is returned unchanged.
+- The registry and terms positions are not rewritten. Aimlabs remains
+  `Research` / `PermissionRequested`; UAM still does not connect to Aimlabs or
+  redistribute its data.
+- A crafted or corrupt settings file cannot grant access: the schema version,
+  timestamp and acknowledgement text are validated, and a failed load leaves
+  the mode off.
+
+### Input layer
+
+- Added `UAM.Input`, a platform-neutral input layer with normalized
+  observations and an explicit `IInputObservationSink`.
+- Added the three operating modes: passive monitoring, controlled calibration
+  and future input transformation.
+- Passive and calibration modes never modify mouse behavior. Transformation
+  requires explicit user activation, a named application boundary and a loaded
+  adapter; no adapter ships in this release.
+- Added normalization (UTC, pixels, Y-up convention, direction and speed) and
+  telemetry (velocity, smoothness, direction consistency, path efficiency).
+- The input layer has no reference to the adaptive engine, the data layer or a
+  UI, so it cannot alter a player model or an approved profile.
+
+### Aimlabs replay research
 
 - Added `UAM.Research aimlabs-replay`, a structural decoder for the packed
   float32 arrays found in Aimlabs replays. It classifies camera, target-track
   and scalar `(time[], value[])` pairs and reports byte ranges it cannot map.
 - Added the target-endpoint/camera-position track fit from the research notes,
   including median angular error and within-3°/within-6° fractions.
-- Added optional companion-JSON metadata parsing and a best-effort canonical
-  document writer. The document is not imported: Aimlabs remains
-  `Research` / `PermissionRequested`, and shot events, hit flags and signed
-  endpoint error are still undecoded.
-- Documented the decoder and open questions in
-  `docs/research/aimlabs-replay.md`.
+- Added companion-JSON metadata parsing and a best-effort research document.
+  Shot events, hit flags and signed endpoint error are still undecoded, so replay
+  movement cannot be turned into canonical training observations.
+- Documented the decoder in `docs/research/aimlabs-replay.md`, the opt-in in
+  `docs/experimental-mode.md`, and the input boundary in `docs/input-layer.md`.
+
+### Verification
+
+- 644 automated tests: 77 engine, 2 CLI, 436 desktop, 113 research and 16 input.
 
 ## v0.3 — canonical imports and UAM Lab
 

@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The input layer is deliberately independent of UAM.Analytics,
+    UAM.AdaptiveEngine, the data layer and every UI framework. It turns
+    physical mouse samples into normalized observations and exposes them
+    through an explicit sink; it cannot change a player model or an approved
+    profile by itself.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\UAM.Core\UAM.Core.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+</Project>

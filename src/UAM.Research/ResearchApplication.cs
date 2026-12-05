@@ -1106,7 +1106,9 @@ public static class ResearchApplication
             byte ranges it cannot map. --report writes the structural report;
             --document writes a research document with replay-relative times
             and explicitly unknown hit, signed-error and trial values. It is
-            never imported: the Aimlabs provider stays behind the terms gate.
+            never imported, because outcomes and signed error are undecoded;
+            the desktop Experimental Mode only admits a canonical Aimlabs
+            document, never this research document.
             """);
     }
 

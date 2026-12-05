@@ -1,18 +1,19 @@
 # Universal Adaptive Mouse (UAM)
 
-**UAM v0.4 in progress** — a provider-independent engine for learning a player's
+**UAM v1.0 (stable)** — a provider-independent engine for learning a player's
 aiming bias and generating conservative, game-specific optimization profiles,
 with an Avalonia desktop app and a versioned, provenance-carrying import
 pipeline.
 
-The v0.4 study protocol is a **draft** (revision 3) and is **not registered**.
-No v0.4 study data has been collected. The v0.3 feature set below is
-implemented; the v0.4 research tooling exists but the study itself has not
-started.
+The stable release adds two explicit, off-by-default surfaces: **Experimental
+Mode**, a local opt-in that can enable Aimlabs canonical imports, and a
+platform-neutral **input layer** with passive monitoring, controlled
+calibration and future transformation modes. No OS hook, driver or virtual HID
+device ships in this release, and no input is transformed automatically.
 
-This project does **not** intercept mouse input, install drivers, or integrate
-with a game. The mathematics can be developed, tested, and validated without
-those dependencies.
+The v0.4 study protocol is a **draft** (revision 3) and is **not registered**.
+No v0.4 study data has been collected. The v0.3 feature set and v0.4 research
+tooling are implemented; the study itself has not started.
 
 ---
 
@@ -42,13 +43,22 @@ Implemented through v0.3:
 - UAM Lab: a first-party 2D pointer capture task whose completed trials are
   imported automatically and appear in the dashboard and history with no manual
   JSON handling.
-- 619 automated tests across four test projects, covering the engine,
+- Experimental Mode: an explicit local opt-in in Settings that can enable
+  canonical Aimlabs imports while keeping Aimlabs `Research` /
+  `PermissionRequested`. See
+  [`docs/experimental-mode.md`](docs/experimental-mode.md).
+- A platform-neutral input layer with passive monitoring, controlled
+  calibration and future transformation modes. It exposes normalized
+  observations through an explicit sink and never references the adaptive
+  engine. See [`docs/input-layer.md`](docs/input-layer.md).
+- 644 automated tests across five test projects, covering the engine,
 
 Deliberately not included yet:
 
-- Mouse interception or transformation.
+- A real mouse interception hook or input transformation driver.
 - Virtual HID drivers.
-- Automatic Aimlabs integration (research only; terms permission requested).
+- Automatic Aimlabs service integration (replay research and an explicit
+  experimental import gate only).
 - Anti-cheat-sensitive game integrations.
 - Packaged installers or code signing.
 
@@ -102,9 +112,11 @@ What exists in the repository today:
 - **Aimlabs replay research decoder**: `UAM.Research aimlabs-replay` scans a
   replay for its packed float32 camera/target/scalar streams, reports unknown
   byte ranges and tests target endpoints against the camera orientation. It can
-  write a structural report and a best-effort canonical document, but the
-  document is not imported while Aimlabs terms remain `PermissionRequested`.
-  See [`docs/research/aimlabs-replay.md`](docs/research/aimlabs-replay.md).
+  write a structural report and a best-effort research document. The research
+  document is not canonical: shot events, hit flags and signed endpoint error
+  are undecoded. Experimental Mode can admit a canonical Aimlabs document, but
+  it never converts replay movement into outcomes. See
+  [`docs/research/aimlabs-replay.md`](docs/research/aimlabs-replay.md).
 
 ### Safeguards
 
@@ -156,16 +168,18 @@ UAM.Core                  (no project references)
 UAM.Analytics             → Core
 UAM.AdaptiveEngine        → Core, Analytics
 UAM.Data                  → Core
+UAM.Input                 → Core
 UAM.Desktop.Shared        → Core
 UAM.Application           → Core, Analytics, AdaptiveEngine, Data
 UAM.Cli                   → Core, Analytics, AdaptiveEngine, Application, Data
 UAM.Research              → Core, Analytics, Application, Data
-UAM.Desktop.ViewModels    → Core, Application, Desktop.Shared
+UAM.Desktop.ViewModels    → Core, Application, Input, Desktop.Shared
 UAM.Desktop               → Core, Application, ViewModels, Desktop.Shared
 
 tests/
   UAM.AdaptiveEngine.Tests
   UAM.Desktop.Tests
+  UAM.Input.Tests
   UAM.Research.Tests
 ```
 
@@ -182,11 +196,44 @@ enforces three separate rules:
   `UAM.Research` assembly must not reference `UAM.AdaptiveEngine`, `UAM.Desktop`,
   `UAM.Desktop.Shared`, `UAM.Desktop.ViewModels` or `UAM.Cli`.
 
-A future input layer or desktop UI can consume the same engine without changing
-the mathematics.
+The input layer consumes the same engine only through normalized observations
+and an explicit sink; it cannot modify the engine's state.
 
 More detail: [`docs/architecture.md`](docs/architecture.md) and
 [`docs/release-notes.md`](docs/release-notes.md).
+
+### 4. Experimental Mode
+
+Experimental Mode is a local, off-by-default switch in Settings. Enabling it
+requires the user to accept a visible Aimlabs warning; the acknowledgement time
+and exact text are stored in `uam-experimental.json` beside the database.
+
+While enabled, `ExperimentalProviderImportPolicy` admits Aimlabs canonical
+documents, and `ExperimentalModeAuthorizationStore` derives an audited
+`CanonicalTrainingImport` grant for Aimlabs from the baseline record. It never
+admits a `NotPermitted` provider, never rewrites the registry, and never
+connects to Aimlabs. Replay decoding still produces a research document rather
+than a canonical training document because shot events, hit flags and signed
+endpoint error are undecoded.
+
+Read [`docs/experimental-mode.md`](docs/experimental-mode.md) for the gate
+sequence and failure behaviour.
+
+### 5. Input operating modes
+
+The input layer has three modes:
+
+1. **Passive monitoring** — record normalized movement telemetry; never alter
+   mouse behavior. Recommended first.
+2. **Controlled calibration** — run UAM Lab exercises and compare physical
+   movement with target movement; never alter mouse behavior.
+3. **Input transformation** — future research only. It requires explicit user
+   activation, a named application boundary and a loaded platform adapter. No
+   adapter ships in this release, so the mode is refused rather than simulated.
+
+`InputModePolicy` is the single decision point; `InputSessionRunner` cannot run
+a mode the policy refuses. No silent or automatic input modification exists.
+Read [`docs/input-layer.md`](docs/input-layer.md).
 
 ---
 
@@ -229,9 +276,10 @@ dotnet build
 dotnet test
 ```
 
-`dotnet test UAM.slnx` currently passes 619 tests: 77 in
-`UAM.AdaptiveEngine.Tests`, 2 in `UAM.Cli.Tests`, 427 in
-`UAM.Desktop.Tests`, and 113 in `UAM.Research.Tests`.
+`dotnet test UAM.slnx` currently passes 644 tests: 77 in
+`UAM.AdaptiveEngine.Tests`, 2 in `UAM.Cli.Tests`, 436 in
+`UAM.Desktop.Tests`, 113 in `UAM.Research.Tests`, and 16 in
+`UAM.Input.Tests`.
 
 ---
 
@@ -361,8 +409,9 @@ UAM.Research --help
   groups the `(time[], value[])` pairs, classifies camera/target/scalar streams,
   reports byte ranges it cannot map, and tests target endpoints against the
   camera orientation. `--report` writes the structural report and `--document`
-  writes a best-effort canonical document. The document is not imported while
-  Aimlabs remains `PermissionRequested`.
+  writes a best-effort research document. The CLI never imports it; Experimental
+  Mode in the desktop app admits a canonical Aimlabs document only, and replay
+  outcomes remain undecoded.
 
 ---
 
@@ -402,8 +451,9 @@ src/
   UAM.Analytics/       directional/speed performance analysis
   UAM.AdaptiveEngine/  recommendations, approval boundary
   UAM.Data/            EF Core + SQLite storage, import records
-  UAM.Application/     import, provider health, watched folder, UAM Lab engine,
-                       study freezer and gain gate
+  UAM.Input/           normalized input observations, telemetry, three modes
+  UAM.Application/     import, provider health, experimental opt-in, watched
+                       folder, UAM Lab engine, study freezer and gain gate
   UAM.Cli/             end-to-end test interface
   UAM.Research/        v0.4 research commands: export, freeze, capture validation
   UAM.Desktop/         Avalonia shell and composition root
@@ -412,6 +462,7 @@ src/
 tests/
   UAM.AdaptiveEngine.Tests/   engine, analytics, validation, data, serialization
   UAM.Desktop.Tests/          view models, workflow, import, Lab, registration
+  UAM.Input.Tests/            normalization, telemetry, mode policy, sink
   UAM.Research.Tests/         research commands, freezer, analysis scripts,
                               simulation, research architecture
 research/
@@ -426,6 +477,8 @@ samples/
   training-document.json         canonical versioned import sample
 docs/
   architecture.md
+  experimental-mode.md           local opt-in gate for Aimlabs imports
+  input-layer.md                 normalized input boundary and three modes
   research/
     v0.4-protocol.md            draft study protocol (not registered)
     v0.4-registration.example.json
@@ -452,8 +505,15 @@ docs/
 - UAM Lab measures 2D pointer flicks on a flat canvas. It is **not** first-person
   camera aiming and cannot model 3D sensitivity, field of view, or game-engine
   acceleration. Lab results must not be treated as game sensitivity measurements.
-- Aimlabs and other third-party providers remain research/planned. Integration
-  code is not written until their terms are recorded as `Permitted`.
+- Aimlabs and other third-party providers remain research/planned. Experimental
+  Mode can admit a canonical Aimlabs document under the user's explicit local
+  opt-in, but Aimlabs' registry entry stays `Research` /
+  `PermissionRequested` and no Aimlabs service integration exists. Replay
+  research output remains non-canonical because outcomes are undecoded.
+- The input layer ships no OS hook, driver, virtual device or automatic
+  transformation. Passive monitoring records only what a supplied platform
+  adapter reports; this release supplies none, so the layer is exercised
+  through tests and the documented adapter interface.
 - Evaluation is offline. The v0.4 protocol exists as a draft (revision 3) but is
   not registered, no study data has been collected, and there is no completed
   controlled experiment showing that the proposed gains improve aim.
@@ -486,8 +546,8 @@ docs/
 | v0.2 | Avalonia desktop app: dashboard, directional heatmap, profiles, history, approval workflow |
 | v0.3 | Canonical versioned imports, provenance, idempotency, watched folder, provider registry and terms gate, UAM Lab capture |
 | v0.4 | UAM Lab study of directional and speed adjustment, with preregistration tooling: schema 1.1 study metadata, Williams-square conditions, capture validation, hash-bound frozen gains, offline analysis and pre-registration simulation (protocol still draft; not registered) |
-| v0.5 | Input sandbox independent of games and anti-cheat |
-| v1.0 | Windows release, supported input integration, additional providers |
+| v0.5 | Input sandbox independent of games and anti-cheat (delivered as the platform-neutral `UAM.Input` layer in v1.0) |
+| v1.0 | Stable release: experimental opt-in for Aimlabs canonical imports, platform-neutral input layer with three operating modes, no OS hook or automatic transformation |
 
 ### Aimlabs research questions
 

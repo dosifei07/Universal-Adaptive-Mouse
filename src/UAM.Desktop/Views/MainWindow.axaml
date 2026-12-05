@@ -40,7 +40,7 @@
                     <Border Height="1" Background="{DynamicResource DividerBrush}" />
                     <controls:ThemeSelector />
                     <TextBlock Classes="caption" TextWrapping="Wrap"
-                               Text="No mouse input is intercepted. Recommendations require explicit approval." />
+                               Text="Input is never modified by default. Experimental modes are local opt-ins; recommendations require explicit approval." />
                 </StackPanel>
 
                 <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,14,0,0">

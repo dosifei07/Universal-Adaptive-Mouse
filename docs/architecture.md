@@ -13,9 +13,9 @@
           ┌─────────────────┼──────────────────┐
           │                 │                  │
   ┌───────▼────────┐ ┌──────▼─────────┐ ┌──────▼──────┐
-  │ UAM.Analytics  │ │  UAM.Data      │ │ future      │
-  │ performance    │ │  EF Core +     │ │ input layer │
-  │ model          │ │  SQLite        │ │             │
+  │ UAM.Analytics  │ │  UAM.Data      │ │  UAM.Input  │
+  │ performance    │ │  EF Core +     │ │ normalized  │
+  │ model          │ │  SQLite        │ │ observations│
   └───────┬────────┘ └──────┬─────────┘ └─────────────┘
           │                 │
   ┌───────▼────────────┐    │
@@ -224,6 +224,74 @@ model, scope table, transitions and new-provider checklist.
   The user never handles JSON.
 - Recorded limitation: this is a 2D pointer task, not first-person camera aiming.
   It cannot measure game sensitivity, FOV, or engine acceleration.
+
+## Experimental Mode (v1.0)
+
+Experimental Mode is a local opt-in, not a provider permission. It is stored in
+`uam-experimental.json` beside the database and is off for every fresh install.
+
+```text
+Settings: enable + acknowledge Aimlabs warning
+        │
+        ▼
+FileExperimentalModeService  (validated schema, timestamp, accepted text)
+        │
+        ├── ExperimentalProviderImportPolicy
+        │      └── default CanIntegrate, plus Aimlabs only while acknowledged;
+        │          NotPermitted providers are always refused
+        │
+        └── ExperimentalModeAuthorizationStore
+               └── baseline records unchanged while off;
+                   while on, Aimlabs CanonicalTrainingImport is granted
+                   through the audited transition with the acknowledgement
+                   as evidence
+        │
+        ▼
+ImportService (unchanged validation, provenance, idempotency)
+```
+
+- `ProviderRegistry` and `ProviderAuthorizationRegistry` are not rewritten.
+  Aimlabs stays `Research` / `PermissionRequested`.
+- `DefaultProviderImportPolicy` is exactly `ProviderDefinition.CanIntegrate`, so
+  every existing import path is unchanged.
+- Enabling without an acknowledgement, a future schema version, or an
+  acknowledgement without its timestamp/text is refused. A failed load leaves
+  the mode off.
+- The replay decoder still emits a research document, not a canonical one;
+  undecoded shot/hit/signed-error values are never fabricated.
+
+See [`experimental-mode.md`](experimental-mode.md).
+
+## Input layer (v1.0)
+
+`UAM.Input` is a separate project that references only `UAM.Core` (currently
+only conceptually; it uses no Core types at runtime). It has no reference to
+`UAM.Analytics`, `UAM.AdaptiveEngine`, `UAM.Data`, `UAM.Application` or any UI.
+
+```text
+IMouseInputSource (platform adapter, outside this build)
+        │  PhysicalMouseSample
+        ▼
+InputNormalizer (UTC, pixels, Y-up, direction, speed)
+        │
+        ▼
+InputTelemetryProcessor (velocity, smoothness, consistency)
+        │
+        ▼
+IInputObservationSink  ──►  future research/adaptive consumer
+```
+
+- `InputModePolicy` allows passive monitoring and controlled calibration
+  unconditionally but always returns `ModifiesInput = false` for them.
+- Input transformation is refused unless the user explicitly activated it, a
+  non-empty application boundary is named, and a transformation adapter is
+  loaded. None ships in this release.
+- `InputSessionRunner` asks the policy before reading samples, so a caller
+  cannot bypass the refusal by constructing its own pipeline.
+- Normalized observations are the only output. The adaptive engine is never
+  called and cannot be modified from this layer.
+
+See [`input-layer.md`](input-layer.md).
 
 ## Future extension points
 

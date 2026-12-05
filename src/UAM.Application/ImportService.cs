@@ -108,17 +108,20 @@ public sealed class ImportService : IImportService
 {
     private readonly TrainingStoreFactory _storeFactory;
     private readonly IProviderAuthorizationStore _authorizations;
+    private readonly IProviderImportPolicy _importPolicy;
     private readonly TimeProvider _timeProvider;
 
     public ImportService(
         TrainingStoreFactory storeFactory,
         IProviderAuthorizationStore? authorizationStore = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        IProviderImportPolicy? importPolicy = null)
     {
         _storeFactory = storeFactory
             ?? throw new ArgumentNullException(nameof(storeFactory));
         _authorizations = authorizationStore ??
             CodeDefinedProviderAuthorizationStore.Instance;
+        _importPolicy = importPolicy ?? DefaultProviderImportPolicy.Instance;
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
@@ -166,7 +169,10 @@ public sealed class ImportService : IImportService
             ?? throw new InvalidOperationException(
                 $"Unknown provider '{document.Provider}'.");
 
-        if (!provider.CanIntegrate)
+        // The default policy is exactly ProviderDefinition.CanIntegrate. The
+        // only shipped alternative is the experimental Aimlabs opt-in, which
+        // still refuses any provider recorded as not permitted.
+        if (!_importPolicy.CanImport(provider))
         {
             throw new ProviderNotPermittedException(provider);
         }

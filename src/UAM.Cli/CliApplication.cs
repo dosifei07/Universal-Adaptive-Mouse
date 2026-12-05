@@ -572,7 +572,7 @@ internal static class CliApplication
     {
         Console.WriteLine(
             """
-            UAM Core v0.1
+            UAM v1.0
 
             Usage:
               UAM.Cli analyze <training-session.json> [options]
