@@ -399,8 +399,144 @@ asserts in every case that Aimlabs is `PermissionRequested`, KovaaK's is
 - A one-byte hash tamper made the evaluator return `Unavailable` with
   "does not match its recorded hash". Duplicate decision ids and broken chains
   are also `Unavailable`. This is evaluator-only: it is not wired into import.
-- Rollback detection, SQLite `UPDATE`/`DELETE` triggers, concurrent writers,
-  and disable-after-revocation behaviour cannot be exercised yet. Steps 4-8
-  (in-memory/SQLite ledger, high-water rollback marker, admin CLI, policy 2.0)
+- Rollback detection, SQLite `UPDATE`/`DELETE` triggers, durable concurrent
+  writers and disable-after-revocation behaviour cannot be exercised yet.
+  Steps 5-8 (SQLite ledger, high-water rollback marker, admin CLI, policy 2.0)
   are not implemented; there is no `provider-authorization.db` and no
   persistence enable/disable switch.
+
+## Step 4: in-memory append-only ledger (opt-in)
+
+Step 4 adds `InMemoryProviderAuthorizationLedger` in
+`src/UAM.Core/Models/ProviderAuthorizationLedger.cs`. It is **opt-in and not
+the default authorization source**: nothing in UAM constructs it, and import,
+`ProviderHealthService`, `AppComposition` and the Integrations page still
+resolve records through `CodeDefinedProviderAuthorizationStore`. No SQLite
+database, CLI command, UI write control, new package or `uam.db` change is part
+of this increment, and `ImportService` is not switched to the evaluator.
+
+The writer exposes one scope-level append. Under a single per-ledger monitor it
+derives, rather than accepts from the caller, the three facts a caller cannot
+be trusted with:
+
+- `sequence`: the tail's sequence plus one;
+- `previousHash`: the tail's `RecordHash`;
+- `FromState`: `ProviderAuthorizationFold.ScopeStateAt` at the candidate's
+effective and decided instants.
+
+`ProviderAuthorizationDecisionRules.ValidateAppend` then re-checks the sequence
+and the projected start state before the decision is published. A disallowed
+transition, missing grant evidence, a clock anomaly or an integrity failure
+throws `InvalidProviderAuthorizationTransitionException` and changes nothing.
+`Snapshot()` returns an evaluator over a copy of the decisions, so a snapshot
+taken before an append never reflects it. Provider-level decisions are not
+writable through the in-memory ledger in step 4; the evaluator can still
+project provider-level history produced elsewhere.
+
+### One step numbering
+
+This is the only numbering used from now on. Earlier text that says "steps
+1-3" means rows 1-3; "step 7" is the local admin CLI and "step 8" is policy
+2.0 plus recovery.
+
+| Step | Content | State |
+|---|---|---|
+| 1 | Explicit `asOf`/`TimeProvider` and immutable decisions | done |
+| 2 | Evaluator projection, registry parity and golden vector | done |
+| 3 | Baseline seed, append validation, canonical hash, explicit lookup | done |
+| 4 | In-memory append-only ledger and differential/contract tests | this increment |
+| 5 | Durable SQLite ledger in `provider-authorization.db` and the writer transaction | not started |
+| 6 | High-water anti-rollback marker, triggers and audit export | not started |
+| 7 | Local admin CLI (approve, revoke, export, clock recovery) | not started |
+| 8 | Policy 2.0 and recovery tooling | not started |
+
+### Writer transaction model (step 5 contract)
+
+The in-memory writer is one monitor around: read the tail, derive the
+sequence/previous hash/`FromState`, build and validate the decision, append.
+Step 5 must reproduce that whole boundary inside one SQLite `BEGIN IMMEDIATE`
+transaction:
+
+```text
+BEGIN IMMEDIATE;
+  SELECT sequence, record_hash FROM decisions
+    ORDER BY sequence DESC LIMIT 1;
+  -- project FromState at the candidate's effective/decided instants
+  -- create and validate the decision (sequence, previous hash, FromState)
+  INSERT INTO decisions (... sequence, previous_hash, record_hash ...);
+COMMIT;
+```
+
+`BEGIN IMMEDIATE` takes the write lock up front, so two processes cannot both
+read the same tail and then race to append; a deferred transaction that only
+upgrades on insert can return `SQLITE_BUSY` after the check. The tail read, the
+`FromState` check, the previous hash, the sequence assignment and the insert
+are all inside the one transaction, and no `SELECT MAX(sequence) + 1` may run
+outside it. The caller never supplies `FromState`, `sequence` or
+`previousHash`. A failure rolls the transaction back, so a partial or unhashed
+row is never visible, and `INSERT` remains the only mutation: no `UPDATE`, no
+`DELETE`, no rewriting of an existing decision.
+
+### Clock skew: value and recovery command
+
+The tolerated skew is **5 minutes**
+(`InMemoryProviderAuthorizationLedger.ClockSkewTolerance`). A write is refused
+when `decidedAtUtc < latestDecidedAtUtc - 5 minutes`; nothing is appended and
+the exception says so. The value absorbs ordinary NTP corrections and manual
+clock adjustments without accepting a genuinely stale writer; it does not
+reorder or rewrite decisions that already exist.
+
+In-memory recovery is simply to construct a new ledger: step 4 holds process
+state only, so there is no file to repair. The persistent recovery command is
+design step 7 and is not implemented:
+
+```text
+uam auth clock-skew acknowledge --observed <ISO-8601-UTC> --reason "<text>"
+```
+
+It must reject an implausible `--observed` time, re-base the stored high-water
+clock floor, record an audited `LocalOperator` action, and grant, deny, revoke
+or expire nothing: it writes no scope decision. Until it exists, a backwards
+clock blocks **writes**; reads continue from the last valid projection and no
+date is guessed.
+
+### Older-build deny guard
+
+Every decision pins its `policyVersion`. A build must refuse the whole ledger,
+not skip the decisions it does not understand, when any decision's major
+exceeds `ProviderAuthorizationDecision.SupportedPolicyMajor` (currently 1). The
+evaluator returns `Unavailable`, `ProviderAuthorizationLookup.Projection` stays
+null, and `IsAuthorized`/`EffectiveState` fail closed; the in-memory ledger
+refuses such a seed at construction. Step 5 must run the same guard before any
+row is exposed or any schema is touched: an older build must refuse to open or
+rewrite a newer ledger, must not drop, renumber or reinterpret decisions it
+cannot parse, and must surface `Unavailable` to every reader. A downgrade
+therefore denies instead of silently authorizing.
+
+### Differential and contract tests (step 4)
+
+- `ProviderAuthorizationDifferentialTests` walks every scope depth-first over
+  every reachable sequence up to four decisions, trying all six target states
+  at every expanded node (18 reachable nodes per scope, the first 11 expanded:
+  330 attempted transitions, 90 compared nodes and 245 refused edges). At
+  every node the legacy `ProviderAuthorizationPolicy` record
+  and `ProviderAuthorizationEvaluator` must accept or refuse identically and
+  agree on `IsAuthorized` and the effective scope/provider states at the
+  decision instant and a day later, past a grant's derived expiry.
+- `ProviderAuthorizationLedgerContractTests` pins: an empty ledger fails
+  closed; sequence, previous hash and `FromState` are derived; a grant without
+  evidence changes nothing; snapshots are immutable; 64 parallel writers
+  produce one valid chain; the 5-minute clock boundary; a newer policy major
+  is refused; and a default `ImportService` still uses
+  `CodeDefinedProviderAuthorizationStore`.
+
+### Verification run (step 4)
+
+- `~/.dotnet/dotnet test tests/UAM.Desktop.Tests/UAM.Desktop.Tests.csproj
+  --filter FullyQualifiedName~ProviderAuthorization` passes **63 tests, 0
+  failed** (54 existing authorization tests plus 9 new).
+- `~/.dotnet/dotnet test UAM.slnx` on this branch passes **628 tests, 0
+  failed** (77 AdaptiveEngine, 2 Cli, 436 Desktop, 113 Research). Step 4 adds
+  one Core class and two test classes and does not modify `ImportService`, the
+  store, the registry or any existing test.
+
