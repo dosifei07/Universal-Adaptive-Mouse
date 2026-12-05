@@ -1,5 +1,15 @@
 # Release notes
 
+## Unreleased — dashboard directional bias map
+
+- Added a directional bias map to the Dashboard: the eight directional
+  estimates the ring heatmap shows are projected into one confidence-weighted
+  two-dimensional vector, so both views read from the same estimates and cannot
+  disagree about which sectors carry data.
+- Derived entirely from the existing `HeatmapCellViewModel` values. A sector
+  with no samples contributes nothing, and the readout never implies more
+  confidence than the analyzer reports.
+
 ## v1.0 — stable release
 
 The first stable release packages the v0.1–v0.4 pipeline with two explicit

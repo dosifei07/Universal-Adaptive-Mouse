@@ -17,6 +17,7 @@ public sealed class DashboardViewModel : PageViewModelBase
 
     private DashboardSummary? _summary;
     private IReadOnlyList<HeatmapCellViewModel> _heatmap = HeatmapCellViewModel.BuildRing(null);
+    private DirectionalBiasMapViewModel _biasMap = DirectionalBiasMapViewModel.NoData();
     private IReadOnlyList<SpeedEstimateViewModel> _speedBands = SpeedEstimateViewModel.BuildAll(null);
     private RecommendationItemViewModel? _pendingRecommendation;
 
@@ -59,6 +60,13 @@ public sealed class DashboardViewModel : PageViewModelBase
 
     public IReadOnlyList<HeatmapCellViewModel> Heatmap => _heatmap;
 
+    /// <summary>
+    /// Two-dimensional summary of the same eight estimates the heatmap shows.
+    /// It is derived from <see cref="Heatmap"/>, so both views can never
+    /// disagree about which sectors carry data.
+    /// </summary>
+    public DirectionalBiasMapViewModel BiasMap => _biasMap;
+
     public IReadOnlyList<SpeedEstimateViewModel> SpeedBands => _speedBands;
 
     public bool HasPendingRecommendation => _pendingRecommendation is not null;
@@ -93,6 +101,7 @@ public sealed class DashboardViewModel : PageViewModelBase
     {
         _summary = summary;
         _heatmap = HeatmapCellViewModel.BuildRing(summary.DirectionalEstimates);
+        _biasMap = DirectionalBiasMapViewModel.FromCells(_heatmap);
         _speedBands = SpeedEstimateViewModel.BuildAll(summary.SpeedEstimates);
         _pendingRecommendation = summary.PendingRecommendation is null
             ? null

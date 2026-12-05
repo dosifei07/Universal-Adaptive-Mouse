@@ -29,3 +29,4 @@ docs/research/*-pilot-gains.json
 # OS
 .DS_Store
 Thumbs.db
+uam-experimental.json
