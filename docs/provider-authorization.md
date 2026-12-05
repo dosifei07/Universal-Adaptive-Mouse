@@ -53,7 +53,7 @@ The registry lives in `src/UAM.Core/Models/ProviderAuthorization.cs`.
 |---|---|---|---|
 | UAM Lab | `PermissionGranted` | research collection, local research storage, canonical training import | First-party capture. Redistribution and automated extraction are not established. |
 | Training JSON import | `PermissionGranted` | local research storage, canonical training import | UAM's own canonical format. Extraction and redistribution are not established. |
-| Aimlabs | `PermissionRequested` | none | Research only. No Aimlabs data may enter canonical training. |
+| Aimlabs | `PermissionRequested` | none by default | Research only. A local Experimental Mode acknowledgement can supply an audited import override; the registry record itself is unchanged. |
 | KovaaK's | `NotEstablished` | none | No review recorded. This is not a denial. |
 | Other training providers | `PermissionRequested` | none | Placeholder; each provider needs its own review. |
 | Riot Games telemetry | `PermissionDenied` | none | Terms do not permit the integration. |
@@ -65,13 +65,19 @@ change the other.
 
 Canonical import checks three things in order:
 
-1. the provider's maturity and terms position (`ProviderDefinition.CanIntegrate`);
+1. the provider import policy. The default is exactly
+   `ProviderDefinition.CanIntegrate`; the only alternative shipped is
+   `ExperimentalProviderImportPolicy`, which admits Aimlabs only while the user
+   has enabled Experimental Mode and acknowledged its warning. It never admits
+   a `NotPermitted` provider;
 2. that the authorization record returned for this provider belongs to the
    exact provider being imported (provider ids compared with
    `OrdinalIgnoreCase`; null, empty, whitespace-padded and mismatched ids are
    rejected);
 3. a live, evidence-backed `CanonicalTrainingImport` grant in that provider's
-   own authorization record.
+   own authorization record. With Experimental Mode on, the Aimlabs record is
+   produced by an audited local transition whose evidence is the stored
+   acknowledgement; with it off, the baseline record is used unchanged.
 
 The checks run before the store is created or any observation is written. If
 the record is missing, cannot be loaded, belongs to another provider, expired,
@@ -129,7 +135,10 @@ expired-only or revoked-only record never displays `PermissionGranted`.
 The research pipeline is separately scoped. An Aimlabs research document can be
 written for inspection as research data, but it cannot be converted to a
 canonical `TrainingDocument` and cannot be imported. Existing Aimlabs research
-observations are not promoted by this change.
+observations are not promoted by this change. Experimental Mode can admit a
+canonical Aimlabs document that the user already has; it does not make replay
+movement canonical because outcomes and signed error remain undecoded. See
+[`experimental-mode.md`](experimental-mode.md).
 
 ## Transitions and audit
 
@@ -381,10 +390,16 @@ asserts in every case that Aimlabs is `PermissionRequested`, KovaaK's is
 
 ### Verification run (2026-12-05)
 
-- `dotnet test UAM.slnx` on this branch tip: **619 passed, 0 failed** (77
-  AdaptiveEngine, 2 Cli, 427 Desktop, 113 Research). The authorization-filtered
-  subset passed 54/54. The working tree also has 11 uncommitted
-  directional-bias-map tests, which give 630 when included.
+- The v1.0 stable release passes **644 tests, 0 failed** (77 AdaptiveEngine, 2
+  Cli, 436 Desktop, 113 Research, 16 Input). Experimental-mode tests cover
+  Aimlabs gating, the `NotPermitted` refusal, the audited override and a
+  crafted-settings file; input tests cover normalization, telemetry, the three
+  modes and the no-engine-reference boundary.
+- Before the v1.0 increment, `dotnet test UAM.slnx` on the permissions branch
+  tip passed **619 tests, 0 failed** (77 AdaptiveEngine, 2 Cli, 427 Desktop,
+  113 Research). The authorization-filtered subset passed 54/54. That working
+  tree also had 11 uncommitted directional-bias-map tests, giving 630 when
+  included.
 - The Integrations page was opened in the running desktop app. Aimlabs rendered
   `Authorization: permission requested`, KovaaK's `Authorization: not
   established` and Riot `Authorization: permission denied`; UAM Lab rendered a

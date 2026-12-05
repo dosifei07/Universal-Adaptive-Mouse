@@ -1,35 +1,77 @@
 using UAM.Application;
+using UAM.Core.Models;
 using UAM.Desktop.Shared.Formatting;
 using UAM.Desktop.Shared.Mvvm;
 using UAM.Desktop.Shared.Navigation;
+using UAM.Input;
 
 namespace UAM.Desktop.ViewModels;
 
 /// <summary>
-/// Read-only view of the application configuration plus a live check that the
-/// local database can be opened. Counts come from the dashboard service, so
-/// the view model never touches the database itself.
+/// One input operating mode as shown in Settings. The description comes from
+/// <see cref="InputModePolicy"/> so the UI cannot claim a mode modifies input
+/// when the policy refuses it.
+/// </summary>
+public sealed record InputModeInfo
+{
+    public required string Title { get; init; }
+
+    public required string ModeName { get; init; }
+
+    public required string Description { get; init; }
+
+    public required bool ModifiesInput { get; init; }
+
+    public string ModificationText => ModifiesInput
+        ? "Modifies input only when explicitly activated"
+        : "Never modifies mouse behavior";
+}
+
+/// <summary>
+/// Read-only view of the application configuration, a live check that the
+/// local database can be opened, the experimental-mode opt-in, and the three
+/// input operating modes. Counts come from the dashboard service, so the view
+/// model never touches the database itself.
 /// </summary>
 public sealed class SettingsViewModel : PageViewModelBase
 {
     private readonly UamApplicationOptions _options;
     private readonly IDashboardService _dashboardService;
+    private readonly IExperimentalModeService? _experimentalMode;
 
     private DashboardSummary? _summary;
+    private bool _acknowledgeAimlabsWarning;
 
     public SettingsViewModel(
         UamApplicationOptions options,
-        IDashboardService dashboardService)
+        IDashboardService dashboardService,
+        IExperimentalModeService? experimentalMode = null)
         : base(PageKey.Settings)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _dashboardService = dashboardService
             ?? throw new ArgumentNullException(nameof(dashboardService));
+        _experimentalMode = experimentalMode;
 
         RefreshCommand = new AsyncRelayCommand(() => RefreshAsync(), () => !IsBusy);
+        EnableExperimentalModeCommand = new AsyncRelayCommand(
+            () => EnableExperimentalModeAsync(),
+            () => !IsBusy &&
+                  !IsExperimentalModeEnabled &&
+                  _experimentalMode is not null &&
+                  AcknowledgeAimlabsWarning);
+        DisableExperimentalModeCommand = new AsyncRelayCommand(
+            () => DisableExperimentalModeAsync(),
+            () => !IsBusy &&
+                  IsExperimentalModeEnabled &&
+                  _experimentalMode is not null);
     }
 
     public AsyncRelayCommand RefreshCommand { get; }
+
+    public AsyncRelayCommand EnableExperimentalModeCommand { get; }
+
+    public AsyncRelayCommand DisableExperimentalModeCommand { get; }
 
     /// <summary>Absolute path of the local SQLite database.</summary>
     public string DatabasePath => Path.GetFullPath(_options.DatabasePath);
@@ -56,6 +98,72 @@ public sealed class SettingsViewModel : PageViewModelBase
 
     public string PendingApprovalCountText => Count(_summary?.PendingApprovalCount);
 
+    public string ExperimentalModeWarning => ExperimentalModeNotice.GeneralWarning;
+
+    public string AimlabsWarning => ExperimentalModeNotice.AimlabsWarning;
+
+    public bool IsExperimentalModeAvailable => _experimentalMode is not null;
+
+    /// <summary>True while experimental mode is enabled for this local user.</summary>
+    public bool IsExperimentalModeEnabled =>
+        _experimentalMode?.Current.Enabled ?? false;
+
+    /// <summary>
+    /// True only when the user enabled experimental mode and acknowledged the
+    /// Aimlabs warning. It is never inferred from another provider.
+    /// </summary>
+    public bool IsAimlabsImportEnabled =>
+        _experimentalMode?.Current.AllowsAimlabsImport ?? false;
+
+    public string ExperimentalModeStatus => IsAimlabsImportEnabled
+        ? "Experimental Mode: on — Aimlabs replay imports are enabled locally"
+        : IsExperimentalModeEnabled
+            ? "Experimental Mode: on — Aimlabs imports are not acknowledged"
+            : "Experimental Mode: off";
+
+    public string AimlabsAcknowledgementText =>
+        _experimentalMode?.Current.AcknowledgedAtUtc is { } at
+            ? $"Acknowledged {at:yyyy-MM-dd HH:mm} UTC"
+            : "Not acknowledged";
+
+    /// <summary>
+    /// Set by the user before enabling experimental mode. Enabling without it
+    /// is refused by the service and by this view model.
+    /// </summary>
+    public bool AcknowledgeAimlabsWarning
+    {
+        get => _acknowledgeAimlabsWarning;
+        set
+        {
+            if (SetProperty(ref _acknowledgeAimlabsWarning, value))
+            {
+                EnableExperimentalModeCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public IReadOnlyList<InputModeInfo> InputModes { get; } =
+    [
+        DescribeMode(
+            "Passive monitoring",
+            InputOperatingMode.PassiveMonitoring,
+            "Recommended first step. Record movement telemetry without " +
+            "altering mouse behavior. Collection can be enabled or disabled " +
+            "by the user."),
+        DescribeMode(
+            "Controlled calibration",
+            InputOperatingMode.ControlledCalibration,
+            "Run dedicated UAM Lab exercises and compare physical mouse " +
+            "movement with target movement. Produces controlled observations " +
+            "without changing input."),
+        DescribeMode(
+            "Input transformation",
+            InputOperatingMode.InputTransformation,
+            "Future research only. Optional sensitivity transformation, " +
+            "explicitly activated by the user, limited to a named " +
+            "application boundary. No OS hook or driver ships in this build.")
+    ];
+
     public override Task OnActivatedAsync(CancellationToken cancellationToken = default)
     {
         return RefreshAsync(cancellationToken);
@@ -63,6 +171,25 @@ public sealed class SettingsViewModel : PageViewModelBase
 
     public async Task RefreshAsync(CancellationToken cancellationToken = default)
     {
+        string? settingsError = null;
+
+        if (_experimentalMode is not null)
+        {
+            try
+            {
+                await _experimentalMode.LoadAsync(cancellationToken);
+            }
+            catch (Exception exception) when (
+                exception is IOException or InvalidOperationException or
+                UnauthorizedAccessException)
+            {
+                // A broken settings file must not crash Settings. It stays
+                // disabled and the failure is reported after the dashboard
+                // load, which has its own error handling.
+                settingsError = exception.Message;
+            }
+        }
+
         var applied = await LoadLatestAsync(
             token => _dashboardService.GetSummaryAsync(token),
             summary => _summary = summary,
@@ -74,12 +201,99 @@ public sealed class SettingsViewModel : PageViewModelBase
             _summary = null;
         }
 
+        if (settingsError is not null)
+        {
+            ErrorMessage = settingsError;
+        }
+
         OnPropertyChanged(string.Empty);
+        RaiseExperimentalCanExecute();
+    }
+
+    /// <summary>
+    /// Enables experimental mode after an explicit acknowledgement. This is
+    /// the only UI path that turns on Aimlabs imports.
+    /// </summary>
+    public async Task EnableExperimentalModeAsync(
+        CancellationToken cancellationToken = default)
+    {
+        if (_experimentalMode is null)
+        {
+            throw new InvalidOperationException(
+                "Experimental mode is not available in this build.");
+        }
+
+        if (!AcknowledgeAimlabsWarning)
+        {
+            throw new InvalidOperationException(
+                "Acknowledge the Aimlabs warning before enabling experimental " +
+                "mode.");
+        }
+
+        await RunSafeAsync(async () =>
+        {
+            await _experimentalMode.SetEnabledAsync(
+                enabled: true,
+                acknowledgement: ExperimentalModeNotice.AimlabsWarning,
+                utcNow: DateTime.UtcNow,
+                cancellationToken: cancellationToken);
+
+            AcknowledgeAimlabsWarning = false;
+            OnPropertyChanged(string.Empty);
+            RaiseExperimentalCanExecute();
+        });
+    }
+
+    public async Task DisableExperimentalModeAsync(
+        CancellationToken cancellationToken = default)
+    {
+        if (_experimentalMode is null)
+        {
+            return;
+        }
+
+        await RunSafeAsync(async () =>
+        {
+            await _experimentalMode.SetEnabledAsync(
+                enabled: false,
+                acknowledgement: null,
+                utcNow: DateTime.UtcNow,
+                cancellationToken: cancellationToken);
+
+            OnPropertyChanged(string.Empty);
+            RaiseExperimentalCanExecute();
+        });
     }
 
     protected override void OnBusyChanged()
     {
         RefreshCommand.RaiseCanExecuteChanged();
+        RaiseExperimentalCanExecute();
+    }
+
+    private void RaiseExperimentalCanExecute()
+    {
+        EnableExperimentalModeCommand.RaiseCanExecuteChanged();
+        DisableExperimentalModeCommand.RaiseCanExecuteChanged();
+    }
+
+    private static InputModeInfo DescribeMode(
+        string title,
+        InputOperatingMode mode,
+        string description)
+    {
+        var evaluation = InputModePolicy.Evaluate(new InputModeConfiguration
+        {
+            Mode = mode
+        });
+
+        return new InputModeInfo
+        {
+            Title = title,
+            ModeName = mode.ToString(),
+            Description = description + " " + evaluation.Detail,
+            ModifiesInput = evaluation.ModifiesInput
+        };
     }
 
     private static string Count(int? value)

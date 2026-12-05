@@ -10,8 +10,11 @@ Research commands are not a route around provider authorization. Each provider
 has its own authorization record and independent scopes; see
 [`../provider-authorization.md`](../provider-authorization.md). In particular:
 
-- Aimlabs remains `Research` / `PermissionRequested` and has no granted scope.
-  Its replay tooling writes research reports/documents for inspection only.
+- Aimlabs remains `Research` / `PermissionRequested` and has no granted scope
+  by default. Its replay tooling writes research reports/documents for
+  inspection only. The desktop Experimental Mode is a separate, explicit local
+  opt-in for canonical Aimlabs documents; it does not change the registry or
+  make replay research output canonical.
 - KovaaK's remains `NotEstablished`, which is neither a denial nor a request.
 - Research collection, local storage, automated extraction, canonical import
   and redistribution are separate scopes. A grant for one does not grant

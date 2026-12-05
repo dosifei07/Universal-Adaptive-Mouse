@@ -22,6 +22,7 @@ public sealed class ResearchArchitectureTests
         "UAM.Desktop",
         "UAM.Desktop.Shared",
         "UAM.Desktop.ViewModels",
+        "UAM.Input",
         "UAM.Cli"
     ];
 

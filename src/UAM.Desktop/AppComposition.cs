@@ -15,6 +15,30 @@ internal static class AppComposition
 
         var storeFactory = new TrainingStoreFactory(options.DatabasePath);
 
+        // Experimental mode is a local, explicit opt-in stored beside the
+        // database. It never rewrites provider terms; it only supplies a
+        // narrow Aimlabs import policy and an audited authorization override
+        // while the user has acknowledged the warning.
+        var experimentalMode = new FileExperimentalModeService(
+            ExperimentalModePaths.ForDatabase(options.DatabasePath));
+
+        try
+        {
+            experimentalMode.Load();
+        }
+        catch (Exception exception) when (
+            exception is IOException or InvalidOperationException or
+            UnauthorizedAccessException)
+        {
+            // A broken settings file leaves experimental mode off. The
+            // Settings page reports the failure when it is opened.
+        }
+
+        var authorizations = new ExperimentalModeAuthorizationStore(
+            CodeDefinedProviderAuthorizationStore.Instance,
+            experimentalMode);
+        var importPolicy = new ExperimentalProviderImportPolicy(experimentalMode);
+
         var analysisService = new AnalysisService(storeFactory, options);
         var dashboardService = new DashboardService(storeFactory, options);
         var historyService = new HistoryService(storeFactory);
@@ -23,8 +47,13 @@ internal static class AppComposition
             analysisService,
             options);
         var profileService = new ProfileService(storeFactory, options);
-        var importService = new ImportService(storeFactory);
-        var healthService = new ProviderHealthService(storeFactory);
+        var importService = new ImportService(
+            storeFactory,
+            authorizations,
+            importPolicy: importPolicy);
+        var healthService = new ProviderHealthService(
+            storeFactory,
+            authorizations);
         var labService = new LabSessionService(importService);
 
         // The freezer's stored output. Missing files are normal before the
@@ -54,8 +83,9 @@ internal static class AppComposition
                 frozenGains,
                 pilotGains,
                 frozenGainsPath: frozenGainsPath,
-                pilotGainsPath: pilotGainsPath),
-            new SettingsViewModel(options, dashboardService)
+                pilotGainsPath: pilotGainsPath,
+                authorizationStore: authorizations),
+            new SettingsViewModel(options, dashboardService, experimentalMode)
         ]);
 
         return new DesktopComposition(main, watcher);

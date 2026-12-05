@@ -2,11 +2,18 @@
 
 Status: **research only**. Aimlabs remains `Research` /
 `PermissionRequested` in the provider registry, and its independent
-authorization record grants **no** scope. In particular, the
+authorization record grants **no** scope by default. In particular, the
 `CanonicalTrainingImport` scope is not granted, so replay data cannot enter
 canonical training. This is separate from participant consent and from every
 other provider's authorization. The tooling below decodes files the user
 already has and writes reports or a research document for inspection.
+
+The v1.0 stable release adds an explicit local **Experimental Mode** in
+Settings. While enabled and acknowledged, it admits a canonical Aimlabs
+document through `ImportService`; it does **not** turn this replay research
+document into a canonical one, because shot events, hit flags and signed
+endpoint error are still undecoded. See
+[`../experimental-mode.md`](../experimental-mode.md).
 
 ## What the decoder accepts
 
@@ -67,8 +74,10 @@ UAM.Research aimlabs-replay <replay.avro> \
   and the track-fit result.
 - `--document` writes an **Aimlabs research document**, not a canonical
   `TrainingDocument`. It is provider `aimlabs` with capture method
-  `aimlabs-replay-camera`. It is written to disk but **not** imported, because
-  the provider terms gate still refuses Aimlabs.
+  `aimlabs-replay-camera`. It is written to disk but **not** imported: it is
+  research data, not a canonical `TrainingDocument`. Experimental Mode can
+  admit a canonical Aimlabs document, but it does not make this research
+  document canonical because outcomes and signed error remain undecoded.
 - `--metadata` reads the companion JSON and reports known session fields
   without merging statistics that may have different definitions.
 

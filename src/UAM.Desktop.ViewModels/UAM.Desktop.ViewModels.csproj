@@ -9,6 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="..\UAM.Core\UAM.Core.csproj" />
     <ProjectReference Include="..\UAM.Application\UAM.Application.csproj" />
+    <ProjectReference Include="..\UAM.Input\UAM.Input.csproj" />
     <ProjectReference Include="..\UAM.Desktop.Shared\UAM.Desktop.Shared.csproj" />
   </ItemGroup>
 

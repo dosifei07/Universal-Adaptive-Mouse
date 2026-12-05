@@ -23,6 +23,55 @@
 
             <Border Classes="card">
                 <StackPanel Spacing="10">
+                    <TextBlock Text="Experimental Mode" FontSize="17" FontWeight="SemiBold" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="{Binding ExperimentalModeWarning}" />
+                    <TextBlock Text="{Binding ExperimentalModeStatus}" FontWeight="SemiBold" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="{Binding AimlabsWarning}" />
+                    <TextBlock Classes="muted" Text="{Binding AimlabsAcknowledgementText}" />
+                    <CheckBox Content="I understand and accept the Aimlabs import warning above."
+                              IsChecked="{Binding AcknowledgeAimlabsWarning}"
+                              IsVisible="{Binding IsExperimentalModeAvailable}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="Enable experimental mode" Classes="ghost"
+                                Command="{Binding EnableExperimentalModeCommand}"
+                                IsVisible="{Binding IsExperimentalModeAvailable}" />
+                        <Button Content="Disable experimental mode" Classes="ghost"
+                                Command="{Binding DisableExperimentalModeCommand}"
+                                IsVisible="{Binding IsExperimentalModeAvailable}" />
+                    </StackPanel>
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="Experimental mode is stored beside the local database. It is a local opt-in only: it does not connect to Aimlabs, scrape its service, change provider terms, or permit redistribution." />
+                </StackPanel>
+            </Border>
+
+            <Border Classes="card">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Input Operating Modes" FontSize="17" FontWeight="SemiBold" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="The input layer normalizes physical movement into observations and sends them through an explicit sink. It never calls the adaptive engine directly. Transformation is off by default and this build ships no OS hook or driver." />
+                    <ItemsControl ItemsSource="{Binding InputModes}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Classes="card" Margin="0,6,0,0">
+                                    <StackPanel Spacing="4">
+                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                                        <TextBlock Classes="caption" Text="{Binding ModeName}" />
+                                        <TextBlock Classes="muted" TextWrapping="Wrap"
+                                                   Text="{Binding Description}" />
+                                        <TextBlock Classes="muted" TextWrapping="Wrap"
+                                                   Text="{Binding ModificationText}" />
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <Border Classes="card">
+                <StackPanel Spacing="10">
                     <TextBlock Text="Identity" FontSize="17" FontWeight="SemiBold" />
                     <Grid ColumnDefinitions="200,*" RowDefinitions="Auto,Auto">
                         <TextBlock Grid.Row="0" Grid.Column="0" Classes="muted" Text="Player id" />
