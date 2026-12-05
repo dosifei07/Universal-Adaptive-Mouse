@@ -108,15 +108,18 @@ public sealed class ImportService : IImportService
 {
     private readonly TrainingStoreFactory _storeFactory;
     private readonly IProviderAuthorizationStore _authorizations;
+    private readonly TimeProvider _timeProvider;
 
     public ImportService(
         TrainingStoreFactory storeFactory,
-        IProviderAuthorizationStore? authorizationStore = null)
+        IProviderAuthorizationStore? authorizationStore = null,
+        TimeProvider? timeProvider = null)
     {
         _storeFactory = storeFactory
             ?? throw new ArgumentNullException(nameof(storeFactory));
         _authorizations = authorizationStore ??
             CodeDefinedProviderAuthorizationStore.Instance;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public async Task<ImportResult> ImportFileAsync(
@@ -174,7 +177,7 @@ public sealed class ImportService : IImportService
         // written, and it fails closed if the record cannot be loaded or
         // belongs to a different provider.
         var authorization = LoadAuthorization(provider);
-        var nowForAuthorization = DateTime.UtcNow;
+        var nowForAuthorization = _timeProvider.GetUtcNow().UtcDateTime;
         const ProviderPermissionScope requiredScope =
             ProviderPermissionScope.CanonicalTrainingImport;
 

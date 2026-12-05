@@ -50,15 +50,18 @@ public sealed class ProviderHealthService : IProviderHealthService
 {
     private readonly TrainingStoreFactory _storeFactory;
     private readonly IProviderAuthorizationStore _authorizations;
+    private readonly TimeProvider _timeProvider;
 
     public ProviderHealthService(
         TrainingStoreFactory storeFactory,
-        IProviderAuthorizationStore? authorizationStore = null)
+        IProviderAuthorizationStore? authorizationStore = null,
+        TimeProvider? timeProvider = null)
     {
         _storeFactory = storeFactory
             ?? throw new ArgumentNullException(nameof(storeFactory));
         _authorizations = authorizationStore ??
             CodeDefinedProviderAuthorizationStore.Instance;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public async Task<IReadOnlyList<ProviderStatusSnapshot>> GetStatusesAsync(
@@ -72,7 +75,7 @@ public sealed class ProviderHealthService : IProviderHealthService
             .Select(x => x.Provider)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        var now = DateTime.UtcNow;
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
 
         return ProviderRegistry.All
             .Select(provider =>

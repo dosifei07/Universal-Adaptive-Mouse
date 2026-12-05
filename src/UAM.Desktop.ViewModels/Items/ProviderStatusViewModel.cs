@@ -10,6 +10,8 @@ namespace UAM.Desktop.ViewModels;
 /// </summary>
 public sealed class ProviderStatusViewModel
 {
+    private readonly TimeProvider _timeProvider;
+
     /// <summary>
     /// Creates the presentation from an already-resolved authorization record.
     /// A null record stays null: this type never reloads a baseline grant on
@@ -20,7 +22,8 @@ public sealed class ProviderStatusViewModel
         ProviderDefinition provider,
         ProviderHealth health,
         string detail,
-        ProviderAuthorization? authorization = null)
+        ProviderAuthorization? authorization = null,
+        TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(provider);
 
@@ -28,6 +31,7 @@ public sealed class ProviderStatusViewModel
         Health = health;
         Detail = detail;
         Authorization = authorization;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public ProviderDefinition Provider { get; }
@@ -60,7 +64,7 @@ public sealed class ProviderStatusViewModel
         ProviderAuthorizationPolicy.EffectiveState(
             Id,
             EffectiveAuthorization,
-            DateTime.UtcNow);
+            _timeProvider.GetUtcNow().UtcDateTime);
 
     public string AuthorizationStateText => !IsAuthorizationAvailable
         ? "Authorization: unavailable"
@@ -82,21 +86,25 @@ public sealed class ProviderStatusViewModel
         };
 
     public string AuthorizedScopesText =>
-        FormatScopes(EffectiveAuthorization?.AuthorizedScopes(DateTime.UtcNow));
+        FormatScopes(EffectiveAuthorization?.AuthorizedScopes(
+            _timeProvider.GetUtcNow().UtcDateTime));
 
     public string PendingScopesText =>
-        FormatScopes(EffectiveAuthorization?.PendingScopes(DateTime.UtcNow));
+        FormatScopes(EffectiveAuthorization?.PendingScopes(
+            _timeProvider.GetUtcNow().UtcDateTime));
 
     /// <summary>
     /// Scopes whose grant has passed its expiry. Shown separately so a mixed
     /// active/expired record never hides the scopes that are no longer live.
     /// </summary>
     public string ExpiredScopesText =>
-        FormatScopes(EffectiveAuthorization?.ExpiredScopes(DateTime.UtcNow));
+        FormatScopes(EffectiveAuthorization?.ExpiredScopes(
+            _timeProvider.GetUtcNow().UtcDateTime));
 
     /// <summary>Scopes whose grant was withdrawn.</summary>
     public string RevokedScopesText =>
-        FormatScopes(EffectiveAuthorization?.RevokedScopes(DateTime.UtcNow));
+        FormatScopes(EffectiveAuthorization?.RevokedScopes(
+            _timeProvider.GetUtcNow().UtcDateTime));
 
     public string AuthorizationEvidenceText =>
         FormatEvidence(EffectiveAuthorization);
@@ -183,7 +191,8 @@ public sealed class ProviderStatusViewModel
 
     public static ProviderStatusViewModel FromDefinition(
         ProviderDefinition provider,
-        IProviderAuthorizationStore? authorizationStore = null)
+        IProviderAuthorizationStore? authorizationStore = null,
+        TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(provider);
 
@@ -203,11 +212,12 @@ public sealed class ProviderStatusViewModel
             authorization = null;
         }
 
+        var clock = timeProvider ?? TimeProvider.System;
         var canImport = ProviderAuthorizationPolicy.IsAuthorized(
             provider.Id,
             authorization,
             ProviderPermissionScope.CanonicalTrainingImport,
-            DateTime.UtcNow);
+            clock.GetUtcNow().UtcDateTime);
 
         var health = provider.Terms == TermsPosition.NotPermitted
             ? ProviderHealth.Blocked
@@ -223,7 +233,8 @@ public sealed class ProviderStatusViewModel
             provider,
             health,
             provider.Description,
-            authorization);
+            authorization,
+            clock);
     }
 
     public static ProviderStatusViewModel FromSnapshot(ProviderStatusSnapshot snapshot)
@@ -253,7 +264,7 @@ public sealed class ProviderStatusViewModel
             Id,
             EffectiveAuthorization,
             scope,
-            DateTime.UtcNow);
+            _timeProvider.GetUtcNow().UtcDateTime);
     }
 
     private static string FormatScopes(
