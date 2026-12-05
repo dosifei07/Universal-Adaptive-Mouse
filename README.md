@@ -51,7 +51,9 @@ Implemented through v0.3:
   calibration and future transformation modes. It exposes normalized
   observations through an explicit sink and never references the adaptive
   engine. See [`docs/input-layer.md`](docs/input-layer.md).
-- 644 automated tests across five test projects, covering the engine,
+- A directional bias map on the Dashboard that projects the eight ring
+  estimates into one confidence-weighted vector.
+- 655 automated tests across five test projects, covering the engine,
 
 Deliberately not included yet:
 
@@ -276,10 +278,11 @@ dotnet build
 dotnet test
 ```
 
-`dotnet test UAM.slnx` currently passes 644 tests: 77 in
-`UAM.AdaptiveEngine.Tests`, 2 in `UAM.Cli.Tests`, 436 in
+`dotnet test UAM.slnx` currently passes 655 tests: 77 in
+`UAM.AdaptiveEngine.Tests`, 2 in `UAM.Cli.Tests`, 447 in
 `UAM.Desktop.Tests`, 113 in `UAM.Research.Tests`, and 16 in
-`UAM.Input.Tests`.
+`UAM.Input.Tests`. See [`docs/release-readiness.md`](docs/release-readiness.md)
+for the release review and its remaining open gates.
 
 ---
 
@@ -479,6 +482,7 @@ docs/
   architecture.md
   experimental-mode.md           local opt-in gate for Aimlabs imports
   input-layer.md                 normalized input boundary and three modes
+  release-readiness.md           release readiness review and open gates
   research/
     v0.4-protocol.md            draft study protocol (not registered)
     v0.4-registration.example.json
