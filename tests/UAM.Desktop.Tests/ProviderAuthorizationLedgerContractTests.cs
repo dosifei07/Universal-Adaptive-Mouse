@@ -267,6 +267,158 @@ public sealed class ProviderAuthorizationLedgerContractTests
     }
 
     [Fact]
+    public void AppendProviderLevel_RequestAndDenyAreRecordedWithDerivedFromState()
+    {
+        var ledger = new InMemoryProviderAuthorizationLedger();
+
+        var request = ledger.Append(
+            Provider,
+            scope: null,
+            target: ProviderAuthorizationState.PermissionRequested,
+            decidedAtUtc: Now,
+            reason: "Record the provider-level request.");
+
+        Assert.Null(request.Scope);
+        Assert.True(request.IsProviderLevel);
+        Assert.Equal(ProviderAuthorizationState.NotEstablished, request.FromState);
+
+        var deny = ledger.Append(
+            Provider,
+            scope: null,
+            target: ProviderAuthorizationState.PermissionDenied,
+            decidedAtUtc: Now.AddMinutes(1),
+            reason: "Record the provider-level denial.");
+
+        Assert.Equal(1, request.Sequence);
+        Assert.Equal(2, deny.Sequence);
+        Assert.Equal(request.RecordHash, deny.PreviousHash);
+        Assert.Equal(
+            ProviderAuthorizationState.PermissionRequested,
+            deny.FromState);
+
+        var evaluator = ledger.Snapshot();
+        Assert.False(evaluator.HasIntegrityProblem);
+        Assert.Equal(
+            ProviderAuthorizationState.PermissionDenied,
+            evaluator.EffectiveState(Provider, Now.AddMinutes(1)));
+        Assert.All(
+            Enum.GetValues<ProviderPermissionScope>(),
+            scope => Assert.False(evaluator.IsAuthorized(
+                Provider,
+                scope,
+                Now.AddMinutes(1))));
+    }
+
+    [Fact]
+    public void AppendProviderLevel_RevokeKeepsScopeStatesAndDeniesAuthorization()
+    {
+        var ledger = LedgerWithGrant();
+
+        var revoke = ledger.Append(
+            Provider,
+            scope: null,
+            target: ProviderAuthorizationState.PermissionRevoked,
+            decidedAtUtc: Now.AddHours(1),
+            reason: "Record the provider-level revocation.");
+
+        Assert.Equal(
+            ProviderAuthorizationState.PermissionGranted,
+            revoke.FromState);
+
+        var evaluator = ledger.Snapshot();
+        Assert.False(evaluator.HasIntegrityProblem);
+        Assert.Equal(
+            ProviderAuthorizationState.PermissionRevoked,
+            evaluator.EffectiveState(Provider, Now.AddHours(1)));
+        Assert.Equal(
+            ProviderAuthorizationState.PermissionGranted,
+            evaluator.Lookup(Provider, Now.AddHours(1))
+                .Projection!
+                .ScopeState(ProviderPermissionScope.CanonicalTrainingImport));
+        Assert.False(evaluator.IsAuthorized(
+            Provider,
+            ProviderPermissionScope.CanonicalTrainingImport,
+            Now.AddHours(1)));
+    }
+
+    [Fact]
+    public void AppendProviderLevel_ExpireKeepsScopeStatesAndDeniesAuthorization()
+    {
+        var ledger = LedgerWithGrant();
+
+        var expire = ledger.Append(
+            Provider,
+            scope: null,
+            target: ProviderAuthorizationState.PermissionExpired,
+            decidedAtUtc: Now.AddHours(1),
+            reason: "Record the provider-level expiry.");
+
+        Assert.Equal(
+            ProviderAuthorizationState.PermissionGranted,
+            expire.FromState);
+
+        var evaluator = ledger.Snapshot();
+        Assert.Equal(
+            ProviderAuthorizationState.PermissionExpired,
+            evaluator.EffectiveState(Provider, Now.AddHours(1)));
+        Assert.Equal(
+            ProviderAuthorizationState.PermissionGranted,
+            evaluator.Lookup(Provider, Now.AddHours(1))
+                .Projection!
+                .ScopeState(ProviderPermissionScope.CanonicalTrainingImport));
+        Assert.False(evaluator.IsAuthorized(
+            Provider,
+            ProviderPermissionScope.CanonicalTrainingImport,
+            Now.AddHours(1)));
+    }
+
+    [Fact]
+    public void AppendProviderLevel_RejectsGrant()
+    {
+        var ledger = new InMemoryProviderAuthorizationLedger();
+
+        var exception =
+            Assert.Throws<InvalidProviderAuthorizationTransitionException>(
+                () => ledger.Append(
+                    Provider,
+                    scope: null,
+                    target: ProviderAuthorizationState.PermissionGranted,
+                    decidedAtUtc: Now,
+                    reason: "A provider-level grant is not allowed.",
+                    evidence: EvidenceReference.FromLegacyText(
+                        "provider-level-terms")));
+
+        Assert.Contains(
+            "provider-level",
+            exception.Message,
+            StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, ledger.Count);
+    }
+
+    private static InMemoryProviderAuthorizationLedger LedgerWithGrant()
+    {
+        var ledger = new InMemoryProviderAuthorizationLedger();
+
+        ledger.Append(
+            Provider,
+            ProviderPermissionScope.CanonicalTrainingImport,
+            ProviderAuthorizationState.PermissionRequested,
+            Now,
+            "Record the request.");
+
+        ledger.Append(
+            Provider,
+            ProviderPermissionScope.CanonicalTrainingImport,
+            ProviderAuthorizationState.PermissionGranted,
+            Now.AddMinutes(1),
+            "Record the grant.",
+            EvidenceReference.FromLegacyText("ledger-contract-terms"),
+            expiresAtUtc: Now.AddHours(3));
+
+        return ledger;
+    }
+
+    [Fact]
     public void DefaultImportPath_StillUsesCodeDefinedStore()
     {
         // Opt-in, not default: constructing ImportService without an explicit

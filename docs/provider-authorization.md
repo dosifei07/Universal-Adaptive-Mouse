@@ -415,23 +415,29 @@ resolve records through `CodeDefinedProviderAuthorizationStore`. No SQLite
 database, CLI command, UI write control, new package or `uam.db` change is part
 of this increment, and `ImportService` is not switched to the evaluator.
 
-The writer exposes one scope-level append. Under a single per-ledger monitor it
-derives, rather than accepts from the caller, the three facts a caller cannot
-be trusted with:
+The writer exposes one append for both scope-level decisions and
+provider-level overrides. A null scope records a provider-level request,
+denial, revocation or expiry; a provider-level grant is rejected by the
+decision factory because a grant is always scope specific. Under a single
+per-ledger monitor it derives, rather than accepts from the caller, the three
+facts a caller cannot be trusted with:
 
 - `sequence`: the tail's sequence plus one;
 - `previousHash`: the tail's `RecordHash`;
 - `FromState`: `ProviderAuthorizationFold.ScopeStateAt` at the candidate's
-effective and decided instants.
+effective and decided instants for a scope decision, or
+  `ProviderAuthorizationFold.ProviderState` for a provider-level override.
 
 `ProviderAuthorizationDecisionRules.ValidateAppend` then re-checks the sequence
 and the projected start state before the decision is published. A disallowed
 transition, missing grant evidence, a clock anomaly or an integrity failure
 throws `InvalidProviderAuthorizationTransitionException` and changes nothing.
 `Snapshot()` returns an evaluator over a copy of the decisions, so a snapshot
-taken before an append never reflects it. Provider-level decisions are not
-writable through the in-memory ledger in step 4; the evaluator can still
-project provider-level history produced elsewhere.
+taken before an append never reflects it. For a provider-level append the
+derived `FromState` is the projected provider summary
+(`ProviderAuthorizationFold.ProviderState`) rather than a scope state; a
+terminal override denies authorization while the historical scope states and
+their evidence remain visible.
 
 ### One step numbering
 
@@ -445,9 +451,9 @@ This is the only numbering used from now on. Earlier text that says "steps
 | 2 | Evaluator projection, registry parity and golden vector | done |
 | 3 | Baseline seed, append validation, canonical hash, explicit lookup | done |
 | 4 | In-memory append-only ledger and differential/contract tests | this increment |
-| 5 | Durable SQLite ledger in `provider-authorization.db` and the writer transaction | not started |
+| 5 | Durable SQLite ledger in `provider-authorization.db`, the writer transaction and the clock-skew recovery command | not started |
 | 6 | High-water anti-rollback marker, triggers and audit export | not started |
-| 7 | Local admin CLI (approve, revoke, export, clock recovery) | not started |
+| 7 | Local admin CLI (approve, revoke, export) | not started |
 | 8 | Policy 2.0 and recovery tooling | not started |
 
 ### Writer transaction model (step 5 contract)
@@ -477,7 +483,20 @@ outside it. The caller never supplies `FromState`, `sequence` or
 row is never visible, and `INSERT` remains the only mutation: no `UPDATE`, no
 `DELETE`, no rewriting of an existing decision.
 
-### Clock skew: value and recovery command
+### Clock-skew recovery command (step 5)
+
+Step 5 also ships the persistent recovery command; it is no longer part of the
+step 7 CLI:
+
+```text
+uam auth clock-skew acknowledge --observed <ISO-8601-UTC> --reason "<text>"
+```
+
+It must reject an implausible `--observed` time, re-base the stored high-water
+clock floor, record an audited `LocalOperator` action, and grant, deny, revoke
+or expire nothing: it writes no scope decision.
+
+### Clock skew: value (step 4)
 
 The tolerated skew is **5 minutes**
 (`InMemoryProviderAuthorizationLedger.ClockSkewTolerance`). A write is refused
@@ -487,18 +506,9 @@ clock adjustments without accepting a genuinely stale writer; it does not
 reorder or rewrite decisions that already exist.
 
 In-memory recovery is simply to construct a new ledger: step 4 holds process
-state only, so there is no file to repair. The persistent recovery command is
-design step 7 and is not implemented:
-
-```text
-uam auth clock-skew acknowledge --observed <ISO-8601-UTC> --reason "<text>"
-```
-
-It must reject an implausible `--observed` time, re-base the stored high-water
-clock floor, record an audited `LocalOperator` action, and grant, deny, revoke
-or expire nothing: it writes no scope decision. Until it exists, a backwards
-clock blocks **writes**; reads continue from the last valid projection and no
-date is guessed.
+state only, so there is no file to repair. Until the step 5 recovery command
+exists, a backwards clock blocks **writes**; reads continue from the last
+valid projection and no date is guessed.
 
 ### Older-build deny guard
 
@@ -511,32 +521,56 @@ refuses such a seed at construction. Step 5 must run the same guard before any
 row is exposed or any schema is touched: an older build must refuse to open or
 rewrite a newer ledger, must not drop, renumber or reinterpret decisions it
 cannot parse, and must surface `Unavailable` to every reader. A downgrade
-therefore denies instead of silently authorizing.
+therefore denies instead of silently authorizing. This guard must ship in a
+released build **before** step 5 starts writing `provider-authorization.db`:
+an older build that predates the guard would otherwise open and rewrite a
+newer ledger.
 
 ### Differential and contract tests (step 4)
 
 - `ProviderAuthorizationDifferentialTests` walks every scope depth-first over
   every reachable sequence up to four decisions, trying all six target states
-  at every expanded node (18 reachable nodes per scope, the first 11 expanded:
-  330 attempted transitions, 90 compared nodes and 245 refused edges). At
-  every node the legacy `ProviderAuthorizationPolicy` record
-  and `ProviderAuthorizationEvaluator` must accept or refuse identically and
-  agree on `IsAuthorized` and the effective scope/provider states at the
-  decision instant and a day later, past a grant's derived expiry.
+  at every expanded node: 330 attempted edges (5 scopes x 11 expanded nodes x
+  6 targets), of which 85 are accepted transitions and 245 are refused. 90
+  nodes are compared (5 roots + 85 accepted transitions). At every node the
+  legacy `ProviderAuthorizationPolicy` record and
+  `ProviderAuthorizationEvaluator` must accept or refuse identically and agree
+  on `IsAuthorized` and the effective scope/provider states at the decision
+  instant and a day later, past a grant's derived expiry.
+- `ProviderLevelOverrides_LegacyAndEvaluatorAgree` covers the provider-level
+  combinations the legacy record can represent: a provider-level request on
+  an empty history, a denial after that request, a revocation or expiry that
+  keeps a historical grant visible, and a grant carrying expired evidence
+  compared with a legacy grant whose own expiry has passed. Projections must
+  agree at and after the override's effective time and a day later.
+- Not compared, because the legacy policy cannot express it: evidence
+  verification (`Unknown`/`Verified`/`Rejected`/`Expired` is a decision
+  concept; the legacy record stores free text only, so rejected evidence is
+  never compared and such a grant is refused by the decision factory); a
+  provider-level request or denial combined with any scope record (legacy
+  derives the summary from the scope map, so only an empty scope map preserves
+  the declared provider-level state; `ProviderAuthorization.Create` also
+  refuses a denied summary with a granted scope); the accepted/rejected edges
+  of provider-level transitions (legacy `Transition` is scope-only, so only
+  projected states of equivalent histories are compared); future-dated
+  effective times, clock skew and cross-provider isolation (covered by the
+  contract tests or elsewhere).
 - `ProviderAuthorizationLedgerContractTests` pins: an empty ledger fails
   closed; sequence, previous hash and `FromState` are derived; a grant without
-  evidence changes nothing; snapshots are immutable; 64 parallel writers
-  produce one valid chain; the 5-minute clock boundary; a newer policy major
-  is refused; and a default `ImportService` still uses
+  evidence changes nothing; provider-level request, denial, revocation and
+  expiry are recorded with a derived `FromState`, while a provider-level grant
+  is rejected; snapshots are immutable; 64 parallel writers produce one valid
+  chain; the 5-minute clock boundary; a newer policy major is refused; and a
+  default `ImportService` still uses
   `CodeDefinedProviderAuthorizationStore`.
 
 ### Verification run (step 4)
 
 - `~/.dotnet/dotnet test tests/UAM.Desktop.Tests/UAM.Desktop.Tests.csproj
-  --filter FullyQualifiedName~ProviderAuthorization` passes **63 tests, 0
-  failed** (54 existing authorization tests plus 9 new).
-- `~/.dotnet/dotnet test UAM.slnx` on this branch passes **628 tests, 0
-  failed** (77 AdaptiveEngine, 2 Cli, 436 Desktop, 113 Research). Step 4 adds
+  --filter FullyQualifiedName~ProviderAuthorization` passes **68 tests, 0
+  failed** (54 existing authorization tests plus 14 new).
+- `~/.dotnet/dotnet test UAM.slnx` on this branch passes **633 tests, 0
+  failed** (77 AdaptiveEngine, 2 Cli, 441 Desktop, 113 Research). Step 4 adds
   one Core class and two test classes and does not modify `ImportService`, the
   store, the registry or any existing test.
 

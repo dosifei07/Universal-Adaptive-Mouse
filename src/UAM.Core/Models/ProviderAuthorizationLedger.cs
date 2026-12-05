@@ -101,7 +101,10 @@ public sealed class InMemoryProviderAuthorizationLedger
     }
 
     /// <summary>
-    /// Appends one scope transition. The sequence, previous hash and
+    /// Appends one decision. A null <paramref name="scope"/> records a
+    /// provider-level override (request, denial, revocation or expiry); a
+    /// provider-level grant is rejected by the decision factory because a
+    /// grant is always scope specific. The sequence, previous hash and
     /// <see cref="ProviderAuthorizationDecision.FromState"/> are derived here,
     /// never supplied by the caller, so a writer cannot claim a state the
     /// ledger does not project.
@@ -113,7 +116,7 @@ public sealed class InMemoryProviderAuthorizationLedger
     /// </exception>
     public ProviderAuthorizationDecision Append(
         string providerId,
-        ProviderPermissionScope scope,
+        ProviderPermissionScope? scope,
         ProviderAuthorizationState target,
         DateTime decidedAtUtc,
         string reason,
@@ -153,13 +156,19 @@ public sealed class InMemoryProviderAuthorizationLedger
             // The one definition of "the state just before this decision".
             // It is read inside the same monitor as the append, so no other
             // writer can change it between the check and the publish.
-            var fromState = ProviderAuthorizationFold.ScopeStateAt(
-                _decisions,
-                providerId,
-                scope,
-                effective,
-                decided,
-                sequence);
+            var fromState = scope is { } scoped
+                ? ProviderAuthorizationFold.ScopeStateAt(
+                    _decisions,
+                    providerId,
+                    scoped,
+                    effective,
+                    decided,
+                    sequence)
+                : ProviderAuthorizationFold.ProviderState(
+                    _decisions,
+                    providerId,
+                    effective,
+                    sequence);
 
             var decision = ProviderAuthorizationDecision.Create(
                 decisionId ?? Guid.NewGuid().ToString("D"),

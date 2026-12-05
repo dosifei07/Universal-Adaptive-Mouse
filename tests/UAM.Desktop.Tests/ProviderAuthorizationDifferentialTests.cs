@@ -47,15 +47,256 @@ public sealed class ProviderAuthorizationDifferentialTests
                 reachedStates);
         }
 
-        // 18 reachable nodes per scope at depth 4 (1 + 2 + 3 + 5 + 7),
-        // 11 expanded nodes per scope x 6 targets = 330 attempts, minus the
-        // 85 allowed edges, leaves 245 rejections. Pin both totals so the
-        // coverage is auditable and a changed state table is noticed.
+        // 18 reachable nodes per scope at depth 4 (1 + 2 + 3 + 5 + 7), of
+        // which 11 are expanded (1 + 2 + 3 + 5). 5 scopes x 11 nodes x 6
+        // targets = 330 attempted edges: 85 accepted scope transitions and
+        // 245 refused edges. 90 nodes are compared = 5 roots + 85 accepted
+        // transitions. Pin both totals so the coverage is auditable and a
+        // changed state table is noticed.
         Assert.Equal(90, accepted);
         Assert.Equal(245, rejected);
         Assert.Equal(
             Enum.GetValues<ProviderAuthorizationState>().Length,
             reachedStates.Count);
+    }
+
+    /// <summary>
+    /// Provider-level overrides have no transition API in the legacy policy:
+    /// its record holds a summary state, not provider-level history. These
+    /// cases therefore compare the projected state of an equivalent legacy
+    /// record against provider-level decisions at and after the override's
+    /// effective time. Only the combinations the legacy model can represent
+    /// are compared; see the documentation for the rest.
+    /// </summary>
+    [Fact]
+    public void ProviderLevelOverrides_LegacyAndEvaluatorAgree()
+    {
+        // A provider-level request on an empty history is neutral.
+        var request = new List<ProviderAuthorizationDecision>();
+        AppendProviderLevel(
+            request,
+            ProviderAuthorizationState.PermissionRequested,
+            Origin);
+
+        // The legacy record expresses a provider-level state without scope
+        // records; its summary is derived from the scope map otherwise.
+        AssertProjectionParity(
+            ProviderRecord(
+                ProviderAuthorizationState.PermissionRequested,
+                []),
+            request,
+            Origin);
+
+        // A denial after that request is terminal.
+        var denial = new List<ProviderAuthorizationDecision>(request);
+        AppendProviderLevel(
+            denial,
+            ProviderAuthorizationState.PermissionDenied,
+            Origin.AddMinutes(1));
+
+        AssertProjectionParity(
+            ProviderRecord(
+                ProviderAuthorizationState.PermissionDenied,
+                []),
+            denial,
+            Origin.AddMinutes(1));
+
+        // A provider-level revocation or expiry keeps the historical grant
+        // visible for its scope while denying authorization.
+        var historicalGrant = ProviderScopeAuthorization.Create(
+            ProviderPermissionScope.CanonicalTrainingImport,
+            ProviderAuthorizationState.PermissionGranted,
+            "differential-terms",
+            decidedAtUtc: Origin.AddMinutes(1),
+            expiresAtUtc: Origin.AddHours(5));
+
+        foreach (var terminal in new[]
+                 {
+                     ProviderAuthorizationState.PermissionRevoked,
+                     ProviderAuthorizationState.PermissionExpired
+                 })
+        {
+            var ledger = GrantedScopeLedger();
+            var at = Origin.AddHours(2);
+            AppendProviderLevel(ledger, terminal, at);
+
+            AssertProjectionParity(
+                ProviderRecord(terminal, [historicalGrant]),
+                ledger,
+                at);
+        }
+
+        // A grant carrying expired evidence is the evaluator's equivalent of
+        // a legacy grant whose own expiry has passed.
+        var expiredEvidence = new List<ProviderAuthorizationDecision>();
+        AppendScope(
+            expiredEvidence,
+            ProviderPermissionScope.CanonicalTrainingImport,
+            ProviderAuthorizationState.PermissionRequested,
+            Origin.AddHours(-3));
+        AppendScope(
+            expiredEvidence,
+            ProviderPermissionScope.CanonicalTrainingImport,
+            ProviderAuthorizationState.PermissionGranted,
+            Origin.AddHours(-2),
+            EvidenceReference.Create(
+                ProviderEvidenceKind.WrittenPermission,
+                "expired-letter",
+                verification: ProviderEvidenceVerification.Expired));
+
+        var expiredGrant = ProviderScopeAuthorization.Create(
+            ProviderPermissionScope.CanonicalTrainingImport,
+            ProviderAuthorizationState.PermissionGranted,
+            "expired-letter",
+            decidedAtUtc: Origin.AddHours(-2),
+            expiresAtUtc: Origin.AddHours(-1));
+
+        AssertProjectionParity(
+            ProviderRecord(
+                ProviderAuthorizationState.PermissionGranted,
+                [expiredGrant]),
+            expiredEvidence,
+            Origin);
+    }
+
+    private static void AssertProjectionParity(
+        ProviderAuthorization legacy,
+        IReadOnlyList<ProviderAuthorizationDecision> decisions,
+        DateTime asOf)
+    {
+        var lookup = new ProviderAuthorizationEvaluator(decisions)
+            .Lookup(ProviderId, asOf);
+
+        Assert.True(lookup.IsFound, lookup.Reason);
+
+        var projection = lookup.Projection!;
+        Assert.Equal(legacy.EffectiveState(asOf), projection.SummaryState);
+
+        foreach (var scope in Enum.GetValues<ProviderPermissionScope>())
+        {
+            Assert.Equal(
+                legacy.ScopeState(scope, asOf),
+                projection.ScopeState(scope));
+            Assert.Equal(
+                legacy.IsAuthorized(scope, asOf),
+                projection.IsAuthorized(scope));
+        }
+
+        // Compare again a day later so a historical grant's derived expiry is
+        // still exercised alongside a terminal provider override.
+        var later = asOf.AddDays(1);
+        var laterProjection = new ProviderAuthorizationEvaluator(decisions)
+            .Lookup(ProviderId, later)
+            .Projection!;
+
+        Assert.Equal(
+            legacy.EffectiveState(later),
+            laterProjection.SummaryState);
+
+        foreach (var scope in Enum.GetValues<ProviderPermissionScope>())
+        {
+            Assert.Equal(
+                legacy.ScopeState(scope, later),
+                laterProjection.ScopeState(scope));
+            Assert.Equal(
+                legacy.IsAuthorized(scope, later),
+                laterProjection.IsAuthorized(scope));
+        }
+    }
+
+    private static void AppendProviderLevel(
+        List<ProviderAuthorizationDecision> ledger,
+        ProviderAuthorizationState target,
+        DateTime at)
+    {
+        var sequence = (ledger.Count == 0 ? 0 : ledger[^1].Sequence) + 1;
+        var fromState = ProviderAuthorizationFold.ProviderState(
+            ledger,
+            ProviderId,
+            at);
+        var decision = ProviderAuthorizationDecision.Create(
+            Guid.NewGuid().ToString("D"),
+            sequence,
+            ProviderId,
+            scope: null,
+            fromState,
+            target,
+            ProviderAuthorizationBaseline.PolicyVersion,
+            at,
+            at,
+            AuthorizationActor.LocalOperator("differential-test"),
+            Reason,
+            previousHash: ledger.Count == 0
+                ? null
+                : ledger[^1].RecordHash);
+
+        ProviderAuthorizationDecisionRules.ValidateAppend(ledger, decision);
+        ledger.Add(decision);
+    }
+
+    private static List<ProviderAuthorizationDecision> GrantedScopeLedger()
+    {
+        var ledger = new List<ProviderAuthorizationDecision>();
+
+        AppendScope(
+            ledger,
+            ProviderPermissionScope.CanonicalTrainingImport,
+            ProviderAuthorizationState.PermissionRequested,
+            Origin);
+        AppendScope(
+            ledger,
+            ProviderPermissionScope.CanonicalTrainingImport,
+            ProviderAuthorizationState.PermissionGranted,
+            Origin.AddMinutes(1),
+            EvidenceReference.FromLegacyText("differential-terms"),
+            expiresAtUtc: Origin.AddHours(5));
+
+        return ledger;
+    }
+
+    private static void AppendScope(
+        List<ProviderAuthorizationDecision> ledger,
+        ProviderPermissionScope scope,
+        ProviderAuthorizationState target,
+        DateTime at,
+        EvidenceReference? evidence = null,
+        DateTime? expiresAtUtc = null)
+    {
+        var sequence = (ledger.Count == 0 ? 0 : ledger[^1].Sequence) + 1;
+        var fromState = ProviderAuthorizationFold.ScopeStateAt(
+            ledger,
+            ProviderId,
+            scope,
+            at,
+            at,
+            sequence);
+        var decision = ProviderAuthorizationDecision.Create(
+            Guid.NewGuid().ToString("D"),
+            sequence,
+            ProviderId,
+            scope,
+            fromState,
+            target,
+            ProviderAuthorizationBaseline.PolicyVersion,
+            at,
+            at,
+            AuthorizationActor.LocalOperator("differential-test"),
+            Reason,
+            evidence,
+            expiresAtUtc,
+            previousHash: ledger.Count == 0
+                ? null
+                : ledger[^1].RecordHash);
+
+        ProviderAuthorizationDecisionRules.ValidateAppend(ledger, decision);
+        ledger.Add(decision);
+    }
+
+    private static ProviderAuthorization ProviderRecord(
+        ProviderAuthorizationState state,
+        IEnumerable<ProviderScopeAuthorization> scopes)
+    {
+        return ProviderAuthorization.Create(ProviderId, state, scopes);
     }
 
     private static void Walk(
