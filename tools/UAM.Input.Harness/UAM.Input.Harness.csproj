@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    A development harness for the input transformation boundary. It is not part
+    of the shipped app, it writes nothing to an OS, and it references only
+    UAM.Input so it cannot reach the engine, a store or a UI.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>UAM.Input.Harness</RootNamespace>
+    <AssemblyName>UAM.Input.Harness</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\UAM.Input\UAM.Input.csproj" />
+  </ItemGroup>
+
+</Project>

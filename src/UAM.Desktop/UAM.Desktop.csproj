@@ -30,4 +30,8 @@
     <ProjectReference Include="..\UAM.Desktop.Shared\UAM.Desktop.Shared.csproj" />
     <ProjectReference Include="..\UAM.Desktop.ViewModels\UAM.Desktop.ViewModels.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\UAM.Input.Windows\UAM.Input.Windows.csproj" />
+  </ItemGroup>
+
 </Project>

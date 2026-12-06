@@ -6,11 +6,15 @@ database without a settings file.
 
 ## What it changes
 
-Experimental Mode has one narrowly scoped effect in this release: it enables
-canonical training import for Aimlabs while the user has explicitly
-acknowledged the Aimlabs warning. That includes importing an Aimlabs document
-the user already has and, through the removable experimental module, turning a
-local replay into training rows.
+Experimental Mode has two narrowly scoped effects in this release.
+
+1. It enables canonical training import for Aimlabs while the user has
+explicitly acknowledged the Aimlabs warning. That includes importing an Aimlabs
+document the user already has and, through the removable experimental module,
+turning a local replay into training rows.
+2. On Windows, it is the gate for real input transformation: an explicitly
+started low-level mouse hook that scales movement inside one named foreground
+application. See [Input transformation](#input-transformation-windows-only).
 
 It does **not**:
 
@@ -23,6 +27,65 @@ It does **not**:
 
 Aimlabs remains `Research` / `PermissionRequested` in the registry. The
 experimental opt-in is a user-owned local decision, not a third-party grant.
+
+## Input transformation (Windows only)
+
+```text
+Experimental Mode on (uam-experimental.json)
+                │
+                ▼
+ExperimentalInputTransformationService
+                ├── experimental mode off → refused
+                ├── user activation not set → refused
+                ├── no application boundary → refused
+                └── no platform adapter → refused
+                ▼
+InputModePolicy                     (the single decision point)
+                ▼
+WindowsInputTransformationAdapter   → WH_MOUSE_LL session
+                ▼
+SendInput                          only while the named process is in front
+```
+
+- The service adds the opt-in on top of `InputModePolicy`; it cannot allow a
+  mode the policy refuses, and the policy cannot be satisfied by a flag alone.
+- A session runs only while it is started: `UAM.Cli transform --boundary <name>`
+  (Windows). Closing the process, `--seconds`, or Ctrl+C stops it, and
+  `DisposeAsync` unhooks the hook.
+- The boundary is required. A transformation that applies everywhere is
+  refused, which is why the command has no option for one.
+- The hook is cursor-level: applications that read the cursor or `WM_MOUSEMOVE`
+  are transformed, while games reading raw device input are not. It also runs
+  in the user's own process, so anti-cheat software may detect injected
+  movement. That is a user decision, not a provider permission, and it is why
+  the path stays experimental.
+- No Linux or macOS adapter exists; there the adapter reports itself
+  unavailable and the command refuses with that reason.
+
+## Aimlabs local data (experimental)
+
+While the opt-in is on, the Integrations page can scan a folder for `.avro`
+replays and import them through the removable module.
+
+- Only files the user already has are read, in place: nothing is moved,
+  renamed or deleted, and nothing is uploaded.
+- `AimlabsLocalData` suggests the local Aimlabs replay folder when one exists
+  (Windows `%LOCALAPPDATA%` and the default Steam library). A folder can always
+  be typed instead; a missing folder is reported, not invented.
+- A scan stops at 500 replays and lists them newest first, so a large folder
+  cannot stall the page.
+- The page keeps no scan result: activating it rescans the folder on screen,
+  and an import scans again before reading, so a replay written after the last
+  scan is still imported and a folder that was changed is never reused.
+- Import is refused unless Experimental Mode is on and the Aimlabs warning was
+  acknowledged. Each file then goes through `ImportService` validation,
+  provenance and duplicate detection, exactly like any other document.
+- The batch reports `imported` / `duplicates` / `refused or unreadable` counts.
+  One unreadable replay does not stop the rest.
+- **Not implemented:** UAM still makes no network request to Aimlabs, scrapes
+  nothing, and uses no Aimlabs account or API. Aimlabs' registry entry stays
+  `Research` / `PermissionRequested`; a service integration would need their
+  permission and is out of scope for this build.
 
 ## Gate sequence
 

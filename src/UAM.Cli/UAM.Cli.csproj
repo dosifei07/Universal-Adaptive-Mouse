@@ -12,6 +12,8 @@
     <ProjectReference Include="..\UAM.AdaptiveEngine\UAM.AdaptiveEngine.csproj" />
     <ProjectReference Include="..\UAM.Application\UAM.Application.csproj" />
     <ProjectReference Include="..\UAM.Data\UAM.Data.csproj" />
+    <ProjectReference Include="..\UAM.Input\UAM.Input.csproj" />
+    <ProjectReference Include="..\UAM.Input.Windows\UAM.Input.Windows.csproj" />
   </ItemGroup>
 
 </Project>

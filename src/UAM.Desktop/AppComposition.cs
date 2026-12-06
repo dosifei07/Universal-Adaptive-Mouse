@@ -1,5 +1,6 @@
 using UAM.Application;
 using UAM.Desktop.ViewModels;
+using UAM.Input.Windows;
 
 namespace UAM.Desktop;
 
@@ -85,12 +86,16 @@ internal static class AppComposition
                 pilotGains,
                 frozenGainsPath: frozenGainsPath,
                 pilotGainsPath: pilotGainsPath,
-                authorizationStore: authorizations),
+                authorizationStore: authorizations,
+                aimlabs: aimlabs),
             new SettingsViewModel(
                 options,
                 dashboardService,
                 experimentalMode,
-                maintenanceService)
+                maintenanceService,
+                new ExperimentalInputTransformationService(
+                    experimentalMode,
+                    new WindowsInputTransformationAdapter()))
         ]);
 
         return new DesktopComposition(main, watcher);

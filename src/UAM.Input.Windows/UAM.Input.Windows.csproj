@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The Windows boundary for input transformation: a low-level mouse hook that
+    replaces physical movement with a scaled movement inside one named
+    application. The project targets net10.0 (not net10.0-windows) so the
+    desktop app and CLI can reference it on every platform; every entry point
+    checks OperatingSystem.IsWindows() and refuses elsewhere.
+  -->
+  <PropertyGroup>
+    <RootNamespace>UAM.Input.Windows</RootNamespace>
+    <AssemblyName>UAM.Input.Windows</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\UAM.Input\UAM.Input.csproj" />
+  </ItemGroup>
+
+</Project>

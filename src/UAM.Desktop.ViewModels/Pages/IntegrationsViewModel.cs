@@ -15,6 +15,11 @@ namespace UAM.Desktop.ViewModels;
 public sealed class IntegrationsViewModel : PageViewModelBase
 {
     private readonly IProviderHealthService? _healthService;
+    private readonly IAimlabsExperimentalModule? _aimlabs;
+
+    private string _aimlabsDataFolder = string.Empty;
+    private string? _aimlabsStatusMessage;
+    private int _aimlabsReplayCount;
 
     public IntegrationsViewModel()
         : this(null, null)
@@ -34,10 +39,19 @@ public sealed class IntegrationsViewModel : PageViewModelBase
         Func<StudyRegistration?>? registrationSource = null,
         string? frozenGainsPath = null,
         string? pilotGainsPath = null,
-        IProviderAuthorizationStore? authorizationStore = null)
+        IProviderAuthorizationStore? authorizationStore = null,
+        IAimlabsExperimentalModule? aimlabs = null)
         : base(PageKey.Integrations)
     {
         _healthService = healthService;
+        _aimlabs = aimlabs;
+
+        ScanAimlabsCommand = new AsyncRelayCommand(
+            () => ScanAimlabsReplaysAsync(),
+            () => !IsBusy && _aimlabs?.IsAvailable == true);
+        ImportAimlabsCommand = new AsyncRelayCommand(
+            () => ImportAimlabsReplaysAsync(),
+            () => !IsBusy && _aimlabs?.IsAvailable == true);
         Lab = new LabViewModel(labService);
         Study = new StudySessionViewModel(
             Lab,
@@ -58,9 +72,10 @@ public sealed class IntegrationsViewModel : PageViewModelBase
             new IntegrationProviderViewModel(
                 "Aimlabs",
                 IntegrationStatus.Research,
-                "Researching how Aimlabs session data could be exported into the " +
-                "canonical format. UAM is not connected to Aimlabs and " +
-                "reads no data from it.")
+                "UAM can read Aimlabs replay files that are already on this " +
+                "machine through the experimental module. It does not call, " +
+                "scrape or connect to the Aimlabs service, and it uploads " +
+                "nothing.")
         ];
 
         // Planned placeholders are not listed: a row that says "Planned" is a
@@ -96,13 +111,40 @@ public sealed class IntegrationsViewModel : PageViewModelBase
 
     public bool HasAvailableProvider => Providers.Any(x => x.IsAvailable);
 
-    public override Task OnActivatedAsync(CancellationToken cancellationToken = default)
+    public override async Task OnActivatedAsync(
+        CancellationToken cancellationToken = default)
     {
-        // Without a health service this page is entirely static, which keeps
+        RefreshAimlabsFolder();
+
+        // Without a health service the rest of this page is static, which keeps
         // the parameterless constructor usable without data or an error.
-        return _healthService is null
-            ? Task.CompletedTask
-            : RefreshAsync(cancellationToken);
+        if (_healthService is not null)
+        {
+            await RefreshAsync(cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Re-reads the Aimlabs card whenever the page is shown: the default folder
+    /// is discovered again if the user has not typed one, and the folder on
+    /// screen is scanned again so a count from an earlier visit is never shown.
+    /// </summary>
+    private void RefreshAimlabsFolder()
+    {
+        if (!IsAimlabsModuleAvailable)
+        {
+            return;
+        }
+
+        if (AimlabsDataFolder.Trim().Length == 0)
+        {
+            AimlabsDataFolder = AimlabsLocalData.FindDefaultFolder() ?? string.Empty;
+        }
+
+        if (AimlabsDataFolder.Trim().Length > 0)
+        {
+            ScanCurrentFolder();
+        }
     }
 
     public Task RefreshAsync(CancellationToken cancellationToken = default)
@@ -121,6 +163,208 @@ public sealed class IntegrationsViewModel : PageViewModelBase
     protected override void OnBusyChanged()
     {
         RefreshCommand.RaiseCanExecuteChanged();
+        ScanAimlabsCommand.RaiseCanExecuteChanged();
+        ImportAimlabsCommand.RaiseCanExecuteChanged();
+    }
+
+    // ---- Aimlabs local data (experimental) ----
+
+    public AsyncRelayCommand ScanAimlabsCommand { get; }
+
+    public AsyncRelayCommand ImportAimlabsCommand { get; }
+
+    /// <summary>True when this build contains the experimental module.</summary>
+    public bool IsAimlabsModuleAvailable => _aimlabs?.IsAvailable == true;
+
+    /// <summary>
+    /// True only while Experimental Mode is on and the Aimlabs warning is
+    /// acknowledged. The import command refuses otherwise.
+    /// </summary>
+    public bool IsAimlabsEnabled => _aimlabs?.IsEnabled == true;
+
+    public string AimlabsDescription => IsAimlabsEnabled
+        ? "Experimental Mode is on. UAM reads replay files from the folder " +
+          "below and imports their recorded outcomes through the normal " +
+          "validation, provenance and duplicate checks."
+        : "Reads Aimlabs replay files that are already on this machine. " +
+          "Enable Experimental Mode and acknowledge the Aimlabs warning in " +
+          "Settings first.";
+
+    /// <summary>Folder to scan. Empty until one is discovered or typed.</summary>
+    public string AimlabsDataFolder
+    {
+        get => _aimlabsDataFolder;
+        set => SetProperty(ref _aimlabsDataFolder, value ?? string.Empty);
+    }
+
+    public int AimlabsReplayCount
+    {
+        get => _aimlabsReplayCount;
+        private set
+        {
+            if (SetProperty(ref _aimlabsReplayCount, value))
+            {
+                OnPropertyChanged(nameof(AimlabsReplayCountText));
+            }
+        }
+    }
+
+    public string AimlabsReplayCountText => AimlabsReplayCount == 1
+        ? "1 replay found"
+        : $"{AimlabsReplayCount} replays found";
+
+    public string AimlabsStatusMessage
+    {
+        get => _aimlabsStatusMessage ?? string.Empty;
+        private set
+        {
+            if (SetProperty(ref _aimlabsStatusMessage, value))
+            {
+                OnPropertyChanged(nameof(HasAimlabsStatusMessage));
+            }
+        }
+    }
+
+    public bool HasAimlabsStatusMessage =>
+        !string.IsNullOrWhiteSpace(_aimlabsStatusMessage);
+
+    /// <summary>Lists the replays in the chosen folder. Imports nothing.</summary>
+    public Task ScanAimlabsReplaysAsync()
+    {
+        if (AvailableAimlabsModule() is not null)
+        {
+            ScanCurrentFolder();
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// The experimental module, or null with the page's status message set when
+    /// this build does not contain it.
+    /// </summary>
+    private IAimlabsExperimentalModule? AvailableAimlabsModule()
+    {
+        if (_aimlabs is { IsAvailable: true })
+        {
+            return _aimlabs;
+        }
+
+        AimlabsStatusMessage =
+            "The Aimlabs experimental module is not included in this build.";
+
+        return null;
+    }
+
+    /// <summary>
+    /// Replays in the folder the page shows now. Every call reads the disk
+    /// again: a remembered list would import files from a folder the user has
+    /// since changed, or miss replays written after the last scan.
+    /// </summary>
+    private IReadOnlyList<string> ScanCurrentFolder()
+    {
+        var folder = AimlabsDataFolder.Trim();
+
+        AimlabsReplayCount = 0;
+
+        if (folder.Length == 0)
+        {
+            AimlabsStatusMessage =
+                "Enter the folder that holds Aimlabs replay files.";
+            return [];
+        }
+
+        if (!Directory.Exists(folder))
+        {
+            AimlabsStatusMessage = $"Folder not found: {folder}";
+            return [];
+        }
+
+        var replays = AimlabsLocalData.FindReplays(folder);
+
+        AimlabsReplayCount = replays.Count;
+        AimlabsStatusMessage = replays.Count == 0
+            ? $"No .avro replay files in {folder}."
+            : $"Found {replays.Count} replay files in {folder}.";
+
+        return replays;
+    }
+
+    /// <summary>
+    /// Imports every scanned replay through the experimental module. Each
+    /// file goes through the ordinary import path, so a duplicate is reported
+    /// as a duplicate and stores nothing.
+    /// </summary>
+    public async Task ImportAimlabsReplaysAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var module = AvailableAimlabsModule();
+
+        if (module is null)
+        {
+            return;
+        }
+
+        if (!module.IsEnabled)
+        {
+            AimlabsStatusMessage =
+                "Enable Experimental Mode and acknowledge the Aimlabs warning " +
+                "in Settings before importing.";
+            return;
+        }
+
+        var paths = ScanCurrentFolder();
+
+        if (paths.Count == 0)
+        {
+            return;
+        }
+
+        await RunSafeAsync(async () =>
+        {
+            var imported = 0;
+            var duplicates = 0;
+            var refused = 0;
+
+            foreach (var path in paths)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                try
+                {
+                    var result = await module.TrainingImport.ImportAsync(
+                        path,
+                        null,
+                        cancellationToken);
+
+                    switch (result.Outcome)
+                    {
+                        case ImportOutcome.Imported:
+                            imported++;
+                            break;
+                        case ImportOutcome.Duplicate:
+                            duplicates++;
+                            break;
+                        default:
+                            refused++;
+                            break;
+                    }
+                }
+                catch (Exception exception) when (
+                    exception is InvalidOperationException or
+                    NotSupportedException or IOException or
+                    UnauthorizedAccessException)
+                {
+                    // One unreadable replay must not stop the batch. The count
+                    // reports it honestly instead of hiding the file.
+                    refused++;
+                }
+            }
+
+            AimlabsStatusMessage =
+                $"Imported {imported}, {duplicates} duplicates, " +
+                $"{refused} refused or unreadable.";
+        });
     }
 
     private void ApplyStatuses(IReadOnlyList<ProviderStatusSnapshot> statuses)

@@ -39,16 +39,22 @@ public sealed class SettingsViewModel : PageViewModelBase
     private readonly IDashboardService _dashboardService;
     private readonly IExperimentalModeService? _experimentalMode;
     private readonly IDatabaseMaintenanceService? _maintenance;
+    private readonly ExperimentalInputTransformationService? _transformation;
 
     private DashboardSummary? _summary;
     private bool _acknowledgeAimlabsWarning;
     private string? _statusMessage;
+    private IInputTransformationSession? _transformationSession;
+    private string _transformationBoundary = string.Empty;
+    private string _horizontalGainText = "1.10";
+    private string _verticalGainText = "1.10";
 
     public SettingsViewModel(
         UamApplicationOptions options,
         IDashboardService dashboardService,
         IExperimentalModeService? experimentalMode = null,
-        IDatabaseMaintenanceService? maintenance = null)
+        IDatabaseMaintenanceService? maintenance = null,
+        ExperimentalInputTransformationService? transformation = null)
         : base(PageKey.Settings)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
@@ -56,6 +62,7 @@ public sealed class SettingsViewModel : PageViewModelBase
             ?? throw new ArgumentNullException(nameof(dashboardService));
         _experimentalMode = experimentalMode;
         _maintenance = maintenance;
+        _transformation = transformation;
 
         RefreshCommand = new AsyncRelayCommand(() => RefreshAsync(), () => !IsBusy);
         EnableExperimentalModeCommand = new AsyncRelayCommand(
@@ -69,6 +76,12 @@ public sealed class SettingsViewModel : PageViewModelBase
             () => !IsBusy &&
                   IsExperimentalModeEnabled &&
                   _experimentalMode is not null);
+        StartTransformationCommand = new AsyncRelayCommand(
+            () => StartTransformationAsync(),
+            () => !IsBusy && CanStartTransformation);
+        StopTransformationCommand = new AsyncRelayCommand(
+            () => StopTransformationAsync(),
+            () => !IsBusy && IsTransforming);
     }
 
     public AsyncRelayCommand RefreshCommand { get; }
@@ -223,9 +236,10 @@ public sealed class SettingsViewModel : PageViewModelBase
         DescribeMode(
             "Input transformation",
             InputOperatingMode.InputTransformation,
-            "Future research only. Optional sensitivity transformation, " +
-            "explicitly activated by the user, limited to a named " +
-            "application boundary. No OS hook or driver ships in this build.")
+            "Optional sensitivity transformation. It is explicitly activated " +
+            "by the user, limited to a named application boundary and only " +
+            "run while Experimental Mode is on. Windows only; the panel below " +
+            "reports whether this host can run it.")
     ];
 
     public override Task OnActivatedAsync(CancellationToken cancellationToken = default)
@@ -272,6 +286,7 @@ public sealed class SettingsViewModel : PageViewModelBase
 
         OnPropertyChanged(string.Empty);
         RaiseExperimentalCanExecute();
+        RaiseTransformationCanExecute();
     }
 
     /// <summary>
@@ -316,6 +331,9 @@ public sealed class SettingsViewModel : PageViewModelBase
             return;
         }
 
+        // A running hook must never outlive the opt-in that allowed it.
+        await StopTransformationAsync();
+
         await RunSafeAsync(async () =>
         {
             await _experimentalMode.SetEnabledAsync(
@@ -329,10 +347,179 @@ public sealed class SettingsViewModel : PageViewModelBase
         });
     }
 
+    // ---- Input transformation (Experimental Mode, Windows only) ----
+
+    public AsyncRelayCommand StartTransformationCommand { get; }
+
+    public AsyncRelayCommand StopTransformationCommand { get; }
+
+    /// <summary>True when this host has a transformation adapter.</summary>
+    public bool IsTransformationAvailable =>
+        _transformation?.AdapterStatus.IsAvailable == true;
+
+    /// <summary>The adapter's own statement of what it can and cannot do.</summary>
+    public string TransformationPlatformDetail =>
+        _transformation?.AdapterStatus.Detail
+        ?? "Input transformation is not configured in this build.";
+
+    public string TransformationRequirementText =>
+        "Windows only. Experimental Mode must be on, the boundary is " +
+        "required, and the gains must not both be 1.0. The hook only runs " +
+        "while the named process is in the foreground; applications that read " +
+        "raw device input are not affected, and anti-cheat software may " +
+        "detect injected movement.";
+
+    /// <summary>The only process the transformation may run in.</summary>
+    public string TransformationBoundary
+    {
+        get => _transformationBoundary;
+        set
+        {
+            if (SetProperty(ref _transformationBoundary, value ?? string.Empty))
+            {
+                RaiseTransformationCanExecute();
+            }
+        }
+    }
+
+    public string HorizontalGainText
+    {
+        get => _horizontalGainText;
+        set => SetProperty(ref _horizontalGainText, value ?? string.Empty);
+    }
+
+    public string VerticalGainText
+    {
+        get => _verticalGainText;
+        set => SetProperty(ref _verticalGainText, value ?? string.Empty);
+    }
+
+    public bool IsTransforming => _transformationSession is { IsActive: true };
+
+    public bool CanStartTransformation =>
+        !IsTransforming &&
+        _transformation is not null &&
+        !string.IsNullOrWhiteSpace(TransformationBoundary);
+
+    public string TransformationStatusText => IsTransforming
+        ? $"Running — {TransformationCountersText}"
+        : "Not running";
+
+    public string TransformationCountersText => _transformationSession is { } session
+        ? $"{session.TransformedEvents} movements replaced, " +
+          $"{session.PassedThroughEvents} passed through"
+        : string.Empty;
+
+    /// <summary>
+    /// Starts a transformation through the experimental gate. Every refusal
+    /// (experimental mode off, no boundary, no adapter, bad gains) is reported
+    /// on the page and nothing is started.
+    /// </summary>
+    public async Task StartTransformationAsync(
+        CancellationToken cancellationToken = default)
+    {
+        if (_transformation is null)
+        {
+            ReportActionFailure(
+                "Input transformation is not configured in this build.");
+            return;
+        }
+
+        if (!TryParseGain(HorizontalGainText, out var horizontal) ||
+            !TryParseGain(VerticalGainText, out var vertical))
+        {
+            ReportActionFailure(
+                "Enter a gain between 0.1 and 10 for both axes.");
+            return;
+        }
+
+        if (horizontal == 1.0 && vertical == 1.0)
+        {
+            ReportActionFailure(
+                "Both gains are 1.0, so there is nothing to transform.");
+            return;
+        }
+
+        var request = new InputTransformationRequest
+        {
+            ApplicationBoundary = TransformationBoundary.Trim(),
+            HorizontalGain = horizontal,
+            VerticalGain = vertical,
+            UserActivated = true
+        };
+
+        await RunSafeAsync(async () =>
+        {
+            _transformationSession = await _transformation.StartAsync(
+                request,
+                cancellationToken);
+
+            StatusMessage =
+                $"Transforming '{request.ApplicationBoundary}' while it is the " +
+                "foreground application.";
+            OnTransformationChanged();
+        });
+    }
+
+    /// <summary>Stops the session and unhooks the adapter.</summary>
+    public async Task StopTransformationAsync()
+    {
+        var session = _transformationSession;
+
+        if (session is null)
+        {
+            return;
+        }
+
+        _transformationSession = null;
+        var replaced = session.TransformedEvents;
+        var passed = session.PassedThroughEvents;
+
+        await session.DisposeAsync();
+
+        StatusMessage =
+            $"Transformation stopped: {replaced} movements replaced, " +
+            $"{passed} passed through.";
+        OnTransformationChanged();
+    }
+
+    /// <summary>
+    /// The session counters only move on the hook thread, so the page refresh
+    /// is what makes them visible.
+    /// </summary>
+    private void RaiseTransformationCanExecute()
+    {
+        OnPropertyChanged(nameof(CanStartTransformation));
+        StartTransformationCommand.RaiseCanExecuteChanged();
+        StopTransformationCommand.RaiseCanExecuteChanged();
+    }
+
+    private void OnTransformationChanged()
+    {
+        OnPropertyChanged(nameof(IsTransforming));
+        OnPropertyChanged(nameof(TransformationStatusText));
+        OnPropertyChanged(nameof(TransformationCountersText));
+        RaiseTransformationCanExecute();
+    }
+
+    private static bool TryParseGain(string? text, out double gain)
+    {
+        gain = 0;
+
+        return double.TryParse(
+                   text,
+                   System.Globalization.NumberStyles.Float,
+                   System.Globalization.CultureInfo.InvariantCulture,
+                   out gain) &&
+               double.IsFinite(gain) &&
+               gain is >= 0.1 and <= 10;
+    }
+
     protected override void OnBusyChanged()
     {
         RefreshCommand.RaiseCanExecuteChanged();
         RaiseExperimentalCanExecute();
+        RaiseTransformationCanExecute();
     }
 
     private void RaiseExperimentalCanExecute()

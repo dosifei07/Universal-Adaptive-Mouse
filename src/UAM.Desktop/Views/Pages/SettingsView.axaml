@@ -50,7 +50,7 @@
                 <StackPanel Spacing="10">
                     <TextBlock Text="Input Operating Modes" FontSize="17" FontWeight="SemiBold" />
                     <TextBlock Classes="muted" TextWrapping="Wrap"
-                               Text="The input layer normalizes physical movement into observations and sends them through an explicit sink. It never calls the adaptive engine directly. Transformation is off by default and this build ships no OS hook or driver." />
+                               Text="The input layer normalizes physical movement into observations and sends them through an explicit sink. It never calls the adaptive engine directly. Transformation is off by default and requires the explicit start below." />
                     <ItemsControl ItemsSource="{Binding InputModes}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
@@ -67,6 +67,45 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <Border Classes="card">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Input transformation" FontSize="17" FontWeight="SemiBold" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="{Binding TransformationPlatformDetail}" />
+                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                               Text="{Binding TransformationRequirementText}" />
+
+                    <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto"
+                          RowSpacing="8" ColumnSpacing="10">
+                        <TextBlock Grid.Row="0" Grid.Column="0" Classes="muted"
+                                   VerticalAlignment="Center" Text="Boundary" />
+                        <TextBox Grid.Row="0" Grid.Column="1"
+                                 Text="{Binding TransformationBoundary, Mode=TwoWay}"
+                                 PlaceholderText="Process image name, for example notepad.exe" />
+                        <TextBlock Grid.Row="1" Grid.Column="0" Classes="muted"
+                                   VerticalAlignment="Center" Text="Horizontal gain" />
+                        <TextBox Grid.Row="1" Grid.Column="1"
+                                 Text="{Binding HorizontalGainText, Mode=TwoWay}" />
+                        <TextBlock Grid.Row="2" Grid.Column="0" Classes="muted"
+                                   VerticalAlignment="Center" Text="Vertical gain" />
+                        <TextBox Grid.Row="2" Grid.Column="1"
+                                 Text="{Binding VerticalGainText, Mode=TwoWay}" />
+                    </Grid>
+
+                    <WrapPanel>
+                        <Button Content="Start transformation" Classes="primary"
+                                Command="{Binding StartTransformationCommand}" />
+                        <Button Content="Stop transformation" Classes="ghost"
+                                Command="{Binding StopTransformationCommand}" />
+                    </WrapPanel>
+
+                    <TextBlock Text="{Binding TransformationStatusText}" FontWeight="SemiBold"
+                               TextWrapping="Wrap" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="Stopping unhooks immediately. Turning Experimental Mode off also stops a running transformation. The counters refresh when the page reloads." />
                 </StackPanel>
             </Border>
 

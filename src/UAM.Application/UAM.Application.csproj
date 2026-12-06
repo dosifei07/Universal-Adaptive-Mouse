@@ -5,6 +5,7 @@
     <ProjectReference Include="..\UAM.Analytics\UAM.Analytics.csproj" />
     <ProjectReference Include="..\UAM.AdaptiveEngine\UAM.AdaptiveEngine.csproj" />
     <ProjectReference Include="..\UAM.Data\UAM.Data.csproj" />
+    <ProjectReference Include="..\UAM.Input\UAM.Input.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

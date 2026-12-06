@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using UAM.AdaptiveEngine;
 using UAM.Analytics;
@@ -5,6 +6,8 @@ using UAM.Application;
 using UAM.Core.Models;
 using UAM.Core.Serialization;
 using UAM.Data;
+using UAM.Input;
+using UAM.Input.Windows;
 
 namespace UAM.Cli;
 
@@ -18,6 +21,11 @@ internal static class CliApplication
 
     private static readonly HashSet<string> AnalyzeValues =
         ["game", "db", "export", "player"];
+
+    private static readonly HashSet<string> TransformFlags = ["help"];
+
+    private static readonly HashSet<string> TransformValues =
+        ["boundary", "x-gain", "y-gain", "experimental", "db", "seconds"];
 
     public static async Task<int> RunAsync(
         string[] args,
@@ -41,7 +49,8 @@ internal static class CliApplication
         // Backwards-compatible shorthand: `UAM.Cli session.json`.
         if (!command.Equals("analyze", StringComparison.OrdinalIgnoreCase) &&
             !command.Equals("sessions", StringComparison.OrdinalIgnoreCase) &&
-            !command.Equals("import", StringComparison.OrdinalIgnoreCase))
+            !command.Equals("import", StringComparison.OrdinalIgnoreCase) &&
+            !command.Equals("transform", StringComparison.OrdinalIgnoreCase))
         {
             command = "analyze";
             rest = args;
@@ -54,6 +63,7 @@ internal static class CliApplication
                 "analyze" => await RunAnalyzeAsync(rest, cancellationToken),
                 "sessions" => await RunSessionsAsync(rest, cancellationToken),
                 "import" => await RunImportAsync(rest, cancellationToken),
+                "transform" => await RunTransformAsync(rest, cancellationToken),
                 _ => 1
             };
         }
@@ -568,6 +578,181 @@ internal static class CliApplication
         return options;
     }
 
+    /// <summary>
+    /// Runs the Windows input transformation under the Experimental Mode gate.
+    /// On any other platform the adapter reports why it is unavailable and the
+    /// command refuses before touching input.
+    /// </summary>
+    private static async Task<int> RunTransformAsync(
+        string[] args,
+        CancellationToken cancellationToken)
+    {
+        var options = ParseOptions(args, TransformFlags, TransformValues);
+
+        if (options.ContainsKey("help"))
+        {
+            PrintUsage();
+            return 0;
+        }
+
+        var boundary = options.GetValueOrDefault("boundary");
+
+        if (string.IsNullOrWhiteSpace(boundary))
+        {
+            throw new CliUsageException(
+                "transform requires --boundary <process name>.");
+        }
+
+        var request = new InputTransformationRequest
+        {
+            ApplicationBoundary = boundary,
+            HorizontalGain = ParseGain(options, "x-gain"),
+            VerticalGain = ParseGain(options, "y-gain"),
+            UserActivated = true
+        };
+
+        if (request.HorizontalGain == 1.0 && request.VerticalGain == 1.0)
+        {
+            throw new CliUsageException(
+                "transform needs --x-gain and/or --y-gain other than 1.0.");
+        }
+
+        var databasePath = options.GetValueOrDefault("db") ?? DefaultDatabasePath;
+        var experimentalPath = options.GetValueOrDefault("experimental")
+            ?? ExperimentalModePaths.ForDatabase(databasePath);
+
+        var experimentalMode = new FileExperimentalModeService(experimentalPath);
+        experimentalMode.Load();
+
+        var adapter = new WindowsInputTransformationAdapter();
+        var service = new ExperimentalInputTransformationService(
+            experimentalMode,
+            adapter);
+        var evaluation = service.Evaluate(request);
+        var seconds = ParseSeconds(options);
+
+        Console.WriteLine();
+        Console.WriteLine("=== INPUT TRANSFORMATION ===");
+        Console.WriteLine(
+            $"Adapter:  {adapter.Status.Platform} " +
+            $"({(adapter.Status.IsAvailable ? "available" : "unavailable")})");
+        Console.WriteLine($"Detail:   {adapter.Status.Detail}");
+        Console.WriteLine($"Settings: {experimentalPath} (experimental mode " +
+            $"{(service.IsExperimentalModeEnabled ? "on" : "off")})");
+        Console.WriteLine($"Boundary: {request.ApplicationBoundary}");
+        Console.WriteLine(
+            $"Gains:    x {request.HorizontalGain:0.00} / " +
+            $"y {request.VerticalGain:0.00}");
+        Console.WriteLine($"Decision: {evaluation.Decision}");
+        Console.WriteLine($"Reason:   {evaluation.Detail}");
+
+        if (!evaluation.IsAllowed)
+        {
+            Console.Error.WriteLine($"error: {evaluation.Detail}");
+            return 2;
+        }
+
+        await using var session = await service.StartAsync(
+            request,
+            cancellationToken);
+
+        Console.WriteLine();
+        Console.WriteLine(
+            $"Transforming '{session.ApplicationBoundary}' only while it is " +
+            "the foreground application.");
+
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken);
+        Console.CancelKeyPress += OnCancel;
+
+        try
+        {
+            if (seconds is { } duration)
+            {
+                await Task.Delay(duration, stop.Token);
+                Console.WriteLine($"Stopping after {duration.TotalSeconds:0.#} s.");
+            }
+            else
+            {
+                Console.WriteLine("Press Ctrl+C to stop.");
+                await Task.Delay(Timeout.InfiniteTimeSpan, stop.Token);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Ctrl+C is the documented stop.
+        }
+        finally
+        {
+            Console.CancelKeyPress -= OnCancel;
+        }
+
+        Console.WriteLine(
+            $"Transformed {session.TransformedEvents} movements, passed " +
+            $"through {session.PassedThroughEvents} unchanged.");
+
+        return 0;
+
+        void OnCancel(object? sender, ConsoleCancelEventArgs eventArgs)
+        {
+            eventArgs.Cancel = true;
+            stop.Cancel();
+        }
+    }
+
+    private static double ParseGain(
+        Dictionary<string, string?> options,
+        string name)
+    {
+        var text = options.GetValueOrDefault(name);
+
+        if (text is null)
+        {
+            return 1.0;
+        }
+
+        if (!double.TryParse(
+                text,
+                NumberStyles.Float,
+                CultureInfo.InvariantCulture,
+                out var gain) ||
+            !double.IsFinite(gain) ||
+            gain <= 0 ||
+            gain > 10)
+        {
+            throw new CliUsageException(
+                $"--{name} must be a number greater than 0 and at most 10.");
+        }
+
+        return gain;
+    }
+
+    private static TimeSpan? ParseSeconds(
+        Dictionary<string, string?> options)
+    {
+        var text = options.GetValueOrDefault("seconds");
+
+        if (text is null)
+        {
+            return null;
+        }
+
+        if (!double.TryParse(
+                text,
+                NumberStyles.Float,
+                CultureInfo.InvariantCulture,
+                out var seconds) ||
+            !double.IsFinite(seconds) ||
+            seconds <= 0 ||
+            seconds > 86_400)
+        {
+            throw new CliUsageException(
+                "--seconds must be a number greater than 0 and at most 86400.");
+        }
+
+        return TimeSpan.FromSeconds(seconds);
+    }
+
     private static void PrintUsage()
     {
         Console.WriteLine(
@@ -579,6 +764,7 @@ internal static class CliApplication
               UAM.Cli import <training-document.json> [--db <path>]
               UAM.Cli import --folder <path> [--db <path>]
               UAM.Cli sessions [--db <path>]
+              UAM.Cli transform --boundary <process> [options]
 
             Analyze options:
               --game <id>       Game to profile (default: first observation's game)
@@ -596,6 +782,15 @@ internal static class CliApplication
               --db <path>       SQLite database path (default: uam.db)
               --folder <path>   Import every *.json document in a folder
 
+            Transform options (Windows, Experimental Mode only):
+              --boundary <name>  Only transform while this process is in front
+              --x-gain <factor>  Horizontal gain, greater than 0 (default 1.0)
+              --y-gain <factor>  Vertical gain, greater than 0 (default 1.0)
+              --seconds <n>      Stop automatically after n seconds
+              --experimental <path>  Experimental settings file
+                                 (default: beside --db, uam-experimental.json)
+              --db <path>        SQLite database path (default: uam.db)
+
             Examples:
               UAM.Cli analyze samples/training-session.json
               UAM.Cli analyze samples/training-session.json --save
@@ -603,6 +798,7 @@ internal static class CliApplication
               UAM.Cli import samples/training-document.json
               UAM.Cli import --folder imports
               UAM.Cli sessions
+              UAM.Cli transform --boundary notepad.exe --x-gain 1.2 --seconds 10
             """);
     }
 }

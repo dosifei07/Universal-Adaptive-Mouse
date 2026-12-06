@@ -268,8 +268,17 @@ See [`experimental-mode.md`](experimental-mode.md).
 only conceptually; it uses no Core types at runtime). It has no reference to
 `UAM.Analytics`, `UAM.AdaptiveEngine`, `UAM.Data`, `UAM.Application` or any UI.
 
+`UAM.Input.Windows` references `UAM.Input` only and holds the Windows
+`IInputTransformationAdapter`: a `WH_MOUSE_LL` hook that replaces physical
+movement with a scaled `SendInput` movement while one named process is in the
+foreground. It is hosted by `UAM.Application`'s
+`ExperimentalInputTransformationService`, which is why `UAM.Application` now
+references `UAM.Input`. The dependency still points one way: the input layer
+never reaches the engine, the data layer or a profile.
+
 ```text
-IMouseInputSource (platform adapter, outside this build)
+IMouseInputSource (no passive platform source ships;
+        │          the harness and tests supply samples)
         │  PhysicalMouseSample
         ▼
 InputNormalizer (UTC, pixels, Y-up, direction, speed)

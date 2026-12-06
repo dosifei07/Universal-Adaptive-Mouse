@@ -31,6 +31,34 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
 
+            <Border Classes="card" IsVisible="{Binding IsAimlabsModuleAvailable}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Aimlabs local data (experimental)"
+                               FontSize="17" FontWeight="SemiBold" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="{Binding AimlabsDescription}" />
+                    <Grid ColumnDefinitions="110,*" ColumnSpacing="10">
+                        <TextBlock Grid.Column="0" Classes="muted"
+                                   VerticalAlignment="Center" Text="Folder" />
+                        <TextBox Grid.Column="1"
+                                 Text="{Binding AimlabsDataFolder, Mode=TwoWay}"
+                                 PlaceholderText="Folder holding Aimlabs .avro replays" />
+                    </Grid>
+                    <WrapPanel>
+                        <Button Content="Scan folder" Classes="ghost"
+                                Command="{Binding ScanAimlabsCommand}" Margin="0,0,8,0" />
+                        <Button Content="Import replays" Classes="primary"
+                                Command="{Binding ImportAimlabsCommand}" />
+                    </WrapPanel>
+                    <TextBlock Classes="caption" Text="{Binding AimlabsReplayCountText}" />
+                    <TextBlock Text="{Binding AimlabsStatusMessage}" Classes="success"
+                               IsVisible="{Binding HasAimlabsStatusMessage}"
+                               TextWrapping="Wrap" />
+                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                               Text="Files are read in place and never moved or deleted. Imported rows still pass the normal validation, provenance and duplicate checks." />
+                </StackPanel>
+            </Border>
+
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
                 <StackPanel Grid.Column="0" Spacing="12">
                     <TextBlock Text="UAM Lab · 2D flick grid" FontSize="17" FontWeight="SemiBold" />

@@ -1,9 +1,10 @@
 # Release readiness review
 
-Date: 2026-12-05 (refreshed after the v1.0 merge)
-Reviewer: release-preparation pass (Phase 7)
-Scope: commit `0544752` (stable v1.0) plus the uncommitted dashboard
-directional-bias-map change.
+Date: 2026-12-06 (refreshed after the v1.0.0 release was published)
+Reviewer: release-preparation pass (Phase 7), packaging and publication pass
+Scope: tag `v1.0.0` (commit `5cc1f3d`, branch
+`feature/ux-stable-release-polish`) and its published Windows and Debian
+artifacts, on top of the `0544752` review below.
 
 This document evaluates UAM for a **stable release**. It records only what was
 actually executed or read; nothing here is a claim of experimentally validated
@@ -12,23 +13,71 @@ release claim about aim improvement is possible or intended.
 
 ## Verdict
 
-**The source is in a supportable pre-1.0 state; a distributable 1.0 still has
-open release-engineering gates.** The v1.0 merge closed the two gaps that were
-purely code/metadata — version metadata now exists and the working tree is
-being committed — and added two explicitly opt-in surfaces (Experimental Mode
-and the input layer). Three gates remain open and cannot be fixed by feature
-code:
+**v1.0.0 is tagged and both desktop binaries are published; three
+release-engineering gates remain open.** The v1.0 merge closed the gaps that
+were purely code/metadata, and the packaging pass closed the artifact gap: a
+self-contained Windows x64 `.exe` and a Debian `amd64` `.deb` are attached to the
+[v1.0.0 release](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.0.0).
+That publication knowingly runs ahead of the gate advice recorded here, so read
+the release as a local, single-user tool rather than a supported product.
 
-- no licence file exists (G4);
-- no CI pipeline runs the build or the tests (G5);
+Three gates remain open and cannot be fixed by feature code:
+
+- no licence file exists (G4), so redistribution terms are undefined — this is
+  the most significant open gate now that binaries are downloadable;
+- no CI pipeline runs the build or the tests (G5), so the verification in this
+  document is a local transcript nobody else can reproduce;
 - the database still has no migration contract beyond "additive, best effort"
   (G3).
 
-The desktop app is also not packaged or signed, which the README already
-declares out of scope. **A tagged 1.0 source release is defensible once G3, G4
-and G5 are closed**; binaries should not be distributed before then. This
-remains a local, single-machine tool with no game integration and no validated
-aim claim, which matches what the README says the project is.
+Both shipped binaries are **unsigned**, there is no auto-update, and no macOS
+artifact exists. The app remains a local, single-machine tool with no game
+integration and no validated aim claim, which matches what the README says the
+project is.
+
+## Published v1.0.0 artifacts
+
+Release: <https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.0.0>
+(tag `v1.0.0` → `5cc1f3d`, draft `false`, prerelease `false`).
+
+| Asset | Bytes | SHA-256 | What it is |
+| --- | --- | --- | --- |
+| `UAM-1.0.0-win-x64.exe` | 53,363,719 | `5fcffd964062ca29509b48d9043b9db9fd059bcac316e5a7601e7459b9b0f221` | Windows 10/11 x64 single-file, self-contained PE32+ GUI executable (.NET 10 bundled, no `.pdb`s) |
+| `uam_1.0.0_amd64.deb` | 35,768,556 | `596010e9153da2712b7baa3c2834aee330833fd637e773990df03b7facb69f0b` | Debian `amd64` package `uam` 1.0.0: `/opt/uam`, `/usr/bin/uam` launcher, desktop entry, 256×256 hicolor icon |
+| `SHA256SUMS.txt` | 174 | — | Checksums for the two files above |
+
+The `.deb` declares `Depends: libc6 (>= 2.34), libfontconfig1, libfreetype6,
+libx11-6, libice6, libsm6, libxrandr2, libxi6, libgl1, libglib2.0-0` and an
+`Installed-Size` of 114972 KB. Its launcher does `cd "$HOME"` before exec, so
+`uam.db`, `uam-experimental.json` and `imports/` land in the user's home
+directory. The Windows build uses the same relative paths, so local state is
+created in the process working directory (the executable's folder when launched
+from Explorer, or a shortcut's *Start in* folder) — this is documented in the
+README and is a deliberate consequence of `UamApplicationOptions` defaults, not
+an installer.
+
+### What was verified for these artifacts
+
+| Check | Result |
+| --- | --- |
+| Windows publish | `dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none` — exit 0; `file` reports `PE32+ ... x86-64`; the embedded runtime is present (`Microsoft.NETCore.App` strings) |
+| Linux publish | `dotnet publish -c Release -r linux-x64 --self-contained true` — exit 0, then staged into a `dpkg-deb --root-owner-group` tree |
+| Package metadata | `dpkg-deb -I` / `-c`: `Package: uam`, `Version: 1.0.0`, `Architecture: amd64`, root-owned paths, all installed files present |
+| Packaged app launches | `.deb` extracted with `dpkg-deb -x` and the packaged `opt/uam/UAM.Desktop` run under `xvfb-run -a` from a clean temp home: stayed alive for 20 s (killed by `timeout`), wrote `uam.db` and `imports/`, no stderr |
+| Published bytes | Both assets re-downloaded from the release URL: byte sizes identical to the local build, `sha256sum -c SHA256SUMS.txt` → both `OK` |
+
+### What was not verified for these artifacts
+
+- The Windows `.exe` was **cross-published on Linux and never run on Windows**;
+  no Windows machine, VM or Wine run was performed.
+- Neither binary is code signed; SmartScreen will warn on Windows.
+- The `.deb` was launched headlessly under Xvfb only — the GUI was never opened
+  or clicked on either platform, so layout, theming and the release-facing UX
+  changes remain visually unchecked.
+- No install/upgrade path across versions was exercised (`apt install` of a
+  0.x package over a 1.0.0 one does not exist, because 0.x was never packaged).
+- The CLI and research tools are not packaged at all.
+
 
 ## How this review was verified
 
@@ -84,7 +133,7 @@ much a green test run proves about the user-facing surface.
 | --- | --- | --- |
 | Authorization enforcement | Solid and fail-closed. `ImportService` checks an injectable `IProviderImportPolicy` (default: exactly `ProviderDefinition.CanIntegrate`), then that the authorization record belongs to the exact provider id, then a live evidence-backed `CanonicalTrainingImport` grant, all **before** the store is created. A store read failure is treated as "no record", never as the baseline. Import, health and the Integrations page share one store seam. | pass |
 | Experimental Mode | Off by default and local only. Enabling requires a non-empty acknowledgement with an explicit UTC timestamp; the settings file is schema-validated and a hand-edited file that enables Aimlabs without acknowledgement is rejected, leaving the mode off. `ExperimentalProviderImportPolicy` admits Aimlabs only while `Research` / `PermissionRequested` **and** acknowledged, and never admits `NotPermitted`. The authorization override is an audited `ProviderAuthorizationPolicy.Transition` with the stored acknowledgement as evidence, and falls back to the baseline record if the transition is invalid. The registry and terms records are never rewritten. | pass |
-| Input layer boundary | `UAM.Input` turns samples into normalized observations and telemetry and hands them to an explicit sink. It has no reference to `UAM.AdaptiveEngine`, `UAM.Data`, `UAM.Application` or a UI, so it cannot change a player model or an approved profile. Passive and calibration modes always report `ModifiesInput = false`; transformation is refused unless the user explicitly activated it, a non-empty application boundary is named, and an adapter is loaded (none ships). No OS hook, driver or virtual device is present. | pass |
+| Input layer boundary | `UAM.Input` turns samples into normalized observations and telemetry and hands them to an explicit sink. It has no reference to `UAM.AdaptiveEngine`, `UAM.Data`, `UAM.Application` or a UI, so it cannot change a player model or an approved profile. Passive and calibration modes always report `ModifiesInput = false`; transformation is refused unless Experimental Mode is on, the user explicitly activated it, a non-empty application boundary is named, and a platform adapter is loaded. A Windows adapter now exists (`UAM.Input.Windows`, a low-level mouse hook reached from Settings or `UAM.Cli transform`); no virtual device or driver is present. The hook has **not** been exercised on a Windows host: it is covered by the gate tests and the manual check list in [`windows-smoke-test.md`](windows-smoke-test.md). | pass, with the Windows hook unverified |
 | Authorization persistence | Deliberately absent: the only store is the code-defined baseline, so a grant made in memory does not survive a restart. Documented in `provider-authorization.md`, including why (governance state must not be mixed into study storage without an audited migration). The decision-ledger evaluator with its hash chain and golden vector exists but is not wired into import. | note (by design) |
 | Participant consent | Enforced in code, not only in the UI: `LabExperimentalProfile.Create` throws when consent is absent, the study panel requires consent for experimental sessions, and pilot data is refused at import. | pass |
 | Data provenance | Import identity is provider + source session id + SHA-256 of the exact bytes; a re-import only touches metadata. Editing provenance fields creates a new identity — accurate, and documented. | pass |
@@ -101,7 +150,7 @@ much a green test run proves about the user-facing surface.
 | `docs/architecture.md` | Accurate. Its dependency diagram now shows `UAM.Input` and the experimental/import gate; it still omits `UAM.Research`, `UAM.Desktop.ViewModels`, `UAM.Desktop` and several test projects, but the capability statements it makes are correct. |
 | `docs/experimental-mode.md` | New in v1.0. Documents the gate sequence, the audited override, the crafted-file refusals and the honest limit that replay movement stays non-canonical because outcomes are undecoded. |
 | `docs/input-layer.md` | New in v1.0. Documents the normalization/telemetry rules, the three modes, the transformation refusals and the deliberate absence of any OS hook or driver. |
-| Installation instructions | Correct and minimal (side-by-side SDK bootstrap, `PATH`, `dotnet restore/build/test`). There is nothing to install beyond the SDK because no package is produced; that gap is the release-engineering finding, not a documentation error. |
+| Installation instructions | Now cover both audiences: the README has a *Download and install (v1.0.0)* section with the release link, per-platform install steps, checksum verification and the unsigned/no-auto-update caveat, and it still documents the side-by-side SDK bootstrap, `PATH`, and `dotnet restore/build/test` for building from source. The stale "packaged installers are out of scope" bullet was replaced with the remaining real gaps (code signing, auto-update, macOS). |
 | Research methodology | `docs/research/v0.4-protocol.md` is revision 3, DRAFT, not registered; `docs/research/README.md` covers registration, freeze and capture operations. `docs/v0.4-protocol.md` was a stale pre-revision-3 copy that nothing linked to; it now opens with a superseded banner pointing at the canonical file. |
 | Provider authorization | The most thorough document in the repository. It clearly separates what exists (code-defined baseline, evaluator) from what does not (persistence, admin CLI, triggers, rollback marker). |
 | CLI reference | Matches both binaries' `--help` output except the `--save` wording above. The `UAM.Cli` banner now reads `UAM v1.0`; the `UAM.Research` banner still reads `UAM Research v0.4`, which is the remaining half of G2. |
@@ -117,33 +166,40 @@ much a green test run proves about the user-facing surface.
 | Licensing | No `LICENSE`/`COPYING` file. Binaries or source cannot be distributed without one. | blocker |
 | CI | No workflow of any kind (`.github/` is absent). The verification in this document exists only as a local transcript. | blocker |
 | Migration strategy | `EnsureCreated` plus additive `CREATE TABLE IF NOT EXISTS`/column statements. Covered by `VersionThreeDatabase_OpensAndReceivesAdditiveColumns` and `LegacyObservationsWithoutExclusionColumn_KeepOldRowsAndAdmitATag`, so the v0.3 → current opening path is tested. There is no schema-version row, no down-migration, no backup/restore story and no formal EF migrations. Fine while the tool is single-user and local; not fine for a stable release that promises upgrade safety. | blocker |
-| Packaging | `dotnet publish -c Release` succeeds for the CLI and the desktop app (framework-dependent). There is no installer, no code signing, no self-contained or RID-specific artifact, no publish profile, and no version stamping in the output. The README already declares installers out of scope. | note (declared) |
+| Packaging | Two self-contained artifacts are now built and published (see [Published v1.0.0 artifacts](#published-v100-artifacts)): a Windows x64 single-file `.exe` and a Debian `amd64` `.deb` with launcher, desktop entry and icon. Still absent: code signing, an auto-update channel, any macOS artifact, any package for the CLI or research tools, and any publish script in version control — the packaging tree lives under the git-ignored `artifacts/`, so the exact binaries cannot be rebuilt from a clone without repeating the documented commands. | note (partly closed) |
 | Clean installation | Verified on the pre-v1.0 tree: a fresh clone built and its committed tests passed (619/619) with no local state beyond the SDK. The v1.0 commit's verification records 644 passing at `0544752`; a fresh clone of that commit was not re-run for this refresh. | pass (not re-run at v1.0) |
 | Upgrade behaviour | An older database opens and receives additive columns (tested, see above). Downgrade is unsupported, and a future release that needs a destructive change has no defined path. | blocker (with migration) |
 | Reproducible builds | `Deterministic=true` is set and a rebuild in a fresh clone produced a byte-identical `UAM.Core.dll`. Cross-machine reproducibility is **not** established: no lock file, no `ContinuousIntegrationBuild`/`PathMap`, no SourceLink, and no CI to compare digests. | should-fix |
 
 ## Release gates
 
-Close these before tagging anything as a release:
+Close these before tagging anything as a release. The `v1.0.0` tag and its two
+binaries were published with **G3, G4 and G5 still open**; that deviation is
+what the verdict above asks a reader to weigh.
 
 - **G1 — clean tree. CLOSED.** The dashboard directional-bias change is
   committed on top of `0544752`, so the working tree equals its commit. The
   README now states the resulting 655 tests (644 at the v1.0 baseline).
-- **G2 — one version, everywhere. MOSTLY CLOSED.** Version `1.0.0` is in
+- **G2 — one version, everywhere. PARTLY CLOSED.** Version `1.0.0` is in
   `Directory.Build.props`, the CLI banner reads `UAM v1.0`, `app.manifest`
-  matches, and the release notes have a `v1.0` section. Remaining: derive the
-  `UAM.Research` banner from the same version instead of hardcoding `v0.4`, add
-  `<InformationalVersion>`, and create the git tag.
+  matches, the release notes have a `v1.0` section, and the git tag exists
+  (`v1.0.0` → `5cc1f3d`). Remaining: derive the `UAM.Research` banner from the
+  same version instead of hardcoding `v0.4`, and add `<InformationalVersion>`.
 - **G3 — migration decision. OPEN.** Either adopt EF migrations, or write down
   the additive-upgrade contract with its supported-and-tested range plus a
   backup step before first launch of a new version. Do not leave it implicit.
-- **G4 — licence. OPEN.** Add the licence file before any distribution.
-- **G5 — CI. OPEN.** Add a build + `dotnet test UAM.slnx` job so the
-  verification in this document is reproducible by someone else.
-- **G6 — data hygiene at tag time. OPEN (check at tag).** Confirm `uam.db`,
+- **G4 — licence. OPEN, and now the most consequential gap.** The binaries are
+  distributed from the public release with no `LICENSE`/`COPYING` file, so the
+  terms under which anyone may use, copy or redistribute them are undefined.
+  Add the licence before promoting the release further.
+- **G5 — CI. OPEN.** No `.github/` exists. Add a build + `dotnet test
+  UAM.slnx` job so the verification in this document is reproducible by someone
+  else, and, if the binaries should be reproducible too, a tagged release job
+  that runs the publish and packaging commands recorded above.
+- **G6 — data hygiene at tag time. CLOSED for `v1.0.0`.** `uam.db`,
   `uam.db-shm`, `uam.db-wal`, `docs/research/v0.4-pilot-gains.json` and
-  `imports/*.json` are untracked, and that no participant-level data is in the
-  tree or the tag.
+  `imports/*.json` are all git-ignored and untracked, and the tagged tree
+  contains no participant-level data. Re-check at every later tag.
 
 Recommended but not blocking a pre-1.0 tag:
 
@@ -161,9 +217,11 @@ Recommended but not blocking a pre-1.0 tag:
    `Directory.Build.props` and the CLI banner. The v0.4 study remains an
    unregistered draft inside that release; the v0.5 input-sandbox roadmap item
    is delivered as the platform-neutral `UAM.Input` layer, with no OS hook.
-2. **Whether binaries ship at all.** Framework-dependent publish works; an
-   installer and code signing do not exist and are declared out of scope. The
-   verdict above says do not distribute binaries before G3-G5 close.
+2. **Whether binaries ship at all. DECIDED: they ship, unsigned.** A Windows
+   x64 `.exe` and a Debian `amd64` `.deb` are published on the v1.0.0 release,
+   built from the tag and checksum-matched after download. Code signing, macOS
+   packaging and auto-update remain out of scope; G3-G5 were still open when
+   they were published.
 3. **Whether research tooling ships in the same artifact.** It is a separate
    executable with enforced architecture isolation, which makes splitting it a
    packaging decision rather than a code change.
@@ -185,6 +243,10 @@ Recommended but not blocking a pre-1.0 tag:
 - Performance was not measured at all.
 - The dependency advisor and vulnerability data reflect the NuGet feed on
   2026-12-05.
+- The published artifacts were only smoke-checked: the Windows `.exe` was never
+  executed (it was cross-published on Linux), the `.deb` was launched under Xvfb
+  without a GUI review, and no upgrade from an earlier installed version was
+  attempted.
 
 ## Changes made during this review
 
@@ -200,6 +262,14 @@ Recommended but not blocking a pre-1.0 tag:
   the directional-bias-map change, reconciled the README/release-notes
   conflicts, and updated this review's scope, verdict, counts, gates and
   decisions for the merged release.
+- (Packaging and publication pass, 2026-12-06) Published
+  `UAM-1.0.0-win-x64.exe` and `uam_1.0.0_amd64.deb` on the `v1.0.0` release,
+  recorded their sizes and SHA-256 digests, added the
+  [Published v1.0.0 artifacts](#published-v100-artifacts) section with its
+  verification and non-verification lists, re-scored the Packaging row, closed
+  G6 for this tag, moved G2 to *partly closed*, and restated G3-G5 as the open
+  gates. The README's "installers are out of scope" claim was replaced with
+  download and install instructions.
 
-Nothing was pushed, tagged or published. No safeguard was removed and no
-behaviour was changed by this refresh.
+A tag and two binaries are now published; the source tree was not otherwise
+changed. No safeguard was removed and no behaviour was changed by this refresh.
