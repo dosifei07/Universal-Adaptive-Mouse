@@ -7,6 +7,9 @@
   next launch opens a window with the report's path, so a crash is findable when
   the app was started from a desktop entry and nothing reaches a console. The
   report holds the exception, the app version and the host's OS and runtime.
+- Both desktop artifacts carry the change: `UAM-1.0.1-win-x64.exe` and
+  `uam_1.0.1_amd64.deb` are built from the `v1.0.1` tag, with the same packaging
+  as 1.0.0.
 - The input-transformation card states that only cursor-based input is affected
   and that injected movement is visible to anti-cheat software.
 - 721 automated tests: 77 engine, 2 CLI, 506 desktop, 120 research, 16 input.
