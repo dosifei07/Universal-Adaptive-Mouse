@@ -1,5 +1,19 @@
 # Release notes
 
+## v1.0.2 — the approval and profile buttons re-enable themselves
+
+- Confirm approval no longer stays unclickable after Begin approval. The
+  Optimization page announced the commands' availability but not the flags its
+  buttons bind their `IsEnabled` to, so those buttons kept the disabled state
+  they had when the page first opened. A pending recommendation can be approved
+  again whatever produced it, including a UAM Lab session, and Begin approval,
+  Reject, Generate recommendation and Customize gains follow the same change.
+- Game Profiles had the same defect; Edit, Save and Export now refresh with the
+  selection and the editors instead of staying as they were on first show.
+- Both desktop artifacts are built from the `v1.0.2` tag with the 1.0.0
+  packaging.
+- 725 automated tests: 77 engine, 2 CLI, 510 desktop, 120 research, 16 input.
+
 ## v1.0.1 — crash reporting
 
 - An unhandled exception or an unobserved task failure now writes a small

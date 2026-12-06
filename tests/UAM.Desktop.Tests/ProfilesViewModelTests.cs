@@ -115,6 +115,37 @@ public sealed class ProfilesViewModelTests
         Assert.Empty(service.ExportCalls);
     }
 
+    [Fact]
+    public async Task SelectingAProfile_AnnouncesThatEditingAndExportBecameAvailable()
+    {
+        var (vm, _) = Create(Samples.Approved("p1", "valorant"));
+        await vm.RefreshAsync();
+
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, args) => changed.Add(args.PropertyName);
+
+        vm.SelectedProfile = vm.Profiles[0];
+
+        Assert.True(vm.CanBeginEdit);
+        Assert.True(vm.CanExport);
+        Assert.Contains(nameof(vm.CanBeginEdit), changed);
+        Assert.Contains(nameof(vm.CanExport), changed);
+    }
+
+    [Fact]
+    public async Task ChangingAGain_AnnouncesThatSaveBecameAvailable()
+    {
+        var (vm, _) = await Editing();
+
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, args) => changed.Add(args.PropertyName);
+
+        vm.EditDirectionalGains[0].Gain = 0.97;
+
+        Assert.True(vm.CanSaveEdit);
+        Assert.Contains(nameof(vm.CanSaveEdit), changed);
+    }
+
     // ---- Editing -----------------------------------------------------
 
     private static async Task<(ProfilesViewModel Vm, FakeProfileService Service)> Editing()

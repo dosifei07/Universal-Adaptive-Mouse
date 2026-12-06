@@ -328,6 +328,45 @@ public sealed class OptimizationViewModelTests
     }
 
     [Fact]
+    public async Task BeginApproval_AnnouncesThatConfirmingBecamePossible()
+    {
+        var (vm, _, _) = Create(Samples.Stored("rec_1"));
+        await vm.RefreshAsync();
+        vm.SelectedRecommendation = Item(vm, "rec_1");
+
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, args) => changed.Add(args.PropertyName);
+
+        vm.BeginApproval();
+
+        // The Confirm approval button's IsEnabled binding only follows the
+        // property when it is announced; the command alone is not enough.
+        Assert.True(vm.CanConfirmApproval);
+        Assert.Contains(nameof(vm.CanConfirmApproval), changed);
+        Assert.Contains(nameof(vm.CanBeginApproval), changed);
+
+        vm.CancelApproval();
+
+        Assert.False(vm.CanConfirmApproval);
+        Assert.Contains(nameof(vm.CanConfirmApproval), changed);
+    }
+
+    [Fact]
+    public async Task Selecting_AnnouncesThatApprovalCanBegin()
+    {
+        var (vm, _, _) = Create(Samples.Stored("rec_1"));
+        await vm.RefreshAsync();
+
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, args) => changed.Add(args.PropertyName);
+
+        vm.SelectedRecommendation = Item(vm, "rec_1");
+
+        Assert.True(vm.CanBeginApproval);
+        Assert.Contains(nameof(vm.CanBeginApproval), changed);
+    }
+
+    [Fact]
     public async Task DoubleConfirm_SubmitsOnlyOnce()
     {
         var (vm, service, _) = Create(Samples.Stored("rec_1"));

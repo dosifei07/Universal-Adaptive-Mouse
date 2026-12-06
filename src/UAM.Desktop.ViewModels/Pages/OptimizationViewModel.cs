@@ -573,6 +573,16 @@ public sealed class OptimizationViewModel : PageViewModelBase
 
     private void UpdateCommands()
     {
+        // The view binds these buttons' IsEnabled to the flags as well as their
+        // commands, and a binding only refreshes when its own property is
+        // announced. Without this the Confirm approval button keeps the disabled
+        // state it had when the page was first shown.
+        OnPropertyChanged(nameof(CanGenerate));
+        OnPropertyChanged(nameof(CanCustomizeGains));
+        OnPropertyChanged(nameof(CanBeginApproval));
+        OnPropertyChanged(nameof(CanConfirmApproval));
+        OnPropertyChanged(nameof(CanReject));
+
         RefreshCommand.RaiseCanExecuteChanged();
         GenerateCommand.RaiseCanExecuteChanged();
         BeginApprovalCommand.RaiseCanExecuteChanged();

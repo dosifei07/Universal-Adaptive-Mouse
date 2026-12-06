@@ -380,6 +380,14 @@ public sealed class ProfilesViewModel : PageViewModelBase
 
     private void UpdateCommands()
     {
+        // The view binds these buttons' IsEnabled to the flags as well as their
+        // commands, and a binding only refreshes when its own property is
+        // announced. Without this a button keeps the state it had when the page
+        // was first shown.
+        OnPropertyChanged(nameof(CanBeginEdit));
+        OnPropertyChanged(nameof(CanSaveEdit));
+        OnPropertyChanged(nameof(CanExport));
+
         RefreshCommand.RaiseCanExecuteChanged();
         BeginEditCommand.RaiseCanExecuteChanged();
         SaveEditCommand.RaiseCanExecuteChanged();
