@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\UAM.Core\UAM.Core.csproj" />
+    <ProjectReference Include="..\UAM.AimlabsExperimental\UAM.AimlabsExperimental.csproj" />
     <ProjectReference Include="..\UAM.Analytics\UAM.Analytics.csproj" />
     <ProjectReference Include="..\UAM.Application\UAM.Application.csproj" />
     <ProjectReference Include="..\UAM.Data\UAM.Data.csproj" />

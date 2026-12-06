@@ -111,13 +111,12 @@ What exists in the repository today:
   9 and 15, `research/analysis/simulate.py` for the pre-registration
   simulation, and committed synthetic fixtures with known, zero and
   negative-control effects.
-- **Aimlabs replay research decoder**: `UAM.Research aimlabs-replay` scans a
-  replay for its packed float32 camera/target/scalar streams, reports unknown
-  byte ranges and tests target endpoints against the camera orientation. It can
-  write a structural report and a best-effort research document. The research
-  document is not canonical: shot events, hit flags and signed endpoint error
-  are undecoded. Experimental Mode can admit a canonical Aimlabs document, but
-  it never converts replay movement into outcomes. See
+- **Aimlabs replay decoder**: `UAM.Research aimlabs-replay` decodes the raw Avro
+  gameplay record (schemas 2.0 and 2.1), with a structural packed-array scan as
+  a warned fallback. It reports camera/target streams, decoded targets and
+  events, companion statistics, target endpoints and unknown byte ranges. A
+  removable experimental module can turn recorded hit/miss outcome events into
+  canonical training rows while Experimental Mode is enabled. See
   [`docs/research/aimlabs-replay.md`](docs/research/aimlabs-replay.md).
 
 ### Safeguards
@@ -214,9 +213,11 @@ While enabled, `ExperimentalProviderImportPolicy` admits Aimlabs canonical
 documents, and `ExperimentalModeAuthorizationStore` derives an audited
 `CanonicalTrainingImport` grant for Aimlabs from the baseline record. It never
 admits a `NotPermitted` provider, never rewrites the registry, and never
-connects to Aimlabs. Replay decoding still produces a research document rather
-than a canonical training document because shot events, hit flags and signed
-endpoint error are undecoded.
+connects to Aimlabs. The removable `UAM.AimlabsExperimental` module can also
+turn a local replay's recorded hit/miss outcome events and camera movement into
+canonical rows; those rows still pass the ordinary import validation,
+provenance and idempotency checks. The CLI research document remains research
+only.
 
 Read [`docs/experimental-mode.md`](docs/experimental-mode.md) for the gate
 sequence and failure behaviour.
@@ -408,13 +409,12 @@ UAM.Research --help
   `--thresholds`. Without a marker it refuses to run unless
   `--allow-unverified` is passed, and the report is marked `UNVERIFIED`. Exit
   codes: `0` passed or ungated, `2` a gate failed, `1` usage or input error.
-- `aimlabs-replay` scans an Aimlabs `.avro` replay for packed float32 arrays,
-  groups the `(time[], value[])` pairs, classifies camera/target/scalar streams,
-  reports byte ranges it cannot map, and tests target endpoints against the
-  camera orientation. `--report` writes the structural report and `--document`
-  writes a best-effort research document. The CLI never imports it; Experimental
-  Mode in the desktop app admits a canonical Aimlabs document only, and replay
-  outcomes remain undecoded.
+- `aimlabs-replay` decodes an Aimlabs `.avro` replay against the client schema
+  (2.0 or 2.1) and, when that fails, falls back to the structural packed-array
+  scan with a warning. `--report` writes the decoded gameplay, movement,
+  derived trials and warnings; `--document` writes a research document. The CLI
+  never imports it. The desktop's gated `UAM.AimlabsExperimental` module is the
+  path that turns recorded replay outcomes into canonical training rows.
 
 ---
 
@@ -567,8 +567,9 @@ through legitimate telemetry or supported integration points:
 The analytics layer is deliberately provider-neutral so a second data source can
 be added without making Aimlabs a hard dependency.
 
-The current replay decoder and its limitations are documented in
-[`docs/research/aimlabs-replay.md`](docs/research/aimlabs-replay.md). It recovers
-camera orientation and target tracks for research; shot events, hit flags and
-signed endpoint error are not decoded yet, so Aimlabs data stays outside the
-import path.
+The current replay decoder and its experimental training path are documented in
+[`docs/research/aimlabs-replay.md`](docs/research/aimlabs-replay.md). It now
+decodes the client schema, so recorded hit/miss outcomes, target size and camera
+movement are available. A removable, Experimental-Mode-gated module turns them
+into canonical rows through the ordinary import pipeline; the CLI research
+document remains research only.

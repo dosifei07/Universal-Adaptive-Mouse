@@ -608,6 +608,33 @@ public static class ResearchApplication
             $"in {report.UnknownRanges.Count} range(s)");
         Console.WriteLine($"Movement samples:{report.Movement.Count}");
 
+        if (report.Gameplay is { } gameplay)
+        {
+            Console.WriteLine(
+                $"Gameplay schema: {gameplay.SchemaVersion} " +
+                $"({gameplay.Targets.Count} target(s), " +
+                $"{gameplay.Events.Count} event(s))");
+            Console.WriteLine(
+                $"Outcome events:  " +
+                $"{gameplay.Events.Count(x => x.Type == AimlabsEventType.TargetHit)} hit, " +
+                $"{gameplay.Events.Count(x => x.Type == AimlabsEventType.TargetMiss)} miss, " +
+                $"{gameplay.Events.Count(x => x.Type == AimlabsEventType.TargetKill)} kill");
+        }
+
+        if (report.TrainingTrials.Count > 0)
+        {
+            Console.WriteLine(
+                $"Derived trials:  {report.TrainingTrials.Count} " +
+                $"({report.TrainingTrials.Count(x => x.IsHit)} hit, " +
+                $"{report.TrainingTrials.Count(x => !x.IsHit)} miss)");
+
+            foreach (var source in report.TrainingTrials
+                         .GroupBy(x => x.TrialSource, StringComparer.Ordinal))
+            {
+                Console.WriteLine($"  source:        {source.Key} ({source.Count()})");
+            }
+        }
+
         if (report.TrackFit is { } fit)
         {
             Console.WriteLine();
@@ -1100,15 +1127,16 @@ public static class ResearchApplication
             only from --thresholds. Without it the report is ungated.
             Exit codes: 0 passed or ungated, 2 a gate failed, 1 usage error.
 
-            aimlabs-replay scans an Aimlabs replay for packed float32 arrays,
-            classifies the camera and target-track (time[], vec3[]) pairs,
-            tests target endpoints against the camera stream, and reports
-            byte ranges it cannot map. --report writes the structural report;
-            --document writes a research document with replay-relative times
-            and explicitly unknown hit, signed-error and trial values. It is
-            never imported, because outcomes and signed error are undecoded;
-            the desktop Experimental Mode only admits a canonical Aimlabs
-            document, never this research document.
+            aimlabs-replay decodes the raw Avro gameplay record when it matches
+            the published 2.0/2.1 schema, otherwise it scans packed float32
+            arrays and classifies camera and target-track (time[], vec3[]) pairs.
+            --report writes the structural report; --document writes one row
+            per movement sample with replay-relative times and explicitly
+            unknown per-sample hit, signed-error and trial values. Decoded
+            hit/miss outcomes, target geometry and derived trials appear in
+            the report. The research document is never imported; the desktop
+            Experimental Mode builds its own training document from the decoded
+            replay.
             """);
     }
 

@@ -262,6 +262,72 @@ public sealed record AimlabsTrackFitResult
                 : "Poor fit. The last target sample is probably not a kill/end-of-track aim point.";
 }
 
+/// <summary>
+/// One experimental training trial. With a decoded gameplay schema it comes
+/// from a recorded hit/miss outcome event and carries that hit flag. Without
+/// one it falls back to a target-track endpoint from a plausible track fit, in
+/// which case hit is an angular-error heuristic; <see cref="TrialSource"/>
+/// records which path was used.
+/// </summary>
+public sealed record AimlabsDerivedTrial
+{
+    public required int TargetIndex { get; init; }
+
+    /// <summary>
+    /// Decoded target id when the trial came from a schema event, otherwise
+    /// null. Never fabricated for structural tracks.
+    /// </summary>
+    public int? TargetId { get; init; }
+
+    /// <summary>
+    /// Where the trial came from. Event-backed values name the decoded event;
+    /// structural fallbacks say so explicitly.
+    /// </summary>
+    public string TrialSource { get; init; } = "target-track-endpoint";
+
+    public required double StartTimeSeconds { get; init; }
+
+    public required double EndTimeSeconds { get; init; }
+
+    /// <summary>Movement direction at the endpoint, degrees counter-clockwise from +X.</summary>
+    public required double DirectionDegrees { get; init; }
+
+    public required double AngularSpeedDegreesPerSecond { get; init; }
+
+    /// <summary>Signed angular endpoint error; positive means overshoot.</summary>
+    public required double SignedEndpointErrorDegrees { get; init; }
+
+    public required double AbsoluteEndpointErrorDegrees { get; init; }
+
+    /// <summary>
+    /// Angular radius of the target body at the endpoint, from its decoded
+    /// scaling. Zero when the target size is unknown. It is reported so a
+    /// reader can see whether the recorded outcome agrees with the geometry;
+    /// it is not used to invent a hit or miss.
+    /// </summary>
+    public double TargetAngularRadiusDegrees { get; init; }
+
+    /// <summary>Target angular distance at the start of its track, used to normalise error.</summary>
+    public required double InitialAngularDistanceDegrees { get; init; }
+
+    public required double AcquisitionTimeMs { get; init; }
+
+    /// <summary>Heuristic: absolute endpoint error within the hit tolerance.</summary>
+    public required bool IsHit { get; init; }
+
+    /// <summary>
+    /// Signed endpoint error divided by the initial target angular distance,
+    /// clamped to the canonical validator's range.
+    /// </summary>
+    public double SignedErrorRatio =>
+        InitialAngularDistanceDegrees <= 0
+            ? 0
+            : Math.Clamp(
+                SignedEndpointErrorDegrees / InitialAngularDistanceDegrees,
+                -2,
+                2);
+}
+
 public sealed record AimlabsSessionMetadata
 {
     /// <summary>The complete companion JSON, preserved unchanged.</summary>
@@ -281,15 +347,40 @@ public sealed record AimlabsSessionMetadata
         "taskdurationsec",
         "taskdurationseconds");
 
-    public double? Accuracy => FindNumber("accuracy");
+    /// <summary>
+    /// Session start decoded from the companion <c>startedAt</c> epoch
+    /// milliseconds, when the manifest provides it.
+    /// </summary>
+    public DateTimeOffset? StartedAtUtc
+    {
+        get
+        {
+            if (!Numbers.TryGetValue(Normalize("startedAt"), out var value) ||
+                !double.IsFinite(value) ||
+                value <= 0 ||
+                value > DateTimeOffset.MaxValue.ToUnixTimeMilliseconds())
+            {
+                return null;
+            }
+
+            return DateTimeOffset.FromUnixTimeMilliseconds((long)value);
+        }
+    }
+
+    public double? Accuracy => FindNumber(
+        "accuracy",
+        "acctotal",
+        "accuracytotal");
 
     public double? Shots => FindNumber(
         "shots",
+        "shotstotal",
         "recordedshotsstatistic",
         "recordedshots");
 
     public double? Hits => FindNumber(
         "hits",
+        "hitstotal",
         "recordedhitsstatistic",
         "recordedhits");
 
@@ -297,11 +388,13 @@ public sealed record AimlabsSessionMetadata
 
     public double? Misses => FindNumber(
         "misses",
+        "missestotal",
         "recordedmissesstatistic",
         "recordedmisses");
 
     public double? Targets => FindNumber(
         "targets",
+        "targetstotal",
         "targetcount",
         "totaltargets",
         "totaltargetsstatistic");
@@ -708,9 +801,22 @@ public sealed record AimlabsReplayReport
 
     public AimlabsTrackFitResult? TrackFit { get; init; }
 
+    /// <summary>
+    /// Semantic gameplay record when the replay decoded against the declared
+    /// schema. Null when only the structural scan succeeded.
+    /// </summary>
+    public AimlabsGameplayData? Gameplay { get; init; }
+
     public AimlabsSessionMetadata? Metadata { get; init; }
 
     public required IReadOnlyList<AimlabsMovementSample> Movement { get; init; }
+
+    /// <summary>
+    /// Experimental trials derived from decoded outcome events, or from a
+    /// plausible track fit when the schema did not decode. Empty when the
+    /// replay does not support an honest reconstruction.
+    /// </summary>
+    public IReadOnlyList<AimlabsDerivedTrial> TrainingTrials { get; init; } = [];
 
     public required IReadOnlyList<string> Warnings { get; init; }
 }

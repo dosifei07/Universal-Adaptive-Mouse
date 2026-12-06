@@ -178,15 +178,52 @@ public sealed class AimlabsReplayTests : IDisposable
     }
 
     [Fact]
-    public void Converter_RefusesToFabricateACanonicalTrainingDocument()
+    public void Converter_DerivesExperimentalTrainingTrialsFromAPlausibleFit()
+    {
+        var report = AimlabsReplayDecoder.ReadFile(WriteFixture());
+        var start = new DateTime(2026, 3, 4, 5, 6, 7, DateTimeKind.Utc);
+
+        Assert.Equal(6, report.TrainingTrials.Count);
+
+        var document = AimlabsReplayConverter.ToTrainingDocument(
+            report,
+            new AimlabsReplayConversionOptions { StartUtc = start });
+
+        Assert.Equal(ProviderRegistry.Aimlabs, document.Provider);
+        Assert.Equal(
+            AimlabsReplayConverter.TrainingCaptureMethod,
+            document.CaptureMethod);
+        Assert.Equal(6, document.Observations.Count);
+        Assert.All(document.Observations, observation =>
+        {
+            Assert.Equal(ProviderRegistry.Aimlabs, observation.GameId);
+            Assert.Equal(StudyCondition.A, observation.Condition);
+            Assert.Equal(StudyPhase.Calibration, observation.StudyPhase);
+            Assert.True(observation.TimestampUtc >= start);
+            Assert.True(observation.AcquisitionTimeMs > 0);
+            Assert.InRange(observation.SignedErrorRatio, -2, 2);
+            Assert.InRange(observation.SpeedPixelsPerSecond, 0, double.MaxValue);
+        });
+
+        Assert.NotNull(document.Capture);
+        Assert.Contains(
+            "endpoint",
+            document.Capture.Value
+                .GetProperty("trainingDerivation")
+                .GetString(),
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Converter_RefusesTrainingWithoutAnExplicitSessionStart()
     {
         var report = AimlabsReplayDecoder.ReadFile(WriteFixture());
 
         var exception = Assert.Throws<InvalidOperationException>(
             () => AimlabsReplayConverter.ToTrainingDocument(report));
 
-        Assert.Contains("hit/miss", exception.Message);
-        Assert.Contains("ToResearchDocument", exception.Message);
+        Assert.Contains("session start", exception.Message);
+        Assert.Contains("never invents", exception.Message);
     }
 
     [Fact]

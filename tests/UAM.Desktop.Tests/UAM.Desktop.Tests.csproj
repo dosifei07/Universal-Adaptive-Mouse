@@ -28,6 +28,7 @@
     <ProjectReference Include="..\..\src\UAM.Core\UAM.Core.csproj" />
     <ProjectReference Include="..\..\src\UAM.Data\UAM.Data.csproj" />
     <ProjectReference Include="..\..\src\UAM.Application\UAM.Application.csproj" />
+    <ProjectReference Include="..\..\src\UAM.AimlabsExperimental\UAM.AimlabsExperimental.csproj" />
     <ProjectReference Include="..\..\src\UAM.Desktop.Shared\UAM.Desktop.Shared.csproj" />
     <ProjectReference Include="..\..\src\UAM.Desktop.ViewModels\UAM.Desktop.ViewModels.csproj" />
     <ProjectReference Include="..\..\src\UAM.Desktop\UAM.Desktop.csproj" />

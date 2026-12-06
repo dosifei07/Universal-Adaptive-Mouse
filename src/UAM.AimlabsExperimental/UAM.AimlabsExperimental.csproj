@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Removable Aimlabs experimental module. The application references this
+    project only from the composition root (and the research CLI). Deleting
+    this project and the one composition call reverts the app to the stable
+    no-op fallback without touching the core training pipeline.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\UAM.Core\UAM.Core.csproj" />
+    <ProjectReference Include="..\UAM.Application\UAM.Application.csproj" />
+    <ProjectReference Include="..\UAM.Analytics\UAM.Analytics.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+</Project>
