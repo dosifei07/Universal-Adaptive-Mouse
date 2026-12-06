@@ -69,36 +69,36 @@ Deliberately not included yet:
 - Automatic Aimlabs service integration (replay research and an explicit
   experimental import gate only).
 - Anti-cheat-sensitive game integrations.
-- Code signing (the v1.0.1 binaries are unsigned), auto-update, and macOS packages.
+- Code signing (the v1.0.2 binaries are unsigned), auto-update, and macOS packages.
 
 ---
 
-## Download and install (v1.0.1)
+## Download and install (v1.0.2)
 
-The v1.0.1 desktop binaries are published at
-**[github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.0.1](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.0.1)**:
+The v1.0.2 desktop binaries are published at
+**[github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.0.2](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.0.2)**:
 
 | Platform | Asset | Size |
 | --- | --- | --- |
-| Windows 10/11 x64 | `UAM-1.0.1-win-x64.exe` | 51 MB |
-| Linux x64 (Debian/Ubuntu/Kali) | `uam_1.0.1_amd64.deb` | 35 MB |
+| Windows 10/11 x64 | `UAM-1.0.2-win-x64.exe` | 51 MB |
+| Linux x64 (Debian/Ubuntu/Kali) | `uam_1.0.2_amd64.deb` | 35 MB |
 
-v1.0.1 adds crash reporting on both platforms: an unhandled error or an
-unobserved task failure writes a small report under `UAM/crash` in local
-application data, and the next launch opens a window holding the report's path.
-Nothing else changed; see [`docs/release-notes.md`](docs/release-notes.md).
+v1.0.2 fixes the Optimization and Game Profiles buttons that stayed disabled
+after their state changed, which blocked approval of a pending recommendation;
+v1.0.1 added crash reporting, where the next launch shows the path of the
+report a crash left behind. See [`docs/release-notes.md`](docs/release-notes.md).
 
 Both are self-contained: the .NET 10 runtime is bundled, so no SDK is needed to
 run them. `SHA256SUMS.txt` ships beside them and checks out on the published
 files:
 
 ```bash
-sha256sum -c SHA256SUMS.txt   # b5e4c30a… UAM-1.0.1-win-x64.exe, e7e8e630… uam_1.0.1_amd64.deb
+sha256sum -c SHA256SUMS.txt   # 29cbef5f… UAM-1.0.2-win-x64.exe, e03c6f3a… uam_1.0.2_amd64.deb
 ```
 
 ### Windows
 
-Download `UAM-1.0.1-win-x64.exe` and run it. It is an unsigned single-file
+Download `UAM-1.0.2-win-x64.exe` and run it. It is an unsigned single-file
 build, so SmartScreen shows a warning; there is no signing certificate to
 verify. The app uses relative paths for local state, so start it from a folder
 you can write to: `uam.db`, `uam-experimental.json` and `imports/` are created
@@ -108,8 +108,8 @@ in the working directory (for a shortcut, its *Start in* folder), not in
 ### Linux (Debian/Ubuntu/Kali)
 
 ```bash
-sudo apt install ./uam_1.0.1_amd64.deb
-# or: sudo dpkg -i ./uam_1.0.1_amd64.deb
+sudo apt install ./uam_1.0.2_amd64.deb
+# or: sudo dpkg -i ./uam_1.0.2_amd64.deb
 
 uam                # or launch "Universal Adaptive Mouse" from the menu
 ```
@@ -129,7 +129,7 @@ it up first if you want to keep your sessions.
 No macOS build is published. The binaries are **unsigned** and have no
 auto-update. The CLI (`UAM.Cli`) and the research tools (`UAM.Research`) are not
 packaged; build them from source as described below. Both artifacts were built
-from the `v1.0.1` tag (`83e0839`); see
+from the `v1.0.2` tag (`7552ef5`); see
 [`docs/release-readiness.md`](docs/release-readiness.md) for what was verified
 and which release gates (licence, CI) are still open.
 
