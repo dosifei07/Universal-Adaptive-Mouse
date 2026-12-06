@@ -50,6 +50,7 @@ public static class AimlabsReplayDecoder
         AimlabsReplayDecodeOptions? options = null)
     {
         var settings = options ?? new AimlabsReplayDecodeOptions();
+        var gameplay = AimlabsGameplayReader.TryRead(data, out var gameplayError);
         var arrays = ScanArrays(data, settings);
         var series = FindSeries(arrays, settings, data.Length);
         var warnings = new List<string>();
@@ -88,9 +89,60 @@ public static class AimlabsReplayDecoder
         }
 
         var yawColumn = fit?.YawColumn ?? 0;
-        var movement = camera is null
-            ? []
-            : ExtractMovement(camera, yawColumn);
+        IReadOnlyList<AimlabsMovementSample> movement;
+        IReadOnlyList<AimlabsDerivedTrial> trainingTrials;
+
+        if (gameplay is not null)
+        {
+            // The declared schema gives camera, target and event semantics
+            // directly. Prefer it over shape-based interpretation: hit/miss
+            // outcomes then come from recorded events, not a heuristic.
+            warnings.RemoveAll(x =>
+                x.StartsWith("Only ", StringComparison.Ordinal) &&
+                x.Contains("candidate target track", StringComparison.Ordinal));
+            warnings.RemoveAll(x =>
+                x.StartsWith(
+                    "No (time[], vec3[]) target tracks",
+                    StringComparison.Ordinal));
+            warnings.Add(
+                $"Schema v{gameplay.SchemaVersion} gameplay record decoded: " +
+                $"{gameplay.Targets.Count} target(s), " +
+                $"{gameplay.Events.Count} event(s), " +
+                $"{gameplay.Player.Rotation.Keys.Count} camera sample(s). " +
+                "Camera, target and event meanings come from the declared " +
+                "record fields, not from byte-shape inference.");
+
+            movement = AimlabsGameplayMovement.Extract(gameplay.Player.Rotation);
+
+            trainingTrials = AimlabsGameplayTrainingDeriver.Derive(
+                gameplay,
+                warnings);
+        }
+        else
+        {
+            movement = camera is null
+                ? []
+                : ExtractMovement(camera, yawColumn);
+
+            trainingTrials = [];
+
+            if (settings.RunTrackFit && camera is not null && fit is not null)
+            {
+                trainingTrials = AimlabsReplayTrainingDeriver.Derive(
+                    camera,
+                    targets,
+                    fit,
+                    warnings);
+            }
+
+            if (gameplayError is not null)
+            {
+                warnings.Add(
+                    "The declared Aimlabs gameplay schema did not decode (" +
+                    gameplayError +
+                    "); fell back to the structural scanner.");
+            }
+        }
 
         var cameraOffset = camera?.Time.Offset;
         var targetOffsets = targets
@@ -119,8 +171,10 @@ public static class AimlabsReplayDecoder
             ScalarSeries = scalars.Select(SummarizeSeries).ToList(),
             UnknownRanges = unknownRanges,
             TrackFit = fit,
+            Gameplay = gameplay,
             Metadata = metadata,
             Movement = movement,
+            TrainingTrials = trainingTrials,
             Warnings = warnings
         };
 

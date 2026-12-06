@@ -13,8 +13,10 @@ has its own authorization record and independent scopes; see
 - Aimlabs remains `Research` / `PermissionRequested` and has no granted scope
   by default. Its replay tooling writes research reports/documents for
   inspection only. The desktop Experimental Mode is a separate, explicit local
-  opt-in for canonical Aimlabs documents; it does not change the registry or
-  make replay research output canonical.
+  opt-in for canonical Aimlabs data; a removable experimental module there can
+  turn recorded replay outcomes and camera movement into canonical rows through
+  the ordinary import path. It does not change the registry or make the CLI
+  research document canonical.
 - KovaaK's remains `NotEstablished`, which is neither a denial nor a request.
 - Research collection, local storage, automated extraction, canonical import
   and redistribution are separate scopes. A grant for one does not grant

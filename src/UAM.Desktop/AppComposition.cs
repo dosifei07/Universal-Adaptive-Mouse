@@ -34,10 +34,13 @@ internal static class AppComposition
             // Settings page reports the failure when it is opened.
         }
 
-        var authorizations = new ExperimentalModeAuthorizationStore(
-            CodeDefinedProviderAuthorizationStore.Instance,
-            experimentalMode);
-        var importPolicy = new ExperimentalProviderImportPolicy(experimentalMode);
+        // The removable module owns the Aimlabs import policy, authorization
+        // override and the single canonical import service. The stable fallback
+        // exposes the same interfaces with default policy and no Aimlabs code.
+        var aimlabs = AimlabsExperimentalComposition.Create(
+            experimentalMode,
+            storeFactory);
+        var authorizations = aimlabs.AuthorizationStore;
 
         var analysisService = new AnalysisService(storeFactory, options);
         var dashboardService = new DashboardService(storeFactory, options);
@@ -47,10 +50,7 @@ internal static class AppComposition
             analysisService,
             options);
         var profileService = new ProfileService(storeFactory, options);
-        var importService = new ImportService(
-            storeFactory,
-            authorizations,
-            importPolicy: importPolicy);
+        var importService = aimlabs.ImportService;
         var healthService = new ProviderHealthService(
             storeFactory,
             authorizations);

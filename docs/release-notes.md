@@ -1,5 +1,30 @@
 # Release notes
 
+## Unreleased — Aimlabs replay training derivation
+
+- Added a removable `UAM.AimlabsExperimental` module behind the existing
+  Experimental Mode + Aimlabs acknowledgement gate. It turns a local replay into
+  a canonical `TrainingDocument` and imports it through the normal
+  `ImportService` validation, provenance and idempotency path.
+- Added schema-aware decoding for the raw Avro gameplay record (client schemas
+  2.0 and 2.1). The structural packed-array scan remains as a warned fallback.
+- Trials now come from the replay's recorded `TARGET_HIT` / `TARGET_MISS`
+  outcome events rather than `PLAYER_SHOT`, because real replays often omit
+  per-shot events while the outcomes are complete.
+- Miss outcomes carry no target id, so they are attributed to the nearest live
+  target, falling back to the nearest already-spawned target. The rule is
+  written into each trial's source and never presented as a decoded id.
+- Target centres and angular radii are reconstructed with the capsule/sphere
+  rule used by Aimlabs' own replay viewer. On 50 real replays recorded hits had
+  a median endpoint error of about 0.6° and a maximum of about 6.4°; misses
+  remain unbounded by design.
+- Tracking modes (roughly 100 Hz outcome samples) are documented separately from
+  discrete click shots.
+- The stable app only sees `IAimlabsExperimentalModule`; replacing
+  `AimlabsExperimentalComposition.Create` with the disabled module removes the
+  whole path.
+- 665 automated tests: 77 engine, 2 CLI, 450 desktop, 120 research and 16 input.
+
 ## Unreleased — dashboard directional bias map
 
 - Added a directional bias map to the Dashboard: the eight directional

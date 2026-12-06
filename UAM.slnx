@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/UAM.AdaptiveEngine/UAM.AdaptiveEngine.csproj" />
+    <Project Path="src/UAM.AimlabsExperimental/UAM.AimlabsExperimental.csproj" />
     <Project Path="src/UAM.Analytics/UAM.Analytics.csproj" />
     <Project Path="src/UAM.Application/UAM.Application.csproj" />
     <Project Path="src/UAM.Cli/UAM.Cli.csproj" />

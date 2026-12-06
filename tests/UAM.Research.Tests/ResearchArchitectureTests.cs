@@ -54,7 +54,13 @@ public sealed class ResearchArchitectureTests
         var references = ProjectReferences(ResearchProjectPath());
 
         Assert.Equal(
-            ["UAM.Analytics", "UAM.Application", "UAM.Core", "UAM.Data"],
+            [
+                "UAM.AimlabsExperimental",
+                "UAM.Analytics",
+                "UAM.Application",
+                "UAM.Core",
+                "UAM.Data"
+            ],
             references.Order(StringComparer.Ordinal).ToArray());
     }
 
