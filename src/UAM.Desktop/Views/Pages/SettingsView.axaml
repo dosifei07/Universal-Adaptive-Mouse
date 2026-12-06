@@ -77,6 +77,8 @@
                                Text="{Binding TransformationPlatformDetail}" />
                     <TextBlock Classes="caption" TextWrapping="Wrap"
                                Text="{Binding TransformationRequirementText}" />
+                    <TextBlock Classes="warning" TextWrapping="Wrap"
+                               Text="Only cursor-based input is affected: applications that read raw device input bypass the hook. Injected movement is visible to anti-cheat software." />
 
                     <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto"
                           RowSpacing="8" ColumnSpacing="10">

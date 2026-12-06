@@ -1,0 +1,26 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="UAM.Desktop.Views.CrashReportWindow"
+        Title="UAM closed unexpectedly"
+        Width="560"
+        SizeToContent="Height"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource AppBackgroundBrush}">
+
+    <StackPanel Margin="26" Spacing="12">
+        <TextBlock Text="The previous run ended with an unhandled error"
+                   FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap" />
+        <TextBlock Classes="muted" TextWrapping="Wrap"
+                   Text="The report holds the error, the app version and this machine's OS and runtime: no session data and no pointer samples." />
+        <TextBlock Classes="caption" Text="REPORT FILE" LetterSpacing="0.6" />
+        <TextBox Name="ReportPathBox"
+                 IsReadOnly="True"
+                 TextWrapping="Wrap"
+                 MaxHeight="110"
+                 Background="{DynamicResource CardBrush}" />
+        <TextBlock Classes="caption" TextWrapping="Wrap"
+                   Text="Select the path to copy it. Closing this window removes the notice; the report file stays on disk." />
+        <Button Content="Close" Classes="primary" HorizontalAlignment="Right"
+                Click="OnClose" />
+    </StackPanel>
+</Window>

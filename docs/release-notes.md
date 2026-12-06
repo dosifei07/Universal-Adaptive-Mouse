@@ -1,5 +1,16 @@
 # Release notes
 
+## v1.0.1 — crash reporting
+
+- An unhandled exception or an unobserved task failure now writes a small
+  report (`UAM/crash/uam-crash-<utc>.txt` under local application data) and the
+  next launch opens a window with the report's path, so a crash is findable when
+  the app was started from a desktop entry and nothing reaches a console. The
+  report holds the exception, the app version and the host's OS and runtime.
+- The input-transformation card states that only cursor-based input is affected
+  and that injected movement is visible to anti-cheat software.
+- 721 automated tests: 77 engine, 2 CLI, 506 desktop, 120 research, 16 input.
+
 ## Unreleased — Aimlabs replay training derivation
 
 - Added a removable `UAM.AimlabsExperimental` module behind the existing

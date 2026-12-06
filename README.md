@@ -60,7 +60,7 @@ Implemented through v0.3:
   [`docs/windows-smoke-test.md`](docs/windows-smoke-test.md).
 - A directional bias map on the Dashboard that projects the eight ring
   estimates into one confidence-weighted vector.
-- 713 automated tests across five test projects, covering the engine,
+- 721 automated tests across five test projects, covering the engine,
 
 Deliberately not included yet:
 
@@ -82,6 +82,11 @@ The v1.0.0 desktop binaries are published at
 | --- | --- | --- |
 | Windows 10/11 x64 | `UAM-1.0.0-win-x64.exe` | 51 MB |
 | Linux x64 (Debian/Ubuntu/Kali) | `uam_1.0.0_amd64.deb` | 35 MB |
+
+**v1.0.1 (Windows only)** is the current Windows build. It adds crash reporting:
+an unhandled error or an unobserved task failure writes a small report under
+`UAM/crash` in local application data, and the next launch opens a window with
+the report's path. Nothing else changed, and the Debian package is still 1.0.0.
 
 Both are self-contained: the .NET 10 runtime is bundled, so no SDK is needed to
 run them. `SHA256SUMS.txt` ships beside them and checks out on the published
@@ -347,8 +352,8 @@ dotnet build
 dotnet test
 ```
 
-`dotnet test UAM.slnx` currently passes 713 tests: 77 in
-`UAM.AdaptiveEngine.Tests`, 2 in `UAM.Cli.Tests`, 498 in
+`dotnet test UAM.slnx` currently passes 721 tests: 77 in
+`UAM.AdaptiveEngine.Tests`, 2 in `UAM.Cli.Tests`, 506 in
 `UAM.Desktop.Tests`, 120 in `UAM.Research.Tests`, and 16 in
 `UAM.Input.Tests`. See [`docs/release-readiness.md`](docs/release-readiness.md)
 for the release review and its remaining open gates.
@@ -618,7 +623,11 @@ docs/
   pointer outside the canvas on its way to Save & import, and a focus change
   after the final target never tag a session. Set `UAM_TRACE` to log capture,
   confinement, tag and save events with UTC timestamps to `~/uam-trace.log`
-  (override with `UAM_TRACE_FILE`); tracing is off by default.
+  (override with `UAM_TRACE_FILE`); tracing is off by default. An unhandled
+  exception or an unobserved task failure always writes a small crash report
+  to `UAM/crash` in the local application data folder. The next launch opens a
+  window with that report's path, so a crash is findable even when the app was
+  started from a desktop entry and nothing reaches a console.
 - The Lab canvas is now a fixed 640 × 640 logical size and plans are generated
   at that size, so the mapping scale is 1.0. The mapping remains as a safety
   net. The physical canvas size is recorded per session; a separate logical size

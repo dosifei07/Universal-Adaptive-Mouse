@@ -365,9 +365,7 @@ public sealed class SettingsViewModel : PageViewModelBase
     public string TransformationRequirementText =>
         "Windows only. Experimental Mode must be on, the boundary is " +
         "required, and the gains must not both be 1.0. The hook only runs " +
-        "while the named process is in the foreground; applications that read " +
-        "raw device input are not affected, and anti-cheat software may " +
-        "detect injected movement.";
+        "while the named process is in the foreground.";
 
     /// <summary>The only process the transformation may run in.</summary>
     public string TransformationBoundary
