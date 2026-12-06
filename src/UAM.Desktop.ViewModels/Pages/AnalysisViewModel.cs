@@ -25,6 +25,7 @@ public sealed class AnalysisViewModel : PageViewModelBase
     private IReadOnlyList<SpeedEstimateViewModel> _globalSpeeds = SpeedEstimateViewModel.BuildAll(null);
     private IReadOnlyList<SpeedEstimateViewModel> _gameSpeeds = SpeedEstimateViewModel.BuildAll(null);
     private IReadOnlyList<string> _rejectionSummaries = [];
+    private string _gameContextNote = string.Empty;
 
     public AnalysisViewModel(IAnalysisService service)
         : base(PageKey.Analysis)
@@ -65,6 +66,18 @@ public sealed class AnalysisViewModel : PageViewModelBase
     public bool IsEmpty => HasLoaded && !HasData && !HasError;
 
     public bool HasGameData => _result?.GameModel.DirectionalEstimates.Count > 0;
+
+    /// <summary>
+    /// Explains how the global and selected-game sections relate: one game
+    /// means they describe the same observations, several games means the game
+    /// cells carry a delta from the global baseline.
+    /// </summary>
+    public string GameContextNote => _gameContextNote;
+
+    public bool HasGameContextNote => _gameContextNote.Length > 0;
+
+    /// <summary>True when the game ring carries a global baseline to compare with.</summary>
+    public bool HasGameComparison => _gameHeatmap.Any(x => x.HasComparison);
 
     public IReadOnlyList<HeatmapCellViewModel> GlobalHeatmap => _globalHeatmap;
 
@@ -136,8 +149,15 @@ public sealed class AnalysisViewModel : PageViewModelBase
     {
         _result = result;
 
+        // A comparison only makes sense with something to compare against, so
+        // the baseline is supplied only when more than one game is loaded.
+        var hasBaseline = result.AvailableGames.Count > 1 && result.GameId is not null;
+
         _globalHeatmap = HeatmapCellViewModel.BuildRing(result.GlobalModel.DirectionalEstimates);
-        _gameHeatmap = HeatmapCellViewModel.BuildRing(result.GameModel.DirectionalEstimates);
+        _gameHeatmap = HeatmapCellViewModel.BuildRing(
+            result.GameModel.DirectionalEstimates,
+            hasBaseline ? _globalHeatmap : null);
+        _gameContextNote = DescribeGameContext(result, hasBaseline);
         _globalSpeeds = SpeedEstimateViewModel.BuildAll(result.GlobalModel.SpeedEstimates);
         _gameSpeeds = SpeedEstimateViewModel.BuildAll(result.GameModel.SpeedEstimates);
         _rejectionSummaries = SummarizeRejections(result.Rejections);
@@ -160,6 +180,28 @@ public sealed class AnalysisViewModel : PageViewModelBase
 
         OnPropertyChanged(string.Empty);
         GenerateRecommendationCommand.RaiseCanExecuteChanged();
+    }
+
+    private static string DescribeGameContext(AnalysisResult result, bool hasBaseline)
+    {
+        if (!result.HasData || result.GameId is null)
+        {
+            return string.Empty;
+        }
+
+        if (!hasBaseline)
+        {
+            return $"Only {result.GameId} has observations, so the global and " +
+                $"game-specific sections below are computed from the same " +
+                $"{UamFormat.Count(result.TotalObservations)} observations. " +
+                "Import a second game to compare them.";
+        }
+
+        return $"Global pools {UamFormat.Count(result.AvailableGames.Count)} " +
+            $"games ({UamFormat.Count(result.TotalObservations)} observations); " +
+            $"{result.GameId} is compared against that baseline. Each game " +
+            "cell shows its difference from the global estimate in the same " +
+            "direction.";
     }
 
     private static IReadOnlyList<string> SummarizeRejections(

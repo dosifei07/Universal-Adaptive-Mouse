@@ -23,4 +23,10 @@ public sealed record ApprovedProfile
     /// accepting the recommendation verbatim.
     /// </summary>
     public bool IsManuallyEdited { get; init; }
+
+    /// <summary>
+    /// Whether the gains are the recommendation's own or values the user
+    /// supplied. Profiles approved verbatim keep <see cref="ApprovedGainBasis.Recommended"/>.
+    /// </summary>
+    public ApprovedGainBasis GainBasis { get; init; } = ApprovedGainBasis.Recommended;
 }

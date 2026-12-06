@@ -65,6 +65,12 @@
                 </StackPanel>
             </Border>
 
+            <!-- Explains why the two bias sections can look identical. -->
+            <Border Classes="card" IsVisible="{Binding HasGameContextNote}">
+                <TextBlock Classes="muted" TextWrapping="Wrap"
+                           Text="{Binding GameContextNote}" />
+            </Border>
+
             <TextBlock Classes="section" Text="GLOBAL DIRECTIONAL BIAS" />
             <ItemsControl ItemsSource="{Binding GlobalHeatmap}">
                 <ItemsControl.ItemsPanel>
@@ -99,7 +105,7 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <Border Width="148" Height="134" Margin="0,0,10,10" CornerRadius="12"
+                        <Border Width="148" Height="152" Margin="0,0,10,10" CornerRadius="12"
                                 BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="12"
                                 Background="{Binding Converter={StaticResource EstimateBrush}}"
                                 ToolTip.Tip="{Binding ToolTip}">
@@ -109,6 +115,8 @@
                                 <TextBlock Text="{Binding BiasText}" FontSize="12" />
                                 <TextBlock Classes="caption" Text="{Binding ErrorText}" />
                                 <TextBlock Classes="caption" Text="{Binding ConfidenceText}" />
+                                <TextBlock Classes="caption" Text="{Binding ComparisonText}"
+                                           IsVisible="{Binding HasComparison}" />
                             </StackPanel>
                         </Border>
                     </DataTemplate>

@@ -86,7 +86,8 @@ public sealed class ProfileService : IProfileService
             Profile = editedProfile with { UpdatedAtUtc = DateTime.UtcNow },
             ApprovedBy = _options.ApprovedBy,
             ApprovedAtUtc = DateTime.UtcNow,
-            IsManuallyEdited = true
+            IsManuallyEdited = true,
+            GainBasis = ApprovedGainBasis.Custom
         };
 
         await store.SaveApprovedProfileAsync(edited, cancellationToken);

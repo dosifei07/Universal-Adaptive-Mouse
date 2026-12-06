@@ -57,6 +57,8 @@ internal sealed class FakeOptimizationService : IOptimizationService
 
     public List<string> ApproveCalls { get; } = [];
 
+    public List<(string Id, GainOverrides Overrides)> ApproveOverrides { get; } = [];
+
     public List<(string Id, string? Note)> RejectCalls { get; } = [];
 
     public Func<CancellationToken, Task<IReadOnlyList<StoredRecommendation>>>? ListHandler { get; set; }
@@ -97,9 +99,15 @@ internal sealed class FakeOptimizationService : IOptimizationService
 
     public Task<StoredRecommendation> ApproveAsync(
         string recommendationId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        GainOverrides? overrides = null)
     {
         ApproveCalls.Add(recommendationId);
+
+        if (overrides is not null)
+        {
+            ApproveOverrides.Add((recommendationId, overrides));
+        }
 
         if (ApproveFailure is not null)
         {

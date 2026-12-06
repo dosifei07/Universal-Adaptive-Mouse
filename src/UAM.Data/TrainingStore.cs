@@ -162,6 +162,7 @@ public sealed class TrainingStore : IAsyncDisposable
             ("TrainingObservations", "StudyId", "TEXT NULL"),
             ("TrainingObservations", "GainWindowMilliseconds", "REAL NULL"),
             ("TrainingObservations", "ExclusionReason", "TEXT NULL"),
+            ("ApprovedProfiles", "GainBasis", "INTEGER NOT NULL DEFAULT 0"),
             ("TrainingSessions", "ParticipantId", "TEXT NULL"),
             ("TrainingSessions", "StudyId", "TEXT NULL"),
             ("TrainingSessions", "GainWindowMilliseconds", "REAL NULL")
@@ -856,7 +857,8 @@ public sealed class TrainingStore : IAsyncDisposable
             ProfileJson = ProfileJson.Serialize(profile.Profile),
             ApprovedBy = profile.ApprovedBy,
             ApprovedAtUtc = profile.ApprovedAtUtc,
-            IsManuallyEdited = profile.IsManuallyEdited
+            IsManuallyEdited = profile.IsManuallyEdited,
+            GainBasis = profile.GainBasis
         });
 
         await _db.SaveChangesAsync(cancellationToken);
@@ -1064,7 +1066,8 @@ public sealed class TrainingStore : IAsyncDisposable
             Profile = ProfileJson.Deserialize(entity.ProfileJson),
             ApprovedBy = entity.ApprovedBy,
             ApprovedAtUtc = entity.ApprovedAtUtc,
-            IsManuallyEdited = entity.IsManuallyEdited
+            IsManuallyEdited = entity.IsManuallyEdited,
+            GainBasis = entity.GainBasis
         };
     }
 

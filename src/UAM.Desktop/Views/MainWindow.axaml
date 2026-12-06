@@ -36,11 +36,25 @@
                     </StackPanel>
                 </StackPanel>
 
-                <StackPanel DockPanel.Dock="Bottom" Spacing="12" Margin="2,14,2,0">
+                <!--
+                    One status block for every page: the same safety statement,
+                    in the same place, whichever page is open. The theme picker
+                    is compact here so it never crowds this block on a short
+                    window; the Settings page keeps the full picker.
+                -->
+                <StackPanel DockPanel.Dock="Bottom" Spacing="10" Margin="2,12,2,0">
                     <Border Height="1" Background="{DynamicResource DividerBrush}" />
-                    <controls:ThemeSelector />
-                    <TextBlock Classes="caption" TextWrapping="Wrap"
-                               Text="Input is never modified by default. Experimental modes are local opt-ins; recommendations require explicit approval." />
+                    <controls:ThemeSelector Compact="True" />
+                    <Border Background="{DynamicResource AppBackgroundBrush}"
+                            CornerRadius="10" Padding="10,8">
+                        <StackPanel Spacing="3">
+                            <TextBlock Text="SAFETY STATUS"
+                                       FontSize="10" FontWeight="SemiBold" LetterSpacing="0.9"
+                                       Foreground="{DynamicResource TextMutedBrush}" />
+                            <TextBlock Classes="caption" TextWrapping="Wrap"
+                                       Text="No mouse input is intercepted. Input is never modified by default; experimental modes are local opt-ins and every recommendation requires explicit approval." />
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
 
                 <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,14,0,0">

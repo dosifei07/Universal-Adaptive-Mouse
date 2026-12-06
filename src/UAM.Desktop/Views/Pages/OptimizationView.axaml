@@ -62,35 +62,101 @@
                         <TextBlock Classes="muted" TextWrapping="Wrap"
                                    Text="{Binding SelectedRecommendation.Reason}" />
 
-                        <TextBlock Classes="section" Text="PROPOSED DIRECTIONAL GAINS" />
-                        <ItemsControl ItemsSource="{Binding SelectedRecommendation.DirectionalGains}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Grid ColumnDefinitions="160,90,*" Margin="0,2">
-                                        <TextBlock Text="{Binding Label}" />
-                                        <TextBlock Grid.Column="1" Text="{Binding GainText}" />
-                                        <TextBlock Grid.Column="2" Classes="muted" Text="{Binding DeltaText}" />
-                                    </Grid>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Classes="section" Text="PROPOSED DIRECTIONAL GAINS"
+                                       VerticalAlignment="Center" />
+                            <CheckBox Grid.Column="1" Content="Customize gains"
+                                      IsChecked="{Binding IsCustomizingGains, Mode=TwoWay}"
+                                      IsEnabled="{Binding CanCustomizeGains}"
+                                      VerticalAlignment="Center" />
+                        </Grid>
 
-                        <TextBlock Classes="section" Text="PROPOSED SPEED GAINS" />
-                        <ItemsControl ItemsSource="{Binding SelectedRecommendation.SpeedGains}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Grid ColumnDefinitions="160,90,*" Margin="0,2">
-                                        <TextBlock Text="{Binding Label}" />
-                                        <TextBlock Grid.Column="1" Text="{Binding GainText}" />
-                                        <TextBlock Grid.Column="2" Classes="muted" Text="{Binding DeltaText}" />
-                                    </Grid>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                   Text="{Binding CustomGainHint}" />
+
+                        <StackPanel Spacing="10" IsVisible="{Binding ShowsRecommendedGains}">
+                            <ItemsControl ItemsSource="{Binding SelectedRecommendation.DirectionalGains}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid ColumnDefinitions="160,90,*" Margin="0,2">
+                                            <TextBlock Text="{Binding Label}" />
+                                            <TextBlock Grid.Column="1" Text="{Binding GainText}" />
+                                            <TextBlock Grid.Column="2" Classes="muted" Text="{Binding DeltaText}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <TextBlock Classes="section" Text="PROPOSED SPEED GAINS" />
+                            <ItemsControl ItemsSource="{Binding SelectedRecommendation.SpeedGains}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid ColumnDefinitions="160,90,*" Margin="0,2">
+                                            <TextBlock Text="{Binding Label}" />
+                                            <TextBlock Grid.Column="1" Text="{Binding GainText}" />
+                                            <TextBlock Grid.Column="2" Classes="muted" Text="{Binding DeltaText}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+
+                        <!--
+                            Measured and custom values side by side. The
+                            recommendation is never edited in place, so the
+                            telemetry stays visible while the user overrides it.
+                        -->
+                        <StackPanel Spacing="8" IsVisible="{Binding IsCustomizingGains}">
+                            <Grid ColumnDefinitions="150,100,110,*">
+                                <TextBlock Classes="caption" Text="DIRECTION" />
+                                <TextBlock Grid.Column="1" Classes="caption" Text="RECOMMENDED" />
+                                <TextBlock Grid.Column="2" Classes="caption" Text="CHANGE" />
+                                <TextBlock Grid.Column="3" Classes="caption" Text="CUSTOM" />
+                            </Grid>
+                            <ItemsControl ItemsSource="{Binding CustomDirectionalGains}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid ColumnDefinitions="150,100,110,*" Margin="0,2">
+                                            <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="1" Text="{Binding RecommendedText}"
+                                                       VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="2" Classes="muted"
+                                                       Text="{Binding RecommendedDeltaText}"
+                                                       VerticalAlignment="Center" />
+                                            <TextBox Grid.Column="3" Text="{Binding Editor.Gain, Mode=TwoWay}"
+                                                     MinWidth="90" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <TextBlock Classes="caption" Text="SPEED BAND" />
+                            <ItemsControl ItemsSource="{Binding CustomSpeedGains}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid ColumnDefinitions="150,100,110,*" Margin="0,2">
+                                            <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="1" Text="{Binding RecommendedText}"
+                                                       VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="2" Classes="muted"
+                                                       Text="{Binding RecommendedDeltaText}"
+                                                       VerticalAlignment="Center" />
+                                            <TextBox Grid.Column="3" Text="{Binding Editor.Gain, Mode=TwoWay}"
+                                                     MinWidth="90" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <TextBlock Classes="warning" TextWrapping="Wrap"
+                                       IsVisible="{Binding !CustomGainsValid}"
+                                       Text="Every custom gain must be a positive number before approval." />
+                        </StackPanel>
 
                         <Border Background="{DynamicResource WarningSoftBrush}" CornerRadius="10" Padding="12"
                                 IsVisible="{Binding IsConfirmingApproval}">
                             <StackPanel Spacing="8">
+                                <TextBlock Text="{Binding GainBasisTag}" FontWeight="SemiBold" />
                                 <TextBlock Text="{Binding ApprovalPrompt}" TextWrapping="Wrap" />
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <Button Content="Confirm approval" Classes="primary"

@@ -88,7 +88,10 @@ public sealed class HeatmapCellViewModel : ObservableObject
 {
     public const int SectorCount = 8;
 
-    private HeatmapCellViewModel(int sector, DirectionalEstimate? estimate)
+    private HeatmapCellViewModel(
+        int sector,
+        DirectionalEstimate? estimate,
+        HeatmapCellViewModel? globalReference = null)
     {
         Sector = sector;
         Direction = UamFormat.Direction(sector);
@@ -114,6 +117,14 @@ public sealed class HeatmapCellViewModel : ObservableObject
             HeatmapTone.Insufficient => "Insufficient data",
             _ => UamFormat.Bias(MeanErrorRatio)
         };
+
+        // Only shown when the caller supplies the global baseline, which the
+        // analysis page does when more than one game is loaded.
+        HasComparison = HasData && globalReference is { HasData: true };
+        ComparisonText = HasComparison
+            ? UamFormat.Delta(MeanErrorRatio - globalReference!.MeanErrorRatio) +
+              " vs global"
+            : string.Empty;
 
         ToolTip = HasData
             ? $"{Direction}: {BiasText}, mean error {ErrorText}, " +
@@ -150,15 +161,28 @@ public sealed class HeatmapCellViewModel : ObservableObject
 
     public string ToolTip { get; }
 
-    public static HeatmapCellViewModel FromEstimate(DirectionalEstimate estimate)
+    /// <summary>True when this cell has a global baseline to compare with.</summary>
+    public bool HasComparison { get; }
+
+    /// <summary>
+    /// Difference from the same direction in the global estimate, e.g.
+    /// "+3.0% vs global". Empty when no baseline was supplied.
+    /// </summary>
+    public string ComparisonText { get; }
+
+    public static HeatmapCellViewModel FromEstimate(
+        DirectionalEstimate estimate,
+        HeatmapCellViewModel? globalReference = null)
     {
         ArgumentNullException.ThrowIfNull(estimate);
-        return new HeatmapCellViewModel(estimate.Sector, estimate);
+        return new HeatmapCellViewModel(estimate.Sector, estimate, globalReference);
     }
 
-    public static HeatmapCellViewModel NoData(int sector)
+    public static HeatmapCellViewModel NoData(
+        int sector,
+        HeatmapCellViewModel? globalReference = null)
     {
-        return new HeatmapCellViewModel(sector, null);
+        return new HeatmapCellViewModel(sector, null, globalReference);
     }
 
     /// <summary>
@@ -167,7 +191,8 @@ public sealed class HeatmapCellViewModel : ObservableObject
     /// never reshuffled into another cell.
     /// </summary>
     public static IReadOnlyList<HeatmapCellViewModel> BuildRing(
-        IEnumerable<DirectionalEstimate>? estimates)
+        IEnumerable<DirectionalEstimate>? estimates,
+        IReadOnlyList<HeatmapCellViewModel>? globalReference = null)
     {
         var bySector = (estimates ?? [])
             .Where(x => x.Sector is >= 0 and < SectorCount)
@@ -175,9 +200,20 @@ public sealed class HeatmapCellViewModel : ObservableObject
             .ToDictionary(x => x.Key, x => x.First());
 
         return Enumerable.Range(0, SectorCount)
-            .Select(sector => bySector.TryGetValue(sector, out var estimate)
-                ? FromEstimate(estimate)
-                : NoData(sector))
+            .Select(sector =>
+            {
+                // The baseline is optional and indexed by sector, so a ring
+                // built without one (the global view, or a single game) never
+                // shows a comparison.
+                var reference = globalReference is not null &&
+                    sector < globalReference.Count
+                        ? globalReference[sector]
+                        : null;
+
+                return bySector.TryGetValue(sector, out var estimate)
+                    ? FromEstimate(estimate, reference)
+                    : NoData(sector, reference);
+            })
             .ToList();
     }
 }

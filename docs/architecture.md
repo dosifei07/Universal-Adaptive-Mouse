@@ -325,3 +325,8 @@ UAM.Desktop (Avalonia, composition root)
   recommendation, and the only route is `IOptimizationService.ApproveAsync`,
   which runs `RecommendationApprover`. `ArchitectureTests` fail the build if the
   view models gain a reference to the data layer or the approval engine.
+- Manual overrides happen inside that boundary: the Optimization page may send
+  `GainOverrides` with the approval, the approver validates them (finite,
+  positive, and only keys the proposed profile already carries), and the stored
+  profile records `GainBasis` as `Recommended` or `Custom`. The recommendation
+  itself is never mutated, so the measured values stay available.

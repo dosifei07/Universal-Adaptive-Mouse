@@ -364,6 +364,105 @@ public sealed class OptimizationViewModelTests
         await reload;
     }
 
+    // ---- Manual overrides --------------------------------------------
+
+    [Fact]
+    public async Task CustomGains_AreSentWithApproval_AndTaggedCustom()
+    {
+        var (vm, service, _) = Create(Samples.Stored("rec_1"));
+        await vm.RefreshAsync();
+        vm.SelectedRecommendation = Item(vm, "rec_1");
+
+        vm.IsCustomizingGains = true;
+        Assert.Equal(8, vm.CustomDirectionalGains.Count);
+        Assert.Equal(3, vm.CustomSpeedGains.Count);
+        Assert.Equal("Approved (Recommended)", vm.GainBasisTag);
+
+        // The recommended value stays visible while it is overridden.
+        Assert.Equal(0.98, vm.CustomDirectionalGains[0].Editor.Original);
+        vm.CustomDirectionalGains[0].Editor.Gain = 0.95;
+
+        Assert.True(vm.HasCustomOverrides);
+        Assert.Equal("Approved (Custom)", vm.GainBasisTag);
+
+        vm.BeginApproval();
+        await vm.ConfirmApprovalAsync();
+
+        var call = Assert.Single(service.ApproveOverrides);
+        Assert.Equal("rec_1", call.Id);
+        Assert.Equal(0.95, call.Overrides.DirectionalGains[0]);
+        Assert.Equal(new[] { "rec_1" }, service.ApproveCalls);
+        Assert.Contains("Approved (Custom)", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task CustomizeWithoutEditing_ApprovesTheRecommendedGains()
+    {
+        var (vm, service, _) = Create(Samples.Stored("rec_1"));
+        await vm.RefreshAsync();
+        vm.SelectedRecommendation = Item(vm, "rec_1");
+
+        vm.IsCustomizingGains = true;
+        vm.BeginApproval();
+        await vm.ConfirmApprovalAsync();
+
+        Assert.Empty(service.ApproveOverrides);
+        Assert.Equal(new[] { "rec_1" }, service.ApproveCalls);
+        Assert.Contains("Approved (Recommended)", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task AnInvalidCustomGain_BlocksApproval()
+    {
+        var (vm, service, _) = Create(Samples.Stored("rec_1"));
+        await vm.RefreshAsync();
+        vm.SelectedRecommendation = Item(vm, "rec_1");
+
+        vm.IsCustomizingGains = true;
+        vm.CustomDirectionalGains[2].Editor.Gain = -0.5;
+
+        Assert.False(vm.CustomGainsValid);
+
+        vm.BeginApproval();
+
+        Assert.False(vm.CanConfirmApproval);
+
+        await vm.ConfirmApprovalAsync();
+
+        Assert.Empty(service.ApproveCalls);
+    }
+
+    [Fact]
+    public async Task Customizing_IsRefusedWithoutAnApprovableSelection()
+    {
+        var (vm, _, _) = Create(Samples.Stored("rec_1", RecommendationStatus.Approved));
+        await vm.RefreshAsync();
+        vm.SelectedRecommendation = Item(vm, "rec_1");
+
+        Assert.False(vm.CanCustomizeGains);
+
+        vm.IsCustomizingGains = true;
+
+        Assert.False(vm.IsCustomizingGains);
+        Assert.Empty(vm.CustomDirectionalGains);
+    }
+
+    [Fact]
+    public async Task ChangingTheSelection_DiscardsCustomGains()
+    {
+        var (vm, _, _) = Create(Samples.Stored("rec_1"), Samples.Stored("rec_2"));
+        await vm.RefreshAsync();
+        vm.SelectedRecommendation = Item(vm, "rec_1");
+        vm.IsCustomizingGains = true;
+        vm.CustomDirectionalGains[0].Editor.Gain = 0.9;
+
+        vm.SelectedRecommendation = Item(vm, "rec_2");
+
+        Assert.False(vm.IsCustomizingGains);
+        Assert.Empty(vm.CustomDirectionalGains);
+        Assert.Equal("Approved (Recommended)", vm.GainBasisTag);
+    }
+
     // ---- Rejecting ---------------------------------------------------
 
     [Fact]

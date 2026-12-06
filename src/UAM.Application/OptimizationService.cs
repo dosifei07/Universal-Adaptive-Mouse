@@ -13,9 +13,16 @@ public interface IOptimizationService
         string? gameId = null,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Approves a pending recommendation. When <paramref name="overrides"/> is
+    /// supplied the approved profile carries the user's custom gains and is
+    /// tagged <see cref="ApprovedGainBasis.Custom"/>; without it the profile is
+    /// the recommendation verbatim.
+    /// </summary>
     Task<StoredRecommendation> ApproveAsync(
         string recommendationId,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        GainOverrides? overrides = null);
 
     Task<StoredRecommendation> RejectAsync(
         string recommendationId,
@@ -107,7 +114,8 @@ public sealed class OptimizationService : IOptimizationService
 
     public async Task<StoredRecommendation> ApproveAsync(
         string recommendationId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        GainOverrides? overrides = null)
     {
         await using var store = await _storeFactory.CreateAsync(cancellationToken);
 
@@ -126,6 +134,7 @@ public sealed class OptimizationService : IOptimizationService
 
         var approvedProfile = _approver.Approve(
             stored.Recommendation,
+            overrides,
             _options.ApprovedBy);
 
         var approved = new ApprovedProfile
@@ -135,7 +144,10 @@ public sealed class OptimizationService : IOptimizationService
             RecommendationId = stored.Id,
             Profile = approvedProfile,
             ApprovedBy = _options.ApprovedBy,
-            ApprovedAtUtc = DateTime.UtcNow
+            ApprovedAtUtc = DateTime.UtcNow,
+            GainBasis = overrides is null
+                ? ApprovedGainBasis.Recommended
+                : ApprovedGainBasis.Custom
         };
 
         await store.SaveApprovedProfileAsync(approved, cancellationToken);

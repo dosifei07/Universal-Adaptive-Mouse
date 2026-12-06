@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using UAM.Application;
 using UAM.Core.Models;
+using UAM.Desktop.Shared.Formatting;
 using UAM.Desktop.Shared.Mvvm;
 using UAM.Desktop.Shared.Navigation;
 
@@ -39,6 +40,9 @@ public sealed class OptimizationViewModel : PageViewModelBase
     private bool _isConfirmingApproval;
     private string? _rejectionNote;
     private string? _statusMessage;
+    private bool _isCustomizingGains;
+    private int[] _directionalKeys = [];
+    private SpeedBand[] _speedKeys = [];
 
     public OptimizationViewModel(
         IOptimizationService service,
@@ -96,9 +100,12 @@ public sealed class OptimizationViewModel : PageViewModelBase
                 return;
             }
 
-            // A confirmation belongs to one recommendation only.
+            // A confirmation, and any custom gains typed for it, belong to one
+            // recommendation only.
             CancelApproval();
+            ResetCustomization();
             OnPropertyChanged(nameof(HasSelection));
+            OnPropertyChanged(nameof(CanCustomizeGains));
             UpdateCommands();
         }
     }
@@ -143,10 +150,85 @@ public sealed class OptimizationViewModel : PageViewModelBase
     }
 
     public string ApprovalPrompt => _isConfirmingApproval && _selected is not null
-        ? $"Approve the proposed gains for {_selected.GameId}? This creates an " +
-          "approved profile that can be exported. Nothing is applied to a game " +
-          "automatically."
+        ? $"Approve the {(_isCustomizingGains && HasCustomOverrides ? "custom" : "proposed")} " +
+          $"gains for {_selected.GameId}? This creates an approved profile " +
+          $"tagged {GainBasisTag} that can be exported. Nothing is applied to a " +
+          "game automatically."
         : string.Empty;
+
+    /// <summary>
+    /// Optional manual overrides. Turning this on keeps the recommended values
+    /// visible beside the editors and never touches the stored recommendation,
+    /// so the raw telemetry is always still in front of the user.
+    /// </summary>
+    public bool IsCustomizingGains
+    {
+        get => _isCustomizingGains;
+        set
+        {
+            if (value == _isCustomizingGains)
+            {
+                return;
+            }
+
+            if (value && !CanCustomizeGains)
+            {
+                // Refuse the toggle without lying about the state; the view
+                // binds two-way and snaps back.
+                OnPropertyChanged(nameof(IsCustomizingGains));
+                return;
+            }
+
+            _isCustomizingGains = value;
+            OnPropertyChanged(nameof(IsCustomizingGains));
+            OnPropertyChanged(nameof(ShowsRecommendedGains));
+
+            if (value)
+            {
+                BuildCustomRows();
+            }
+            else
+            {
+                ClearCustomRows();
+            }
+
+            OnCustomizationChanged();
+        }
+    }
+
+    /// <summary>Read-only recommended gains are shown when not customising.</summary>
+    public bool ShowsRecommendedGains => !_isCustomizingGains;
+
+    public ObservableCollection<CustomGainRowViewModel> CustomDirectionalGains { get; } = [];
+
+    public ObservableCollection<CustomGainRowViewModel> CustomSpeedGains { get; } = [];
+
+    public bool CanCustomizeGains => !IsBusy && _selected is { CanApprove: true };
+
+    public bool HasCustomOverrides =>
+        _isCustomizingGains &&
+        (CustomDirectionalGains.Any(x => x.HasChanged) ||
+         CustomSpeedGains.Any(x => x.HasChanged));
+
+    public bool CustomGainsValid =>
+        CustomDirectionalGains.All(x => x.IsValid) &&
+        CustomSpeedGains.All(x => x.IsValid);
+
+    /// <summary>
+    /// The tag the approved profile will carry. Custom only when the user
+    /// actually changed a value, so opening the editors and approving as-is
+    /// still yields a recommended profile.
+    /// </summary>
+    public string GainBasisTag => HasCustomOverrides
+        ? "Approved (Custom)"
+        : "Approved (Recommended)";
+
+    public string CustomGainHint => _isCustomizingGains
+        ? "Edit any gain that does not feel right in game. Approving stores " +
+          "these values as Approved (Custom); the recommended values stay " +
+          "visible and the stored recommendation is unchanged."
+        : "Recommended gains are shown as measured. Turn on Customize gains to " +
+          "override any value before approving.";
 
     public string? RejectionNote
     {
@@ -182,7 +264,8 @@ public sealed class OptimizationViewModel : PageViewModelBase
         !IsBusy &&
         _isConfirmingApproval &&
         _selected is { CanApprove: true } &&
-        _selected.Id == _approvalTargetId;
+        _selected.Id == _approvalTargetId &&
+        (!_isCustomizingGains || CustomGainsValid);
 
     public bool CanReject => !IsBusy && _selected is { IsPending: true };
 
@@ -262,20 +345,38 @@ public sealed class OptimizationViewModel : PageViewModelBase
 
         string targetId = _approvalTargetId;
 
+        // Capture the custom values before the confirmation state is cleared.
+        // Editing nothing legitimately yields no overrides, so only an invalid
+        // editor blocks the approval.
+        if (_isCustomizingGains && !CustomGainsValid)
+        {
+            ErrorMessage =
+                "Every custom gain must be a positive number before the " +
+                "recommendation can be approved.";
+            return;
+        }
+
+        var overrides = BuildOverrides();
+        var tag = GainBasisTag;
+
         // Clear first so a double activation cannot submit twice.
         CancelApproval();
+        ResetCustomization();
         StatusMessage = null;
 
         var approved = false;
 
         await RunSafeAsync(async () =>
         {
-            var result = await _service.ApproveAsync(targetId, cancellationToken);
+            var result = await _service.ApproveAsync(
+                targetId,
+                cancellationToken,
+                overrides);
             approved = true;
 
             StatusMessage =
-                $"Approved the recommendation for {result.GameId}. The profile " +
-                "is on Game Profiles; nothing was applied to a game.";
+                $"Approved the recommendation for {result.GameId} ({tag}). The " +
+                "profile is on Game Profiles; nothing was applied to a game.";
         });
 
         if (approved)
@@ -365,6 +466,109 @@ public sealed class OptimizationViewModel : PageViewModelBase
             : Recommendations.FirstOrDefault(x => x.Id == keepId);
 
         OnPropertyChanged(nameof(IsEmpty));
+    }
+
+    /// <summary>
+    /// Builds the override set from the editors, or null when nothing was
+    /// changed. Only keys the recommendation already carries are included, and
+    /// an invalid editor blocks the whole approval rather than being dropped.
+    /// </summary>
+    private GainOverrides? BuildOverrides()
+    {
+        if (!_isCustomizingGains || !HasCustomOverrides)
+        {
+            return null;
+        }
+
+        if (!CustomGainsValid)
+        {
+            return null;
+        }
+
+        return new GainOverrides
+        {
+            DirectionalGains = _directionalKeys
+                .Zip(CustomDirectionalGains, (key, row) => (key, row.Editor.Gain))
+                .ToDictionary(x => x.key, x => x.Gain),
+            SpeedGains = _speedKeys
+                .Zip(CustomSpeedGains, (key, row) => (key, row.Editor.Gain))
+                .ToDictionary(x => x.key, x => x.Gain)
+        };
+    }
+
+    private void BuildCustomRows()
+    {
+        ClearCustomRows();
+
+        if (_selected is null)
+        {
+            return;
+        }
+
+        var profile = _selected.Stored.Recommendation.ProposedProfile;
+
+        var directional = profile.DirectionalGains.OrderBy(x => x.Key).ToList();
+        _directionalKeys = directional.Select(x => x.Key).ToArray();
+
+        foreach (var pair in directional)
+        {
+            CustomDirectionalGains.Add(Track(new CustomGainRowViewModel(
+                UamFormat.Direction(pair.Key),
+                UamFormat.DirectionArrow(pair.Key),
+                pair.Value)));
+        }
+
+        var speed = profile.SpeedGains.OrderBy(x => (int)x.Key).ToList();
+        _speedKeys = speed.Select(x => x.Key).ToArray();
+
+        foreach (var pair in speed)
+        {
+            CustomSpeedGains.Add(Track(new CustomGainRowViewModel(
+                UamFormat.Band(pair.Key),
+                null,
+                pair.Value)));
+        }
+    }
+
+    private CustomGainRowViewModel Track(CustomGainRowViewModel row)
+    {
+        row.Editor.Changed += (_, _) => OnCustomizationChanged();
+        return row;
+    }
+
+    private void ClearCustomRows()
+    {
+        CustomDirectionalGains.Clear();
+        CustomSpeedGains.Clear();
+        _directionalKeys = [];
+        _speedKeys = [];
+    }
+
+    /// <summary>Leaves the editors without changing the recommendation.</summary>
+    private void ResetCustomization()
+    {
+        if (!_isCustomizingGains && CustomDirectionalGains.Count == 0)
+        {
+            return;
+        }
+
+        _isCustomizingGains = false;
+        ClearCustomRows();
+
+        OnPropertyChanged(nameof(IsCustomizingGains));
+        OnPropertyChanged(nameof(ShowsRecommendedGains));
+        OnCustomizationChanged();
+    }
+
+    private void OnCustomizationChanged()
+    {
+        OnPropertyChanged(nameof(HasCustomOverrides));
+        OnPropertyChanged(nameof(CustomGainsValid));
+        OnPropertyChanged(nameof(GainBasisTag));
+        OnPropertyChanged(nameof(CustomGainHint));
+        OnPropertyChanged(nameof(ApprovalPrompt));
+        OnPropertyChanged(nameof(CanCustomizeGains));
+        UpdateCommands();
     }
 
     private void UpdateCommands()

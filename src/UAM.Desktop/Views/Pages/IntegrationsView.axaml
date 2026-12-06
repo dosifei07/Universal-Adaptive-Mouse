@@ -13,80 +13,23 @@
                 <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" />
             </Border>
 
-            <Border Classes="card">
-                <StackPanel Spacing="10">
-                    <TextBlock Text="Study session (v0.4 protocol)" FontSize="17" FontWeight="SemiBold" />
-                    <TextBlock Classes="muted" TextWrapping="Wrap"
-                               Text="Start a registered study session with the existing generated plans. Every block imports through the normal validation path and is tagged uam-v0.4; abort discards the session without importing it. An experimental session needs the freezer's stored gains and a matching registration marker." />
-
-                    <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
-                        <TextBlock Grid.Row="0" Grid.Column="0" Classes="muted" Text="Plan" VerticalAlignment="Center" />
-                        <ComboBox Grid.Row="0" Grid.Column="1" MinWidth="240"
-                                  HorizontalAlignment="Left"
-                                  ItemsSource="{Binding Study.PlanTypes}"
-                                  SelectedItem="{Binding Study.SelectedPlanType, Mode=TwoWay}" />
-
-                        <TextBlock Grid.Row="1" Grid.Column="0" Classes="muted" Text="Participant id" VerticalAlignment="Center" />
-                        <TextBox Grid.Row="1" Grid.Column="1" PlaceholderText="participant id"
-                                 Text="{Binding Study.ParticipantId, Mode=TwoWay}" />
-
-                        <TextBlock Grid.Row="2" Grid.Column="0" Classes="muted" Text="Session" VerticalAlignment="Center" />
-                        <ComboBox Grid.Row="2" Grid.Column="1" MinWidth="240"
-                                  HorizontalAlignment="Left"
-                                  IsEnabled="{Binding Study.CanChooseSessionNumber}"
-                                  ItemsSource="{Binding Study.SessionNumbers}"
-                                  SelectedItem="{Binding Study.SelectedSessionNumber, Mode=TwoWay}" />
-
-                        <TextBlock Grid.Row="3" Grid.Column="0" Classes="muted" Text="Consent"
-                                   IsVisible="{Binding Study.RequiresConsent}" VerticalAlignment="Center" />
-                        <CheckBox Grid.Row="3" Grid.Column="1"
-                                  IsVisible="{Binding Study.RequiresConsent}"
-                                  IsChecked="{Binding Study.ParticipantConsented, Mode=TwoWay}"
-                                  Content="Participant consents to adjusted sensitivity for this session" />
-
-                        <TextBlock Grid.Row="4" Grid.Column="0" Classes="muted" Text="Attestation"
-                                   IsVisible="{Binding Study.RequiresAttestation}" VerticalAlignment="Center" />
-                        <TextBox Grid.Row="4" Grid.Column="1"
-                                 IsVisible="{Binding Study.RequiresAttestation}"
-                                 PlaceholderText="{Binding Study.AttestationWordingHint}"
-                                 Text="{Binding Study.AccelerationAttestationText, Mode=TwoWay}" />
-                    </Grid>
-
-                    <CheckBox Content="Pilot rehearsal — experimental only, never imported"
-                              IsChecked="{Binding Study.IsPilotMode, Mode=TwoWay}"
-                              IsEnabled="{Binding Study.CanEnterPilotMode}" />
-                    <TextBlock Text="{Binding Study.PilotWarning}" FontWeight="Bold"
-                               Classes="warning"
-                               IsVisible="{Binding Study.ShowsPilotLabel}" />
-
-                    <TextBlock Classes="muted" TextWrapping="Wrap"
-                               Text="{Binding Study.GainSourceText}" />
-
-                    <TextBlock Classes="muted" TextWrapping="Wrap"
-                               Text="{Binding Study.AccelerationStateText}" />
-
-                    <WrapPanel>
-                        <Button Content="Start study session" Classes="primary" Margin="0,0,8,0"
-                                Command="{Binding Study.StartCommand}" />
-                        <Button Content="Abort session" Classes="ghost"
-                                Command="{Binding Study.AbortCommand}" />
-                    </WrapPanel>
-
-                    <TextBlock Classes="muted" Text="{Binding Study.ProgressText}" />
-                    <TextBlock Text="{Binding Study.ConditionLabel}"
-                               IsVisible="{Binding Study.IsConditionVisible}" />
-                    <TextBlock Text="{Binding Study.GainText}"
-                               IsVisible="{Binding Study.IsGainValuesVisible}" />
-                    <TextBlock Text="{Binding Study.StatusMessage}" Classes="success"
-                               IsVisible="{Binding Study.HasStatusMessage}" TextWrapping="Wrap" />
-                    <TextBlock Text="{Binding Study.PointerConfinementWarning}"
-                               Classes="warning" FontWeight="Bold"
-                               IsVisible="{Binding Study.HasPointerConfinementWarning}"
-                               TextWrapping="Wrap" />
-                    <TextBlock Text="{Binding Study.ErrorMessage}" Classes="error"
-                               IsVisible="{Binding Study.HasError}" TextWrapping="Wrap" />
-                </StackPanel>
-            </Border>
+            <!-- Usable workflows first: import a document, or record a Lab session. -->
+            <TextBlock Classes="section" Text="TRAINING DATA SOURCES" />
+            <ItemsControl ItemsSource="{Binding Providers}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Classes="card" Margin="0,0,0,10">
+                            <StackPanel Spacing="4">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                    <TextBlock Grid.Column="1" Text="{Binding StatusText}" />
+                                </Grid>
+                                <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding Description}" />
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
 
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
                 <StackPanel Grid.Column="0" Spacing="12">
@@ -152,61 +95,153 @@
                 </Border>
             </Grid>
 
-            <TextBlock Classes="section" Text="PROVIDER REGISTRY AND AUTHORIZATION" />
-            <TextBlock Classes="muted" TextWrapping="Wrap"
-                       Text="Each provider has its own authorization record and its own scopes. Authorizing one provider or scope never grants another. A source is importable only when its terms are permitted, working code exists, and the canonical training import scope is a live grant. Missing, expired, revoked or unknown authorization fails closed." />
-
-            <ItemsControl ItemsSource="{Binding Registry}">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <Border Classes="card" Margin="0,0,0,10">
-                            <StackPanel Spacing="4">
-                                <Grid ColumnDefinitions="*,Auto">
-                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
-                                    <TextBlock Grid.Column="1" Text="{Binding HealthText}" FontWeight="SemiBold" />
-                                </Grid>
-                                <TextBlock Classes="caption" Text="{Binding MaturityText}" />
-                                <TextBlock FontSize="11" Text="{Binding TermsText}" />
-                                <TextBlock Text="{Binding AuthorizationStateText}" FontWeight="SemiBold" />
-                                <TextBlock FontSize="11" Text="{Binding ImportPermissionText}" />
-                                <TextBlock FontSize="11" Text="{Binding ResearchCollectionPermissionText}" />
-                                <TextBlock FontSize="11" TextWrapping="Wrap"
-                                           Text="{Binding AuthorizedScopesText, StringFormat='Authorized scopes: {0}'}" />
-                                <TextBlock FontSize="11" TextWrapping="Wrap"
-                                           Text="{Binding PendingScopesText, StringFormat='Pending scopes: {0}'}" />
-                                <TextBlock FontSize="11" TextWrapping="Wrap"
-                                           Text="{Binding ExpiredScopesText, StringFormat='Expired scopes: {0}'}" />
-                                <TextBlock FontSize="11" TextWrapping="Wrap"
-                                           Text="{Binding RevokedScopesText, StringFormat='Revoked scopes: {0}'}" />
-                                <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding AuthorizationEvidenceText}" />
-                                <TextBlock Classes="caption" Text="{Binding ReviewDueText}" />
-                                <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding Description}" />
-                                <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding TermsNote}" />
-                            </StackPanel>
-                        </Border>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-
-            <TextBlock Classes="section" Text="LEGACY CAPABILITY LIST" />
-            <ItemsControl ItemsSource="{Binding Providers}">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <Border Classes="card" Margin="0,0,0,10">
-                            <StackPanel Spacing="4">
-                                <Grid ColumnDefinitions="*,Auto">
-                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
-                                    <TextBlock Grid.Column="1" Text="{Binding StatusText}" />
-                                </Grid>
-                                <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding Description}" />
-                            </StackPanel>
-                        </Border>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-
             <TextBlock Classes="muted" TextWrapping="Wrap"
                        Text="The desktop app also watches the imports folder. Dropping a canonical training document there imports it automatically; re-dropping the same file creates no duplicates." />
+
+            <!--
+                Research tooling. The v0.4 protocol, participant attestation and
+                the authorization audit are needed for traceability but read as
+                internal specs to anyone importing a session, so they stay
+                collapsed until asked for.
+            -->
+            <Expander Header="Research &amp; developer tools" HorizontalAlignment="Stretch">
+                <StackPanel Spacing="14" Margin="0,10,0,0">
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="The v0.4 study protocol, participant attestation and the provider authorization audit live here. Nothing in this section connects to a game, reads game telemetry, or changes mouse behavior. Items that say 'not permitted' or 'not connected' are recorded so the boundary is visible, not because a workflow exists behind them." />
+
+                    <Border Classes="card">
+                        <StackPanel Spacing="10">
+                            <TextBlock Text="Study session (v0.4 protocol)" FontSize="17" FontWeight="SemiBold" />
+                            <TextBlock Classes="muted" TextWrapping="Wrap"
+                                       Text="Start a registered study session with the existing generated plans. Every block imports through the normal validation path and is tagged uam-v0.4; abort discards the session without importing it. An experimental session needs the freezer's stored gains and a matching registration marker." />
+
+                            <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+                                <TextBlock Grid.Row="0" Grid.Column="0" Classes="muted" Text="Plan" VerticalAlignment="Center" />
+                                <ComboBox Grid.Row="0" Grid.Column="1" MinWidth="240"
+                                          HorizontalAlignment="Left"
+                                          ItemsSource="{Binding Study.PlanTypes}"
+                                          SelectedItem="{Binding Study.SelectedPlanType, Mode=TwoWay}" />
+
+                                <TextBlock Grid.Row="1" Grid.Column="0" Classes="muted" Text="Participant id" VerticalAlignment="Center" />
+                                <TextBox Grid.Row="1" Grid.Column="1" PlaceholderText="participant id"
+                                         Text="{Binding Study.ParticipantId, Mode=TwoWay}" />
+
+                                <TextBlock Grid.Row="2" Grid.Column="0" Classes="muted" Text="Session" VerticalAlignment="Center" />
+                                <ComboBox Grid.Row="2" Grid.Column="1" MinWidth="240"
+                                          HorizontalAlignment="Left"
+                                          IsEnabled="{Binding Study.CanChooseSessionNumber}"
+                                          ItemsSource="{Binding Study.SessionNumbers}"
+                                          SelectedItem="{Binding Study.SelectedSessionNumber, Mode=TwoWay}" />
+
+                                <TextBlock Grid.Row="3" Grid.Column="0" Classes="muted" Text="Consent"
+                                           IsVisible="{Binding Study.RequiresConsent}" VerticalAlignment="Center" />
+                                <CheckBox Grid.Row="3" Grid.Column="1"
+                                          IsVisible="{Binding Study.RequiresConsent}"
+                                          IsChecked="{Binding Study.ParticipantConsented, Mode=TwoWay}"
+                                          Content="Participant consents to adjusted sensitivity for this session" />
+
+                                <TextBlock Grid.Row="4" Grid.Column="0" Classes="muted" Text="Attestation"
+                                           IsVisible="{Binding Study.RequiresAttestation}" VerticalAlignment="Center" />
+                                <TextBox Grid.Row="4" Grid.Column="1"
+                                         IsVisible="{Binding Study.RequiresAttestation}"
+                                         PlaceholderText="{Binding Study.AttestationWordingHint}"
+                                         Text="{Binding Study.AccelerationAttestationText, Mode=TwoWay}" />
+                            </Grid>
+
+                            <CheckBox Content="Pilot rehearsal — experimental only, never imported"
+                                      IsChecked="{Binding Study.IsPilotMode, Mode=TwoWay}"
+                                      IsEnabled="{Binding Study.CanEnterPilotMode}" />
+                            <TextBlock Text="{Binding Study.PilotWarning}" FontWeight="Bold"
+                                       Classes="warning"
+                                       IsVisible="{Binding Study.ShowsPilotLabel}" />
+
+                            <TextBlock Classes="muted" TextWrapping="Wrap"
+                                       Text="{Binding Study.GainSourceText}" />
+
+                            <TextBlock Classes="muted" TextWrapping="Wrap"
+                                       Text="{Binding Study.AccelerationStateText}" />
+
+                            <!-- What the session still needs, so Start is never a dead end. -->
+                            <TextBlock Classes="caption" Text="BEFORE STARTING" LetterSpacing="0.7" />
+                            <ItemsControl ItemsSource="{Binding Study.Requirements}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid ColumnDefinitions="20,*,Auto" Margin="0,1">
+                                            <TextBlock Text="{Binding Marker}" />
+                                            <TextBlock Grid.Column="1" Text="{Binding Label}" TextWrapping="Wrap" />
+                                            <TextBlock Grid.Column="2" Classes="caption" Text="{Binding StateText}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <WrapPanel>
+                                <Button Content="Start study session" Classes="primary" Margin="0,0,8,0"
+                                        Command="{Binding Study.StartCommand}"
+                                        IsEnabled="{Binding Study.CanStartSession}" />
+                                <Button Content="Abort session" Classes="ghost"
+                                        Command="{Binding Study.AbortCommand}" />
+                            </WrapPanel>
+
+                            <TextBlock Classes="muted" Text="{Binding Study.ProgressText}" />
+                            <TextBlock Text="{Binding Study.ConditionLabel}"
+                                       IsVisible="{Binding Study.IsConditionVisible}" />
+                            <TextBlock Text="{Binding Study.GainText}"
+                                       IsVisible="{Binding Study.IsGainValuesVisible}" />
+                            <TextBlock Text="{Binding Study.StatusMessage}" Classes="success"
+                                       IsVisible="{Binding Study.HasStatusMessage}" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding Study.PointerConfinementWarning}"
+                                       Classes="warning" FontWeight="Bold"
+                                       IsVisible="{Binding Study.HasPointerConfinementWarning}"
+                                       TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding Study.ErrorMessage}" Classes="error"
+                                       IsVisible="{Binding Study.HasError}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Classes="section" Text="PROVIDER REGISTRY AND AUTHORIZATION" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="Each provider has its own authorization record and its own scopes. Authorizing one provider or scope never grants another. A source is importable only when its terms are permitted, working code exists, and the canonical training import scope is a live grant. Missing, expired, revoked or unknown authorization fails closed." />
+
+                    <ItemsControl ItemsSource="{Binding Registry}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Classes="card" Margin="0,0,0,10">
+                                    <StackPanel Spacing="4">
+                                        <Grid ColumnDefinitions="*,Auto">
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                            <TextBlock Grid.Column="1" Text="{Binding HealthText}" FontWeight="SemiBold" />
+                                        </Grid>
+                                        <TextBlock Classes="caption" Text="{Binding MaturityText}" />
+                                        <TextBlock FontSize="11" Text="{Binding TermsText}" />
+                                        <TextBlock Text="{Binding AuthorizationStateText}" FontWeight="SemiBold" />
+                                        <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding Description}" />
+
+                                        <!-- Scope walls stay behind a drawer. -->
+                                        <Expander Header="Inspect policy &amp; scopes">
+                                            <StackPanel Spacing="3">
+                                                <TextBlock FontSize="11" Text="{Binding ImportPermissionText}" />
+                                                <TextBlock FontSize="11" Text="{Binding ResearchCollectionPermissionText}" />
+                                                <TextBlock FontSize="11" TextWrapping="Wrap"
+                                                           Text="{Binding AuthorizedScopesText, StringFormat='Authorized scopes: {0}'}" />
+                                                <TextBlock FontSize="11" TextWrapping="Wrap"
+                                                           Text="{Binding PendingScopesText, StringFormat='Pending scopes: {0}'}" />
+                                                <TextBlock FontSize="11" TextWrapping="Wrap"
+                                                           Text="{Binding ExpiredScopesText, StringFormat='Expired scopes: {0}'}" />
+                                                <TextBlock FontSize="11" TextWrapping="Wrap"
+                                                           Text="{Binding RevokedScopesText, StringFormat='Revoked scopes: {0}'}" />
+                                                <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding AuthorizationEvidenceText}" />
+                                                <TextBlock Classes="caption" Text="{Binding ReviewDueText}" />
+                                                <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding TermsNote}" />
+                                            </StackPanel>
+                                        </Expander>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Expander>
 
             <TextBlock Text="{Binding ErrorMessage}" Classes="error"
                        IsVisible="{Binding HasError}" TextWrapping="Wrap" />

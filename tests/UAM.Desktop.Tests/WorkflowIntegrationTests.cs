@@ -195,6 +195,40 @@ public sealed class WorkflowIntegrationTests : IDisposable
     }
 
     [Fact]
+    public async Task CustomGains_AreApprovedTaggedCustom_AndPersisted()
+    {
+        await SeedAsync(240);
+        var pages = CreatePages();
+
+        await pages.Optimization.OnActivatedAsync();
+        await pages.Optimization.GenerateAsync();
+
+        var recommendation = pages.Optimization.SelectedRecommendation;
+        Assert.NotNull(recommendation);
+        Assert.True(recommendation!.CanApprove);
+
+        pages.Optimization.IsCustomizingGains = true;
+
+        var edited = pages.Optimization.CustomDirectionalGains[0];
+        var overrideGain = Math.Round(edited.Recommended + 0.02, 3);
+        edited.Editor.Gain = overrideGain;
+
+        pages.Optimization.BeginApproval();
+        await pages.Optimization.ConfirmApprovalAsync();
+
+        Assert.False(pages.Optimization.HasError);
+        Assert.Contains("Approved (Custom)", pages.Optimization.StatusMessage);
+
+        // The tag and the custom gain survive the trip through SQLite.
+        await pages.Profiles.OnActivatedAsync();
+
+        var profile = Assert.Single(pages.Profiles.Profiles);
+        Assert.Equal(ApprovedGainBasis.Custom, profile.Approved.GainBasis);
+        Assert.Equal("Approved (Custom)", profile.OriginText);
+        Assert.Equal(overrideGain, profile.Profile.DirectionalGains[0], 3);
+    }
+
+    [Fact]
     public async Task ApprovedRecommendation_CannotBeApprovedAgain()
     {
         await SeedAsync(240);

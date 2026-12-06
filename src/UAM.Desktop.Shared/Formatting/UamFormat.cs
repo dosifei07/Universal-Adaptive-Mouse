@@ -24,6 +24,17 @@ public static class UamFormat
         return value.ToString("0.000", CultureInfo.CurrentCulture) + "x";
     }
 
+    /// <summary>
+    /// Signed change as a percentage of the neutral value, e.g. "+3.0%". Used
+    /// to compare one estimate against another; it is not a gain ratio.
+    /// </summary>
+    public static string Delta(double ratio)
+    {
+        return (ratio * 100.0).ToString(
+            "+0.0;-0.0;0.0",
+            CultureInfo.CurrentCulture) + "%";
+    }
+
     public static string Error(double value)
     {
         return value.ToString("+0.0000;-0.0000;0.0000", CultureInfo.CurrentCulture);

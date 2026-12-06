@@ -38,20 +38,24 @@ public sealed class SettingsViewModel : PageViewModelBase
     private readonly UamApplicationOptions _options;
     private readonly IDashboardService _dashboardService;
     private readonly IExperimentalModeService? _experimentalMode;
+    private readonly IDatabaseMaintenanceService? _maintenance;
 
     private DashboardSummary? _summary;
     private bool _acknowledgeAimlabsWarning;
+    private string? _statusMessage;
 
     public SettingsViewModel(
         UamApplicationOptions options,
         IDashboardService dashboardService,
-        IExperimentalModeService? experimentalMode = null)
+        IExperimentalModeService? experimentalMode = null,
+        IDatabaseMaintenanceService? maintenance = null)
         : base(PageKey.Settings)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _dashboardService = dashboardService
             ?? throw new ArgumentNullException(nameof(dashboardService));
         _experimentalMode = experimentalMode;
+        _maintenance = maintenance;
 
         RefreshCommand = new AsyncRelayCommand(() => RefreshAsync(), () => !IsBusy);
         EnableExperimentalModeCommand = new AsyncRelayCommand(
@@ -75,6 +79,66 @@ public sealed class SettingsViewModel : PageViewModelBase
 
     /// <summary>Absolute path of the local SQLite database.</summary>
     public string DatabasePath => Path.GetFullPath(_options.DatabasePath);
+
+    /// <summary>The folder holding the database, for the open-folder action.</summary>
+    public string DatabaseFolder =>
+        Path.GetDirectoryName(DatabasePath) ?? DatabasePath;
+
+    /// <summary>True when a backup can be written from this build.</summary>
+    public bool CanBackUpDatabase => _maintenance is not null;
+
+    /// <summary>Result of the last maintenance action on this page.</summary>
+    public string StatusMessage
+    {
+        get => _statusMessage ?? string.Empty;
+        private set
+        {
+            if (SetProperty(ref _statusMessage, value))
+            {
+                OnPropertyChanged(nameof(HasStatusMessage));
+            }
+        }
+    }
+
+    public bool HasStatusMessage => !string.IsNullOrWhiteSpace(_statusMessage);
+
+    /// <summary>
+    /// Copies the live database to a timestamped file beside it. The copy is
+    /// made by SQLite itself, so it is consistent even while the app is open.
+    /// Switching databases is a configuration change, not a runtime one.
+    /// </summary>
+    public async Task BackupDatabaseAsync(CancellationToken cancellationToken = default)
+    {
+        if (_maintenance is null)
+        {
+            ReportActionFailure("Database backup is not configured in this build.");
+            return;
+        }
+
+        var destination = Path.Combine(
+            DatabaseFolder,
+            $"{Path.GetFileNameWithoutExtension(DatabasePath)}-backup-" +
+            $"{DateTime.UtcNow:yyyyMMdd-HHmmss}.db");
+
+        await RunSafeAsync(async () =>
+        {
+            var path = await _maintenance.BackupAsync(destination, cancellationToken);
+            StatusMessage = $"Backed up the local database to {path}.";
+        });
+    }
+
+    /// <summary>Shows a short confirmation for an action the view performed.</summary>
+    public void ReportStatus(string message)
+    {
+        StatusMessage = message;
+    }
+
+    /// <summary>Shows why an action the view performed could not complete.</summary>
+    public void ReportActionFailure(string message)
+    {
+        StatusMessage = string.Empty;
+        ErrorMessage = message;
+    }
 
     public string PlayerId => _options.PlayerId;
 

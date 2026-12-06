@@ -29,9 +29,20 @@ public sealed class ProfileItemViewModel
 
     public bool IsManuallyEdited => Approved.IsManuallyEdited;
 
-    public string OriginText => Approved.IsManuallyEdited
-        ? "Manually edited after approval"
-        : "Approved recommendation";
+    public bool IsCustomGains => Approved.GainBasis == ApprovedGainBasis.Custom;
+
+    /// <summary>
+    /// The profile's approval tag. Custom gains are named even after a later
+    /// edit, so an exported profile is never mistaken for the recommendation as
+    /// calculated.
+    /// </summary>
+    public string OriginText => (IsCustomGains, Approved.IsManuallyEdited) switch
+    {
+        (true, true) => "Approved (Custom) · edited after approval",
+        (true, false) => "Approved (Custom)",
+        (false, true) => "Approved (Recommended) · edited after approval",
+        _ => "Approved (Recommended)"
+    };
 
     public string BaseSensitivityText => UamFormat.Gain(Approved.Profile.BaseSensitivity);
 

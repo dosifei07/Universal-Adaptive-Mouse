@@ -50,6 +50,7 @@ internal static class AppComposition
             analysisService,
             options);
         var profileService = new ProfileService(storeFactory, options);
+        var maintenanceService = new DatabaseMaintenanceService(options);
         var importService = aimlabs.ImportService;
         var healthService = new ProviderHealthService(
             storeFactory,
@@ -85,7 +86,11 @@ internal static class AppComposition
                 frozenGainsPath: frozenGainsPath,
                 pilotGainsPath: pilotGainsPath,
                 authorizationStore: authorizations),
-            new SettingsViewModel(options, dashboardService, experimentalMode)
+            new SettingsViewModel(
+                options,
+                dashboardService,
+                experimentalMode,
+                maintenanceService)
         ]);
 
         return new DesktopComposition(main, watcher);

@@ -484,6 +484,31 @@ public sealed class StudySessionViewModelTests : IDisposable
     }
 
     [Fact]
+    public void Start_IsGatedOnTheRequirementChecklist()
+    {
+        var study = Create();
+
+        // The Lab service and gain set are ready; the participant details are not.
+        Assert.True(study.HasMissingRequirements);
+        Assert.False(study.CanStartSession);
+        Assert.False(study.StartCommand.CanExecute(null));
+        Assert.Contains(study.Requirements, x => !x.IsMet && x.Label.Contains("Participant id"));
+        Assert.Contains(study.Requirements, x => !x.IsMet && x.Label.Contains("consent"));
+        Assert.Contains(study.Requirements, x => x.IsMet && x.Label.Contains("Gain set"));
+
+        study.ParticipantId = "participant-1";
+
+        // Consent is still outstanding, so Start stays disabled.
+        Assert.False(study.CanStartSession);
+
+        study.ParticipantConsented = true;
+
+        Assert.False(study.HasMissingRequirements);
+        Assert.True(study.CanStartSession);
+        Assert.True(study.StartCommand.CanExecute(null));
+    }
+
+    [Fact]
     public async Task ExperimentalStart_WithAMatchingGainSet_UsesTheFrozenGains()
     {
         var study = Create();

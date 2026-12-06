@@ -42,6 +42,35 @@ public sealed class AnalysisViewModelTests
     }
 
     [Fact]
+    public async Task OneGame_ExplainsWhyGlobalAndGameSectionsMatch()
+    {
+        var (vm, service) = Create();
+        service.Handler = (_, _) => Task.FromResult(
+            Samples.Analysis(gameId: "uam-lab", games: ["uam-lab"]));
+
+        await vm.RefreshAsync();
+
+        Assert.True(vm.HasGameContextNote);
+        Assert.Contains("Only uam-lab", vm.GameContextNote);
+        Assert.Contains("same", vm.GameContextNote);
+        Assert.False(vm.HasGameComparison);
+        Assert.All(vm.GameHeatmap, cell => Assert.False(cell.HasComparison));
+    }
+
+    [Fact]
+    public async Task SeveralGames_ShowTheDeltaFromTheGlobalBaseline()
+    {
+        var (vm, _) = Create();
+
+        await vm.RefreshAsync();
+
+        Assert.True(vm.HasGameContextNote);
+        Assert.Contains("baseline", vm.GameContextNote);
+        Assert.True(vm.HasGameComparison);
+        Assert.Contains("vs global", vm.GameHeatmap[0].ComparisonText);
+    }
+
+    [Fact]
     public async Task SelectGameAsync_AnalyzesThatGame()
     {
         var (vm, service) = Create();

@@ -13,6 +13,18 @@ public enum StudySessionKind
     Experimental
 }
 
+/// <summary>
+/// One prerequisite for starting a study session, with the panel's short label
+/// and whether it currently holds.
+/// </summary>
+public sealed record StudyRequirement(string Label, bool IsMet)
+{
+    /// <summary>"Met" / "Missing", used as the row's status text.</summary>
+    public string StateText => IsMet ? "Met" : "Missing";
+
+    public string Marker => IsMet ? "✓" : "•";
+}
+
 /// <summary>A plan type as the study panel lists it.</summary>
 public sealed record StudyPlanType(StudySessionKind Kind, string Label)
 {
@@ -100,7 +112,7 @@ public sealed class StudySessionViewModel : ObservableObject
         _planType = PlanTypeList[0];
         _accelerationState = _probe.Read();
 
-        StartCommand = new RelayCommand(Start, () => CanStart);
+        StartCommand = new RelayCommand(Start, () => CanStartSession);
         AbortCommand = new RelayCommand(Abort, () => CanAbort);
 
         _lab.PropertyChanged += (_, _) => RaiseLabState();
@@ -173,20 +185,38 @@ public sealed class StudySessionViewModel : ObservableObject
     public string ParticipantId
     {
         get => _participantId;
-        set => SetProperty(ref _participantId, value);
+        set
+        {
+            if (SetProperty(ref _participantId, value))
+            {
+                RaiseStartReadiness();
+            }
+        }
     }
 
     /// <summary>The participant's consent for this session only.</summary>
     public bool ParticipantConsented
     {
         get => _participantConsented;
-        set => SetProperty(ref _participantConsented, value);
+        set
+        {
+            if (SetProperty(ref _participantConsented, value))
+            {
+                RaiseStartReadiness();
+            }
+        }
     }
 
     public string AccelerationAttestationText
     {
         get => _attestationText;
-        set => SetProperty(ref _attestationText, value);
+        set
+        {
+            if (SetProperty(ref _attestationText, value))
+            {
+                RaiseStartReadiness();
+            }
+        }
     }
 
     public string AttestationWordingHint => AttestationHint;
@@ -290,6 +320,64 @@ public sealed class StudySessionViewModel : ObservableObject
 
     public bool CanStart => _lab.CanStart && !IsRunning;
 
+    /// <summary>
+    /// What the session still needs before it can start. The panel lists these
+    /// beside a disabled Start button so the missing prerequisite is named
+    /// instead of only surfacing as an error after the click.
+    /// </summary>
+    public IReadOnlyList<StudyRequirement> Requirements
+    {
+        get
+        {
+            var items = new List<StudyRequirement>
+            {
+                new("UAM Lab session service available", _lab.CanStart),
+                new("Participant id entered", !string.IsNullOrWhiteSpace(_participantId))
+            };
+
+            if (IsAccelerationBlocked)
+            {
+                items.Add(new(
+                    "OS pointer acceleration off",
+                    false));
+            }
+            else if (RequiresAttestation)
+            {
+                items.Add(new(
+                    "OS pointer acceleration off — attestation recorded",
+                    !string.IsNullOrWhiteSpace(_attestationText)));
+            }
+
+            if (RequiresConsent)
+            {
+                items.Add(new(
+                    "Participant consent recorded for this session",
+                    _participantConsented));
+            }
+
+            if (Kind == StudySessionKind.Experimental)
+            {
+                var decision = _isPilotMode
+                    ? StudyGainGate.ForPilot(_pilotGains, _registrationSource())
+                    : StudyGainGate.ForStudy(_frozenGains, _registrationSource());
+
+                items.Add(new(GainRequirementLabel(decision.Check), decision.IsAllowed));
+            }
+
+            return items;
+        }
+    }
+
+    /// <summary>True when at least one prerequisite is still unmet.</summary>
+    public bool HasMissingRequirements => Requirements.Any(x => !x.IsMet);
+
+    /// <summary>
+    /// A session starts only when every listed prerequisite holds, so the
+    /// Start button is disabled with the checklist visible instead of failing
+    /// after the click.
+    /// </summary>
+    public bool CanStartSession => CanStart && !HasMissingRequirements;
+
     public bool CanAbort => IsRunning;
 
     /// <summary>The protocol progress line: which block of how many.</summary>
@@ -354,6 +442,7 @@ public sealed class StudySessionViewModel : ObservableObject
         OnPropertyChanged(nameof(AccelerationStateText));
         OnPropertyChanged(nameof(RequiresAttestation));
         OnPropertyChanged(nameof(IsAccelerationBlocked));
+        RaiseStartReadiness();
     }
 
     public void Start()
@@ -567,6 +656,29 @@ public sealed class StudySessionViewModel : ObservableObject
         return Math.Clamp(SelectedSessionNumber - 1, 0, count - 1);
     }
 
+    /// <summary>The checklist row that names a failing gain-set check.</summary>
+    private static string GainRequirementLabel(StudyGainCheck check)
+    {
+        return check switch
+        {
+            StudyGainCheck.NoGainSet => "Frozen gain set loaded",
+            StudyGainCheck.NoRegistrationMarker =>
+                "Registration marker recorded with the gains",
+            StudyGainCheck.RegistrationMarkerMismatch =>
+                "Registration marker matches the frozen gains",
+            StudyGainCheck.PilotNotAllowed => "Pilot rehearsal available",
+            _ => "Gain set verified"
+        };
+    }
+
+    private void RaiseStartReadiness()
+    {
+        OnPropertyChanged(nameof(Requirements));
+        OnPropertyChanged(nameof(HasMissingRequirements));
+        OnPropertyChanged(nameof(CanStartSession));
+        StartCommand.RaiseCanExecuteChanged();
+    }
+
     private void RaiseLabState()
     {
         OnPropertyChanged(nameof(IsRunning));
@@ -583,6 +695,9 @@ public sealed class StudySessionViewModel : ObservableObject
         OnPropertyChanged(nameof(CanEnterPilotMode));
         OnPropertyChanged(nameof(ShowsPilotLabel));
         OnPropertyChanged(nameof(GainSourceText));
+        OnPropertyChanged(nameof(Requirements));
+        OnPropertyChanged(nameof(HasMissingRequirements));
+        OnPropertyChanged(nameof(CanStartSession));
         StartCommand.RaiseCanExecuteChanged();
         AbortCommand.RaiseCanExecuteChanged();
     }

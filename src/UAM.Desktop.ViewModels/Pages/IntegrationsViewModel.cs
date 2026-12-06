@@ -60,13 +60,12 @@ public sealed class IntegrationsViewModel : PageViewModelBase
                 IntegrationStatus.Research,
                 "Researching how Aimlabs session data could be exported into the " +
                 "canonical format. UAM is not connected to Aimlabs and " +
-                "reads no data from it."),
-            new IntegrationProviderViewModel(
-                "Other training providers",
-                IntegrationStatus.Planned,
-                "Any provider that can produce a permitted canonical training " +
-                "document can be added in a later release.")
+                "reads no data from it.")
         ];
+
+        // Planned placeholders are not listed: a row that says "Planned" is a
+        // dead end for the user, and the provider registry already records each
+        // source's real authorization state.
 
         foreach (var provider in ProviderRegistry.All)
         {

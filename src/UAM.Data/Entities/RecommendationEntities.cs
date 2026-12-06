@@ -51,4 +51,7 @@ public sealed class ApprovedProfileEntity
     public DateTime ApprovedAtUtc { get; set; }
 
     public bool IsManuallyEdited { get; set; }
+
+    /// <summary>Whether the gains were recommended or supplied by the user.</summary>
+    public ApprovedGainBasis GainBasis { get; set; }
 }

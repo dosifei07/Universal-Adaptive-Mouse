@@ -92,8 +92,21 @@
                         <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding DatabaseStatus}"
                                    FontWeight="SemiBold" />
                     </Grid>
+                    <WrapPanel>
+                        <Button Content="Copy path" Classes="ghost" Margin="0,0,8,0"
+                                Click="OnCopyDatabasePath" />
+                        <Button Content="Open folder" Classes="ghost" Margin="0,0,8,0"
+                                Click="OnOpenDatabaseFolder" />
+                        <Button Content="Back up database" Classes="ghost"
+                                Click="OnBackupDatabase"
+                                IsEnabled="{Binding CanBackUpDatabase}" />
+                    </WrapPanel>
+                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                               Text="A backup writes a timestamped copy beside the database. Pointing the app at a different database is a configuration change that takes effect on the next start." />
                     <TextBlock Classes="muted" TextWrapping="Wrap"
                                Text="Counts below come from the database. They are not cached or synthesized." />
+                    <TextBlock Text="{Binding StatusMessage}" Classes="success"
+                               IsVisible="{Binding HasStatusMessage}" TextWrapping="Wrap" />
                 </StackPanel>
             </Border>
 
