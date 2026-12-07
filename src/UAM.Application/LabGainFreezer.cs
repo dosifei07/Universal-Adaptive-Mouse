@@ -260,14 +260,17 @@ public static class LabGainFreezer
     private static bool IsEligibleCalibrationObservation(
         TrainingObservation observation)
     {
+        // Shared warm-up/exclusion rule. The freezer deliberately keeps every
+        // scorable calibration trial, including the first 16 scored trials of
+        // a block; those are protocol 9.2 analysis adaptation trials, not
+        // warm-up rows, and dropping them here would change the frozen gains.
         return string.Equals(
                    observation.StudyId,
                    StudyIds.UamV04,
                    StringComparison.Ordinal)
-               && string.IsNullOrWhiteSpace(observation.ExclusionReason)
+               && observation.IsScorableTrial()
                && observation.Condition == StudyCondition.A
                && observation.StudyPhase == StudyPhase.Calibration
-               && !observation.IsWarmUp
                && (observation.AppliedGains is null ||
                    observation.AppliedGains.IsNeutral());
     }

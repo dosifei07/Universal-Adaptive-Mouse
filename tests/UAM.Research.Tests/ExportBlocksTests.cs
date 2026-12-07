@@ -121,6 +121,45 @@ public sealed class ExportBlocksTests : IDisposable
     }
 
     [Fact]
+    public async Task ExportBlocks_AttemptIdsWriteSeparateFiles()
+    {
+        await using (var store = new TrainingStore(DatabasePath))
+        {
+            await store.InitializeAsync();
+            await store.SaveObservationsAsync(
+            [
+                Observation("p-calibration-1", 1, 0, StudyCondition.A,
+                    StudyPhase.Calibration),
+                Observation("p-calibration-1", 1, 1, StudyCondition.A,
+                    StudyPhase.Calibration),
+                Observation("p-calibration-1-attempt-2", 1, 0, StudyCondition.A,
+                    StudyPhase.Calibration),
+                Observation("p-calibration-1-attempt-2", 1, 1, StudyCondition.A,
+                    StudyPhase.Calibration)
+            ]);
+        }
+
+        var result = await ResearchApplication.ExportBlocksAsync(
+            DatabasePath,
+            OutputPath);
+
+        Assert.Equal(2, result.Files.Count);
+        Assert.Equal(2, result.Files.Distinct(StringComparer.Ordinal).Count());
+        Assert.All(result.Files, path => Assert.True(File.Exists(path)));
+        Assert.Contains(
+            result.Files,
+            path => Path.GetFileName(path) ==
+                "p-calibration-1-block-1-Calibration-A.json");
+        Assert.Contains(
+            result.Files,
+            path => Path.GetFileName(path) ==
+                "p-calibration-1-attempt-2-block-1-Calibration-A.json");
+
+        var metrics = await File.ReadAllTextAsync(result.MetricsFile!);
+        Assert.Equal(3, metrics.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length);
+    }
+
+    [Fact]
     public async Task ExportBlocks_IsDeterministicAndOverwritesTheSameFiles()
     {
         await using (var store = new TrainingStore(DatabasePath))
@@ -179,6 +218,66 @@ public sealed class ExportBlocksTests : IDisposable
         var metrics = File.ReadAllText(result.MetricsFile!);
         Assert.Contains("included", metrics, StringComparison.Ordinal);
         Assert.DoesNotContain("tagged", metrics, StringComparison.Ordinal);
+
+        var exclusions = File.ReadAllText(result.ExclusionsFile);
+        Assert.Contains("tagged", exclusions, StringComparison.Ordinal);
+        Assert.Contains(
+            StudyExclusionReasons.PointerConfinementUnavailable,
+            exclusions,
+            StringComparison.Ordinal);
+        Assert.Contains(",experimental,", exclusions, StringComparison.Ordinal);
+        Assert.DoesNotContain("signedErrorRatio", exclusions);
+    }
+
+    [Fact]
+    public async Task ExportBlocks_WritesExclusionsCsvWithoutTrialData()
+    {
+        await using (var store = new TrainingStore(DatabasePath))
+        {
+            await store.InitializeAsync();
+            await store.SaveObservationsAsync(
+            [
+                Observation("excluded-a", 0, 0, StudyCondition.A,
+                    StudyPhase.Calibration) with
+                {
+                    ParticipantId = "participant-1",
+                    ExclusionReason = "operator-requested"
+                },
+                Observation("excluded-a", 0, 1, StudyCondition.A,
+                    StudyPhase.Calibration) with
+                {
+                    ParticipantId = "participant-1",
+                    ExclusionReason = "operator-requested"
+                },
+                Observation("excluded-b", 0, 0, StudyCondition.A,
+                    StudyPhase.Experimental) with
+                {
+                    ParticipantId = "participant-2",
+                    ExclusionReason = "confinement, unavailable"
+                }
+            ]);
+        }
+
+        var result = await ResearchApplication.ExportBlocksAsync(
+            DatabasePath,
+            OutputPath);
+
+        Assert.Empty(result.Files);
+        Assert.True(File.Exists(result.ExclusionsFile));
+
+        var lines = File.ReadAllText(result.ExclusionsFile)
+            .TrimEnd()
+            .Split('\n');
+
+        Assert.Equal(3, lines.Length);
+        Assert.Equal("participantId,sessionId,plan,reason,rowCount", lines[0]);
+        Assert.Equal(
+            "participant-1,excluded-a,calibration,operator-requested,2",
+            lines[1]);
+        Assert.Equal(
+            "participant-2,excluded-b,experimental,\"confinement, unavailable\",1",
+            lines[2]);
+        Assert.DoesNotContain("signedErrorRatio", lines[0]);
     }
 
     [Fact]
@@ -203,8 +302,8 @@ public sealed class ExportBlocksTests : IDisposable
 
         Assert.Equal(0, exitCode);
 
-        // One canonical document plus the per-block metrics CSV.
-        Assert.Equal(2, Directory.GetFiles(OutputPath).Length);
+        // One canonical document plus the metrics and exclusions CSVs.
+        Assert.Equal(3, Directory.GetFiles(OutputPath).Length);
     }
 
     [Fact]

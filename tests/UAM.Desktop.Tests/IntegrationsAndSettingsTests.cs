@@ -8,7 +8,10 @@ public sealed class IntegrationsViewModelTests
     [Fact]
     public void OnlyRealCapabilitiesAreMarkedAvailable()
     {
-        var vm = new IntegrationsViewModel();
+        var vm = new IntegrationsViewModel(
+            null,
+            null,
+            new StubStudySessionAttemptService());
 
         var available = vm.Providers.Where(x => x.IsAvailable).ToList();
 
@@ -19,7 +22,10 @@ public sealed class IntegrationsViewModelTests
     [Fact]
     public void Aimlabs_IsResearchOnlyAndNeverClaimsAConnection()
     {
-        var vm = new IntegrationsViewModel();
+        var vm = new IntegrationsViewModel(
+            null,
+            null,
+            new StubStudySessionAttemptService());
 
         var aimlabs = vm.Providers.Single(x => x.Name == "Aimlabs");
 
@@ -31,7 +37,10 @@ public sealed class IntegrationsViewModelTests
     [Fact]
     public async Task Activation_NeedsNoDataAndNeverBusy()
     {
-        var vm = new IntegrationsViewModel();
+        var vm = new IntegrationsViewModel(
+            null,
+            null,
+            new StubStudySessionAttemptService());
 
         await vm.OnActivatedAsync();
 

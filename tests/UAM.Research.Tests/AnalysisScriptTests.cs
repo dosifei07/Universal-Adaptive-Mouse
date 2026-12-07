@@ -1,6 +1,9 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
+using UAM.Core.Models;
+using UAM.Core.Serialization;
+using UAM.Data;
 
 namespace UAM.Research.Tests;
 
@@ -541,6 +544,198 @@ public sealed class AnalysisScriptTests : IDisposable
 
         Assert.NotEqual(0, process.ExitCode);
         Assert.False(File.Exists(Path.Combine(_directory, "no-report.json")));
+    }
+
+    [Theory]
+    [InlineData("missing-participant.json", "participantId")]
+    [InlineData("missing-session.json", "sessionId")]
+    [InlineData("missing-direction.json", "directionDegrees")]
+    public void MissingRequiredObservationField_IsRefused(
+        string fixtureName,
+        string field)
+    {
+        var input = Path.Combine(
+            RepositoryRoot(),
+            "research",
+            "analysis",
+            "fixtures",
+            "invalid",
+            fixtureName);
+        var output = Path.Combine(_directory, $"invalid-{field}.json");
+
+        var (exitCode, _, stderr) = RunAnalyze(input, output);
+
+        Assert.NotEqual(0, exitCode);
+        Assert.Contains(field, stderr);
+        Assert.False(File.Exists(output));
+    }
+
+    [Fact]
+    public void SectorCoverage_ReportsAllSectorsWithoutWarnings()
+    {
+        using var report = Analyze("known_effect.json");
+        var coverage = report.RootElement
+            .GetProperty("section9")
+            .GetProperty("sectorCoverage");
+
+        Assert.Equal(8, coverage.GetProperty("requiredSectorCount").GetInt32());
+        Assert.Equal(0, coverage.GetProperty("warnings").GetArrayLength());
+        Assert.All(
+            coverage.GetProperty("groups").EnumerateArray(),
+            group => Assert.Equal(
+                8,
+                group.GetProperty("sectorCount").GetInt32()));
+    }
+
+    [Fact]
+    public void SectorCoverage_WarnsWhenAParticipantConditionMissesASector()
+    {
+        var root = RepositoryRoot();
+        using var fixture = JsonDocument.Parse(File.ReadAllText(Path.Combine(
+            root,
+            "research",
+            "analysis",
+            "fixtures",
+            "known_effect.json")));
+
+        var observations = fixture.RootElement
+            .GetProperty("observations")
+            .EnumerateArray()
+            .Where(x => !(
+                x.GetProperty("participantId").GetString() == "p1" &&
+                x.GetProperty("condition").GetString() == "d" &&
+                x.GetProperty("directionDegrees").GetDouble() == 0.0))
+            .Select(x => x.Clone())
+            .ToArray();
+
+        var input = Path.Combine(_directory, "coverage.json");
+        File.WriteAllText(
+            input,
+            JsonSerializer.Serialize(new { observations }));
+
+        using var report = AnalyzeFile(input, "coverage-report.json");
+        var coverage = report.RootElement
+            .GetProperty("section9")
+            .GetProperty("sectorCoverage");
+
+        var warning = Assert.Single(
+            coverage.GetProperty("warnings").EnumerateArray(),
+            x => x.GetProperty("participantId").GetString() == "p1" &&
+                 x.GetProperty("condition").GetString() == "d");
+
+        Assert.Equal(7, warning.GetProperty("sectorCount").GetInt32());
+        Assert.Equal(
+            0,
+            warning.GetProperty("missingSectors")[0].GetInt32());
+    }
+
+    [Fact]
+    public async Task ExportedBlocks_MatchBlockMetricsPerBlock()
+    {
+        var database = Path.Combine(_directory, "parity.db");
+        var blocksDirectory = Path.Combine(_directory, "parity-blocks");
+        var start = new DateTime(2026, 12, 1, 9, 0, 0, DateTimeKind.Utc);
+
+        await using (var store = new TrainingStore(database))
+        {
+            await store.InitializeAsync();
+
+            var rows = new List<TrainingObservation>();
+
+            foreach (var condition in new[]
+                     {
+                         StudyCondition.A,
+                         StudyCondition.D
+                     })
+            {
+                for (var trial = 0; trial < 24; trial++)
+                {
+                    rows.Add(new TrainingObservation
+                    {
+                        SessionId = "parity-session",
+                        GameId = "uam-lab",
+                        ScenarioId = "2d-flick-grid",
+                        ParticipantId = "parity-participant",
+                        TimestampUtc = start.AddSeconds(trial),
+                        DirectionDegrees = (trial % 8) * 45.0,
+                        SpeedPixelsPerSecond = 650,
+                        SignedErrorRatio = 0.04 + (trial % 3) * 0.01,
+                        AcquisitionTimeMs = 280 + (trial % 5) * 10,
+                        Hit = trial % 4 != 0,
+                        MovementKind = MovementKind.Flick,
+                        Condition = condition,
+                        StudyPhase = StudyPhase.Experimental,
+                        BlockIndex = 1,
+                        TrialIndex = trial,
+                        StudyId = StudyIds.UamV04,
+                        GainWindowMilliseconds = 40,
+                        TargetDistancePixels = 120 + (trial % 2) * 30,
+                        TargetDiameterPixels = 20,
+                        AppliedGains = condition == StudyCondition.D
+                            ? new LabGainSet
+                            {
+                                GlobalGain = 1.0,
+                                DirectionalGains = Enumerable.Range(0, 8)
+                                    .ToDictionary(x => x, _ => 1.01),
+                                SpeedGains = Enum.GetValues<SpeedBand>()
+                                    .ToDictionary(x => x, _ => 0.99)
+                            }
+                            : null
+                    });
+                }
+            }
+
+            await store.SaveObservationsAsync(rows);
+        }
+
+        var export = await ResearchApplication.ExportBlocksAsync(
+            database,
+            blocksDirectory);
+
+        Assert.Equal(2, export.Files.Count);
+
+        var expected = export.Files
+            .Select(path => TrainingDocumentJson.Deserialize(
+                File.ReadAllText(path)))
+            .Select(document => BlockMetrics.Compute(document.Observations))
+            .ToList();
+
+        using var report = AnalyzeFile(blocksDirectory, "parity-report.json");
+        var actual = report.RootElement
+            .GetProperty("section9")
+            .GetProperty("blocks")
+            .EnumerateArray()
+            .ToList();
+
+        Assert.Equal(expected.Count, actual.Count);
+
+        foreach (var block in expected)
+        {
+            var row = Assert.Single(actual, x =>
+                x.GetProperty("participantId").GetString() ==
+                    block.ParticipantId &&
+                x.GetProperty("sessionId").GetString() == block.SessionId &&
+                x.GetProperty("blockIndex").GetInt32() == block.BlockIndex &&
+                x.GetProperty("condition").GetString() ==
+                    block.Condition.ToString().ToLowerInvariant() &&
+                x.GetProperty("isReturnToBaseline").GetBoolean() ==
+                    block.IsReturnToBaseline);
+
+            Assert.Equal(
+                block.TrialCount,
+                row.GetProperty("trialCount").GetInt32());
+            Assert.Equal(
+                block.ScoredCount,
+                row.GetProperty("scoredCount").GetInt32());
+            Assert.Equal(
+                block.HitRate,
+                row.GetProperty("hitRate").GetDouble(),
+                9);
+            Assert.Equal(
+                block.ThroughputBitsPerSecond,
+                row.GetProperty("throughput").GetDouble(),
+                9);
+        }
     }
 
     public void Dispose()

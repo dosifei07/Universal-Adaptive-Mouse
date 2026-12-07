@@ -1,3 +1,4 @@
+using UAM.Application;
 using UAM.Core.Models;
 using UAM.Data;
 
@@ -87,6 +88,141 @@ public sealed class BlockMetricsTests : IDisposable
         Assert.Equal(2.0 / 3.0, metrics.HitRate, 10);
         Assert.Equal(300, metrics.MeanMovementTimeMs, 10);
         Assert.True(metrics.ThroughputBitsPerSecond > 0);
+    }
+
+    [Fact]
+    public void Compute_Scores160AcrossTwoCalibrationSessions()
+    {
+        var first = Enumerable.Range(0, 96)
+            .Select(x => Observation(x, x % 8) with
+            {
+                SessionId = "cal-1",
+                StudyPhase = StudyPhase.Calibration
+            })
+            .ToList();
+        var second = Enumerable.Range(0, 96)
+            .Select(x => Observation(x, x % 8) with
+            {
+                SessionId = "cal-2",
+                StudyPhase = StudyPhase.Calibration
+            })
+            .ToList();
+
+        var firstMetrics = BlockMetrics.Compute(first);
+        var secondMetrics = BlockMetrics.Compute(second);
+
+        Assert.Equal(80, firstMetrics.ScoredCount);
+        Assert.Equal(80, secondMetrics.ScoredCount);
+        Assert.Equal(160, firstMetrics.ScoredCount + secondMetrics.ScoredCount);
+        Assert.Equal(16, firstMetrics.ExcludedCount);
+    }
+
+    [Fact]
+    public void Compute_CanLeaveASectorBlankAfterTheAdaptationTrials()
+    {
+        // A full 96-trial block is balanced, but protocol 9.2 removes the first
+        // 16 scored trials. Put all twelve sector-0 trials there: the 80 scored
+        // trials then contain no sector 0, so its CSV cell is blank.
+        var rows = Enumerable.Range(0, 96)
+            .Select(x => Observation(
+                x,
+                x < 16 ? 0 : 1 + ((x - 16) % 7)) with
+            {
+                StudyPhase = StudyPhase.Calibration
+            })
+            .ToList();
+
+        var metrics = BlockMetrics.Compute(rows);
+
+        Assert.Equal(96, metrics.TrialCount);
+        Assert.Equal(80, metrics.ScoredCount);
+        Assert.Null(metrics.SectorBias[0]);
+        Assert.Contains(
+            metrics.SectorBias.Skip(1),
+            value => value is not null);
+    }
+
+    [Fact]
+    public void Compute_ThroughputDoesNotDependOnHits()
+    {
+        var hits = Enumerable.Range(0, 20)
+            .Select(x => Observation(x, x % 8, hit: true))
+            .ToList();
+        var misses = hits
+            .Select(row => row with { Hit = false })
+            .ToList();
+
+        var hitMetrics = BlockMetrics.Compute(hits, warmUpTrialsPerBlock: 0);
+        var missMetrics = BlockMetrics.Compute(misses, warmUpTrialsPerBlock: 0);
+
+        Assert.Equal(
+            hitMetrics.ThroughputBitsPerSecond,
+            missMetrics.ThroughputBitsPerSecond,
+            10);
+        Assert.Equal(1.0, hitMetrics.HitRate, 10);
+        Assert.Equal(0.0, missMetrics.HitRate, 10);
+    }
+
+    [Fact]
+    public void SharedEligibility_IsTheSameRuleForFreezerAndMetrics()
+    {
+        var rows = new List<TrainingObservation>();
+
+        foreach (var session in new[] { "cal-a", "cal-b" })
+        {
+            rows.AddRange(Enumerable.Range(0, 10).Select(x =>
+                Observation(x, x % 8) with
+                {
+                    SessionId = session,
+                    StudyPhase = StudyPhase.Calibration
+                }));
+            rows.Add(Observation(10, 0, isWarmUp: true) with
+            {
+                SessionId = session,
+                StudyPhase = StudyPhase.Calibration
+            });
+            rows.Add(Observation(11, 1) with
+            {
+                SessionId = session,
+                StudyPhase = StudyPhase.Calibration,
+                ExclusionReason =
+                    StudyExclusionReasons.PointerConfinementUnavailable
+            });
+        }
+
+        var pilot = LabGainFreezer.FreezePilot(rows);
+        var metrics = BlockMetrics.Compute(
+            rows.Where(x => x.SessionId == "cal-a").ToList(),
+            warmUpTrialsPerBlock: 0);
+
+        // Both paths drop the tagged row and the explicit warm-up row.
+        Assert.Equal(20, pilot.ObservationCount);
+        Assert.Equal(2, pilot.SessionIds.Count);
+        Assert.Equal(10, metrics.ScoredCount);
+        Assert.Equal(2, metrics.ExcludedCount);
+    }
+
+    [Fact]
+    public void GeneratedScoredBlockHasEverySectorBeforeAdaptationTrials()
+    {
+        var plan = new LabSessionGenerator().Generate(
+            "plan-check",
+            new LabSessionGeneratorOptions
+            {
+                TrialsPerBlock = 96,
+                WarmUpTrials = 16,
+                DistancesPixels = [100, 200, 300],
+                CalibrationGains = LabGainSet.Neutral()
+            });
+
+        var scored = plan.Blocks.Single(x => x.BlockIndex == 1).Trials;
+
+        Assert.Equal(96, scored.Count);
+        Assert.All(
+            Enumerable.Range(0, 8),
+            sector => Assert.Equal(
+                12,
+                scored.Count(x => x.Sector == sector)));
     }
 
     [Fact]

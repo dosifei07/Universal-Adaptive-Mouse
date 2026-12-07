@@ -57,6 +57,7 @@ internal static class AppComposition
             storeFactory,
             authorizations);
         var labService = new LabSessionService(importService);
+        var attemptService = new StudySessionAttemptService(storeFactory);
 
         // The freezer's stored output. Missing files are normal before the
         // freeze and before registration; a present but inconsistent file
@@ -82,6 +83,7 @@ internal static class AppComposition
             new IntegrationsViewModel(
                 labService,
                 healthService,
+                attemptService,
                 frozenGains,
                 pilotGains,
                 frozenGainsPath: frozenGainsPath,

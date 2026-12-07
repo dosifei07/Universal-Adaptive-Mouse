@@ -21,19 +21,10 @@ public sealed class IntegrationsViewModel : PageViewModelBase
     private string? _aimlabsStatusMessage;
     private int _aimlabsReplayCount;
 
-    public IntegrationsViewModel()
-        : this(null, null)
-    {
-    }
-
-    public IntegrationsViewModel(ILabSessionService? labService)
-        : this(labService, null)
-    {
-    }
-
     public IntegrationsViewModel(
         ILabSessionService? labService,
         IProviderHealthService? healthService,
+        IStudySessionAttemptService attemptService,
         FrozenLabGains? frozenGains = null,
         PilotLabGains? pilotGains = null,
         Func<StudyRegistration?>? registrationSource = null,
@@ -52,9 +43,11 @@ public sealed class IntegrationsViewModel : PageViewModelBase
         ImportAimlabsCommand = new AsyncRelayCommand(
             () => ImportAimlabsReplaysAsync(),
             () => !IsBusy && _aimlabs?.IsAvailable == true);
+        ArgumentNullException.ThrowIfNull(attemptService);
         Lab = new LabViewModel(labService);
         Study = new StudySessionViewModel(
             Lab,
+            attemptService,
             frozenGains: frozenGains,
             pilotGains: pilotGains,
             registrationSource: registrationSource,

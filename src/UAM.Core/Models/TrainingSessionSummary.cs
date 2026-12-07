@@ -22,4 +22,13 @@ public sealed record TrainingSessionSummary
     public DateTime LastObservationUtc { get; init; }
 
     public int ObservationCount { get; init; }
+
+    /// <summary>Rows in this session carrying an exclusion tag.</summary>
+    public int ExcludedObservationCount { get; init; }
+
+    public bool HasExclusions => ExcludedObservationCount > 0;
+
+    /// <summary>True when every stored row of the session is tagged.</summary>
+    public bool IsExcluded =>
+        ObservationCount > 0 && ExcludedObservationCount >= ObservationCount;
 }

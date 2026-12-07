@@ -764,6 +764,7 @@ public sealed class V04LabPointerConfinementTests
         var lab = RunningLab(out _);
         var study = new StudySessionViewModel(
             lab,
+            new StubStudySessionAttemptService(),
             new LabSessionGeneratorOptions
             {
                 TrialsPerBlock = 4,
@@ -1051,6 +1052,7 @@ public sealed class V04LabPointerConfinementTests
             new StubAccelerationProbe(PointerAccelerationState.Disabled));
         var study = new StudySessionViewModel(
             lab,
+            new StubStudySessionAttemptService(),
             new LabSessionGeneratorOptions
             {
                 TrialsPerBlock = 8,

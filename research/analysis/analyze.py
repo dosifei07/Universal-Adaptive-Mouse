@@ -49,6 +49,48 @@ def _iter_json(paths):
             yield path
 
 
+REQUIRED_OBSERVATION_FIELDS = (
+    "participantId",
+    "sessionId",
+    "directionDegrees",
+)
+
+
+def _required_field_missing(field, value):
+    if field == "directionDegrees":
+        return isinstance(value, bool) or not isinstance(value, (int, float))
+    return not isinstance(value, str) or not value.strip()
+
+
+def validate_observation(path, index, observation):
+    """Refuse data that cannot be attributed or placed in a sector."""
+    if not isinstance(observation, dict):
+        raise SystemExit(f"{path}: observation {index} is not a JSON object")
+
+    missing = [
+        field
+        for field in REQUIRED_OBSERVATION_FIELDS
+        if _required_field_missing(field, observation.get(field))
+    ]
+
+    if missing:
+        raise SystemExit(
+            f"{path}: observation {index} is missing required field(s): "
+            + ", ".join(missing)
+        )
+
+
+def _document_defaults(payload):
+    """Values a canonical document may carry once for all of its rows."""
+    if not isinstance(payload, dict):
+        return {}
+
+    return {
+        "participantId": payload.get("participantId"),
+        "sessionId": payload.get("sourceSessionId") or payload.get("sessionId"),
+    }
+
+
 def load_observations(paths):
     documents = 0
     excluded_documents = 0
@@ -61,27 +103,43 @@ def load_observations(paths):
         documents += 1
 
         if isinstance(payload, list):
-            observations.extend(
-                row
-                for row in payload
-                if not (isinstance(row, dict) and row.get("exclusionReason"))
-            )
+            rows = payload
+            document_excluded = False
         elif isinstance(payload, dict) and isinstance(
             payload.get("observations"), list
         ):
-            if payload.get("exclusionReason"):
-                # The session is tagged for exclusion. Keep the document on
-                # disk but never let its rows enter the analysis.
-                excluded_documents += 1
-                continue
-
-            observations.extend(
-                row
-                for row in payload["observations"]
-                if not row.get("exclusionReason")
-            )
+            rows = payload["observations"]
+            document_excluded = bool(payload.get("exclusionReason"))
         else:
             raise SystemExit(f"no observations found in {path}")
+
+        defaults = _document_defaults(payload)
+        kept = []
+
+        for index, raw in enumerate(rows):
+            observation = raw
+
+            if isinstance(raw, dict):
+                observation = dict(raw)
+
+                for field, value in defaults.items():
+                    if value and not observation.get(field):
+                        observation[field] = value
+
+            # Every recorded observation must be attributable and placeable in
+            # a sector, including one that is tagged for exclusion: a default
+            # would hide an incomplete export.
+            validate_observation(path, index, observation)
+
+            if not document_excluded and not observation.get("exclusionReason"):
+                kept.append(observation)
+
+        if document_excluded:
+            # The session is tagged for exclusion. Keep the document on disk but
+            # never let its rows enter the analysis.
+            excluded_documents += 1
+
+        observations.extend(kept)
 
     return documents, excluded_documents, observations
 
@@ -222,9 +280,8 @@ def normalise(observations, warm_up_trials):
         row = dict(observation)
         row["condition"] = condition
         row["studyPhase"] = phase
-        row["participantId"] = (
-            observation.get("participantId") or "unknown"
-        )
+        row["participantId"] = observation["participantId"].strip()
+        row["sessionId"] = observation["sessionId"].strip()
         row["isWarmUp"] = bool(observation.get("isWarmUp", False))
         row["isReturnToBaseline"] = bool(
             observation.get("isReturnToBaseline", False)
@@ -247,6 +304,8 @@ def normalise(observations, warm_up_trials):
         )
         blocks.setdefault(key, []).append(row)
 
+    totals = {key: len(block_rows) for key, block_rows in blocks.items()}
+
     for key, block_rows in blocks.items():
         block_rows.sort(key=lambda x: (x["trialIndex"], x.get("timestampUtc", "")))
         candidates = [x for x in block_rows if not x["isWarmUp"]]
@@ -254,7 +313,7 @@ def normalise(observations, warm_up_trials):
         excluded += len(block_rows) - (len(candidates) - len(skipped))
         scored.extend(candidates[len(skipped) :])
 
-    return scored, excluded
+    return scored, excluded, totals
 
 
 # ------------------------------------------------------------- statistics
@@ -358,13 +417,13 @@ def block_throughput(rows):
     return difficulty / (movement / 1000.0) if movement > 0 else 0.0
 
 
-def block_metrics(rows):
+def block_metrics(rows, totals=None):
     """One metrics dict per participant/session/block/condition."""
     grouped = {}
     for row in rows:
         key = (
             row["participantId"],
-            row.get("sessionId", ""),
+            row["sessionId"],
             row["blockIndex"],
             row["condition"],
             row["isReturnToBaseline"],
@@ -375,6 +434,12 @@ def block_metrics(rows):
 
     for key, block_rows in grouped.items():
         result[key] = {
+            # trialCount covers every recorded row of the block; scoredCount is
+            # what survives the 9.2 adaptation trim and feeds the metrics.
+            "trialCount": (
+                totals[key] if totals and key in totals else len(block_rows)
+            ),
+            "scoredCount": len(block_rows),
             "throughput": block_throughput(block_rows),
             "movementTime": mean([x.get("acquisitionTimeMs", 0.0) for x in block_rows]),
             "hitRate": mean([1.0 if x.get("hit") else 0.0 for x in block_rows]),
@@ -388,7 +453,7 @@ def block_metrics(rows):
 
 
 def sector_of(degrees):
-    normalised = ((degrees or 0.0) % 360.0 + 360.0) % 360.0
+    normalised = (float(degrees) % 360.0 + 360.0) % 360.0
     return int((normalised + 22.5) // 45.0) % SECTORS
 
 
@@ -406,8 +471,8 @@ def directional_stability(rows, config):
         if row["condition"] != "a":
             continue
         by_participant.setdefault(row["participantId"], {}).setdefault(
-            sector_of(row.get("directionDegrees")), {}
-        ).setdefault(row.get("sessionId", ""), []).append(
+            sector_of(row["directionDegrees"]), {}
+        ).setdefault(row["sessionId"], []).append(
             row.get("signedErrorRatio", 0.0)
         )
 
@@ -451,7 +516,7 @@ def variance_components(rows):
     for row in rows:
         if row["condition"] != "a":
             continue
-        key = (row["participantId"], sector_of(row.get("directionDegrees")))
+        key = (row["participantId"], sector_of(row["directionDegrees"]))
         cells.setdefault(key, []).append(row.get("signedErrorRatio", 0.0))
 
     if not cells:
@@ -781,7 +846,7 @@ def absolute_error_by_sector(rows, condition):
         if row["condition"] != condition or row["isReturnToBaseline"]:
             continue
         buckets.setdefault(
-            (row["participantId"], sector_of(row.get("directionDegrees"))), []
+            (row["participantId"], sector_of(row["directionDegrees"])), []
         ).append(abs(row.get("signedErrorRatio", 0.0)))
 
     return {key: mean(values) for key, values in buckets.items()}
@@ -851,6 +916,52 @@ def regressions(rows, config):
     }
 
 
+def sector_coverage(rows):
+    """Sectors present per participant and condition after the 9.2 filter.
+
+    Only scored rows are inspected (no return-to-baseline rows), so a warning
+    means the reported effect for that participant and condition rests on a
+    partial set of directions.
+    """
+    groups = {}
+
+    for row in rows:
+        if row["isReturnToBaseline"]:
+            continue
+
+        key = (row["participantId"], row["condition"])
+        entry = groups.setdefault(key, {"sectors": set(), "trials": 0})
+        entry["sectors"].add(sector_of(row["directionDegrees"]))
+        entry["trials"] += 1
+
+    required = set(range(SECTORS))
+    entries = []
+    warnings = []
+
+    for (participant, condition), data in sorted(groups.items()):
+        present = data["sectors"]
+        missing = sorted(required - present)
+        entry = {
+            "participantId": participant,
+            "condition": condition,
+            "sectorCount": len(present),
+            "sectors": sorted(present),
+            "missingSectors": missing,
+            "scoredTrialCount": data["trials"],
+            "warns": bool(missing),
+        }
+        entries.append(entry)
+
+        if missing:
+            warnings.append(entry)
+
+    return {
+        "requiredSectorCount": SECTORS,
+        "groups": entries,
+        "warnings": warnings,
+    }
+
+
 def conclusion(primary, regression_result, negative_control, config):
     smallest = float(config["smallestEffectOfInterestThroughput"])
     maximum_sectors = int(config["maximumRegressedSectors"])
@@ -903,8 +1014,10 @@ def conclusion(primary, regression_result, negative_control, config):
 
 def build_report(paths, config, verification):
     documents, excluded_documents, raw = load_observations(paths)
-    rows, excluded = normalise(raw, int(config["warmUpTrialsPerBlock"]))
-    metrics = block_metrics(rows)
+    rows, excluded, block_totals = normalise(
+        raw, int(config["warmUpTrialsPerBlock"])
+    )
+    metrics = block_metrics(rows, block_totals)
     iterations = int(config["bootstrapIterations"])
     seed = int(config["bootstrapSeed"])
 
@@ -925,6 +1038,22 @@ def build_report(paths, config, verification):
         "primaryComparison": primary,
         "negativeControl": negative,
         "regressions": regression_result,
+        "sectorCoverage": sector_coverage(rows),
+        "blocks": [
+            {
+                "participantId": key[0],
+                "sessionId": key[1],
+                "blockIndex": key[2],
+                "condition": key[3],
+                "isReturnToBaseline": key[4],
+                "trialCount": item["trialCount"],
+                "scoredCount": item["scoredCount"],
+                "hitRate": item["hitRate"],
+                "meanMovementTimeMs": item["movementTime"],
+                "throughput": item["throughput"],
+            }
+            for key, item in sorted(metrics.items(), key=lambda pair: pair[0])
+        ],
         "conclusion": conclusion(
             primary, regression_result, negative, config
         ),

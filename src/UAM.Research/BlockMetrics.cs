@@ -40,13 +40,19 @@ public sealed record BlockMetricsRow
 
 /// <summary>
 /// Per-block metrics for the research export (protocol sections 7 and 9.2).
-/// The unscored warm-up rows and the first N trials of every scored block are
-/// excluded from the metrics but remain counted in the total.
+/// Rows tagged for exclusion and explicit warm-up rows use the same shared
+/// predicates as the gain freezer. Separately, protocol 9.2 removes the first
+/// 16 <em>scored</em> trials of every block as adaptation trials; those rows
+/// are not warm-up rows and are only removed from this analysis view.
 /// </summary>
 public static class BlockMetrics
 {
     public const int DirectionSectors = 8;
 
+    /// <summary>
+    /// Protocol 9.2 adaptation trials: the first 16 scored trials of every
+    /// block. This is distinct from rows flagged <see cref="TrainingObservation.IsWarmUp"/>.
+    /// </summary>
     public const int DefaultWarmUpTrialsPerBlock = 16;
 
     private static readonly PerformanceAnalyzer Geometry = new();
@@ -67,7 +73,7 @@ public static class BlockMetrics
         // A tagged session never contributes metrics, including its warm-up and
         // scored trials. The rows stay in the store; only analysis skips them.
         var included = rows
-            .Where(x => string.IsNullOrWhiteSpace(x.ExclusionReason))
+            .Where(x => !x.IsExcluded())
             .ToList();
 
         if (included.Count == 0)
@@ -90,7 +96,7 @@ public static class BlockMetrics
             .ToList();
 
         var scoredCandidates = ordered
-            .Where(x => !x.IsWarmUp)
+            .Where(x => !x.IsWarmUpTrial())
             .ToList();
 
         var scored = scoredCandidates

@@ -456,6 +456,43 @@ public sealed class TrainingStore : IAsyncDisposable
         return save;
     }
 
+    /// <summary>
+    /// Tags every stored row of a session for exclusion. No schema change is
+    /// needed: the existing observation column is the same tag the capture and
+    /// export paths already use. Returns the number of rows tagged.
+    /// </summary>
+    public async Task<int> ExcludeSessionAsync(
+        string sessionId,
+        string reason,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            throw new ArgumentException(
+                "An exclusion reason is required.",
+                nameof(reason));
+        }
+
+        var trimmed = reason.Trim();
+        var rows = await _db.Observations
+            .Where(x => x.SessionId == sessionId)
+            .ToListAsync(cancellationToken);
+
+        foreach (var row in rows)
+        {
+            row.ExclusionReason = trimmed;
+        }
+
+        if (rows.Count > 0)
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+
+        return rows.Count;
+    }
+
     public async Task<IReadOnlyList<TrainingObservation>> LoadObservationsAsync(
         string? gameId = null,
         CancellationToken cancellationToken = default)
@@ -636,25 +673,37 @@ public sealed class TrainingStore : IAsyncDisposable
             NumberOrEmpty(targetDiameterPixels));
     }
 
+    /// <summary>
+    /// Session ids stored for one participant, grouped with their observation
+    /// counts. Rows tagged for exclusion are retained but do not count as
+    /// usable data; a redo is allowed only when every row is tagged.
+    /// </summary>
+    public async Task<IReadOnlyList<SessionAttemptSummary>>
+        GetSessionAttemptsAsync(
+            string participantId,
+            CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(participantId);
+
+        return await _db.Observations
+            .AsNoTracking()
+            .Where(x => x.ParticipantId == participantId)
+            .GroupBy(x => x.SessionId)
+            .Select(group => new SessionAttemptSummary(
+                group.Key,
+                group.Count(),
+                group.Count(x => x.ExclusionReason == null ||
+                                 x.ExclusionReason == string.Empty),
+                group.Max(x => x.TimestampUtc)))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<TrainingSessionSummary>> GetSessionsAsync(
         CancellationToken cancellationToken = default)
     {
-        return await _db.Sessions
-            .AsNoTracking()
-            .OrderByDescending(x => x.LastObservationUtc)
-            .Select(x => new TrainingSessionSummary
-            {
-                SessionId = x.SessionId,
-                GameId = x.GameId,
-                ScenarioId = x.ScenarioId,
-                ParticipantId = x.ParticipantId,
-                StudyId = x.StudyId,
-                GainWindowMilliseconds = x.GainWindowMilliseconds,
-                FirstObservationUtc = x.FirstObservationUtc,
-                LastObservationUtc = x.LastObservationUtc,
-                ObservationCount = x.ObservationCount
-            })
-            .ToListAsync(cancellationToken);
+        return await LoadSessionSummariesAsync(
+            _db.Sessions.AsNoTracking(),
+            cancellationToken);
     }
 
     public async Task<IReadOnlyList<TrainingSessionSummary>> GetSessionsAsync(
@@ -674,8 +723,51 @@ public sealed class TrainingStore : IAsyncDisposable
             query = query.Where(x => x.ScenarioId == scenarioId);
         }
 
-        return await query
+        return await LoadSessionSummariesAsync(query, cancellationToken);
+    }
+
+    /// <summary>
+    /// Builds history rows and fills the exclusion counts the Sessions table
+    /// does not store. Counts are keyed by the same (SessionId, GameId) pair as
+    /// the session row; a session with every row tagged is fully excluded.
+    /// </summary>
+    private async Task<IReadOnlyList<TrainingSessionSummary>>
+        LoadSessionSummariesAsync(
+            IQueryable<TrainingSessionEntity> query,
+            CancellationToken cancellationToken)
+    {
+        var sessions = await query
             .OrderByDescending(x => x.LastObservationUtc)
+            .ToListAsync(cancellationToken);
+
+        if (sessions.Count == 0)
+        {
+            return [];
+        }
+
+        var sessionIds = sessions
+            .Select(x => x.SessionId)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        var excluded = await _db.Observations
+            .AsNoTracking()
+            .Where(x => sessionIds.Contains(x.SessionId))
+            .GroupBy(x => new { x.SessionId, x.GameId })
+            .Select(group => new
+            {
+                group.Key.SessionId,
+                group.Key.GameId,
+                Count = group.Count(x => x.ExclusionReason != null &&
+                                        x.ExclusionReason != string.Empty)
+            })
+            .ToListAsync(cancellationToken);
+
+        var excludedBySession = excluded.ToDictionary(
+            x => (x.SessionId, x.GameId),
+            x => x.Count);
+
+        return sessions
             .Select(x => new TrainingSessionSummary
             {
                 SessionId = x.SessionId,
@@ -686,9 +778,11 @@ public sealed class TrainingStore : IAsyncDisposable
                 GainWindowMilliseconds = x.GainWindowMilliseconds,
                 FirstObservationUtc = x.FirstObservationUtc,
                 LastObservationUtc = x.LastObservationUtc,
-                ObservationCount = x.ObservationCount
+                ObservationCount = x.ObservationCount,
+                ExcludedObservationCount = excludedBySession
+                    .GetValueOrDefault((x.SessionId, x.GameId))
             })
-            .ToListAsync(cancellationToken);
+            .ToList();
     }
 
     public async Task<IReadOnlyList<string>> GetGameIdsAsync(

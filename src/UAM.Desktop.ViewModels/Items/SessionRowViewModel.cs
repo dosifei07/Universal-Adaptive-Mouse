@@ -35,4 +35,14 @@ public sealed class SessionRowViewModel
     public int ObservationCount => Session.ObservationCount;
 
     public string ObservationCountText => UamFormat.Count(Session.ObservationCount);
+
+    public int ExcludedObservationCount => Session.ExcludedObservationCount;
+
+    public bool IsExcluded => Session.IsExcluded;
+
+    public string ExclusionStatusText => Session.IsExcluded
+        ? "Excluded"
+        : Session.HasExclusions
+            ? $"Partly excluded ({Session.ExcludedObservationCount})"
+            : "Included";
 }

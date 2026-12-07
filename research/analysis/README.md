@@ -35,6 +35,22 @@ The script prints `conclusion=... effect=...` and writes a JSON report with:
 - `section15`: counts, participants, conditions, the pre-registered analyses
   and limitations.
 
+Every observation is validated while loading and the script refuses to run
+when a row lacks `participantId`, `sessionId` or `directionDegrees`. The error
+names the file, the row index and the missing fields, and no report is written.
+A canonical document may supply `participantId` and `sourceSessionId` once for
+all of its rows; there are no `unknown` or `0.0` fallbacks. `fixtures/invalid/`
+holds one broken document per required field for the refusal tests.
+
+`section9.sectorCoverage` lists, for each participant and condition, the
+sectors present in the scored rows (return-to-baseline rows are excluded) and
+warns when fewer than all eight are present. Each group also reports its
+`scoredTrialCount` and `missingSectors`, so a missing direction is visible
+rather than silently averaged away; a missing sector never stops the run. `section9.blocks` carries the
+per-block trial count, scored count, hit rate and throughput; a test exports a
+fixture through `UAM.Research` and asserts those values match
+`UAM.Research.BlockMetrics` for every block.
+
 Section 9.2 is implemented exactly as registered: one paired session-level
 difference per session with scored A and D blocks, participants resampled then
 sessions within the sampled participant, `bootstrapIterations` draws from the

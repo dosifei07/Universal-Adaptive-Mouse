@@ -463,7 +463,10 @@ public sealed class ImportAndLabTests : IDisposable
     [Fact]
     public void IntegrationsViewModel_ExposesTheRegistryAndLabWithoutBreakingTheLegacyList()
     {
-        var vm = new IntegrationsViewModel();
+        var vm = new IntegrationsViewModel(
+            null,
+            null,
+            new StubStudySessionAttemptService());
 
         Assert.Equal(6, vm.Registry.Count);
         Assert.Contains(vm.Registry, x => x.Id == ProviderRegistry.UamLab);

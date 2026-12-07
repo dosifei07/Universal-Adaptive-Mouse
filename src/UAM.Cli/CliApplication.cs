@@ -27,6 +27,11 @@ internal static class CliApplication
     private static readonly HashSet<string> TransformValues =
         ["boundary", "x-gain", "y-gain", "experimental", "db", "seconds"];
 
+    private static readonly HashSet<string> ExcludeFlags = ["help"];
+
+    private static readonly HashSet<string> ExcludeValues =
+        ["reason", "note", "db", "actor"];
+
     public static async Task<int> RunAsync(
         string[] args,
         CancellationToken cancellationToken = default)
@@ -50,7 +55,10 @@ internal static class CliApplication
         if (!command.Equals("analyze", StringComparison.OrdinalIgnoreCase) &&
             !command.Equals("sessions", StringComparison.OrdinalIgnoreCase) &&
             !command.Equals("import", StringComparison.OrdinalIgnoreCase) &&
-            !command.Equals("transform", StringComparison.OrdinalIgnoreCase))
+            !command.Equals("transform", StringComparison.OrdinalIgnoreCase) &&
+            !command.Equals(
+                "exclude-session",
+                StringComparison.OrdinalIgnoreCase))
         {
             command = "analyze";
             rest = args;
@@ -64,6 +72,9 @@ internal static class CliApplication
                 "sessions" => await RunSessionsAsync(rest, cancellationToken),
                 "import" => await RunImportAsync(rest, cancellationToken),
                 "transform" => await RunTransformAsync(rest, cancellationToken),
+                "exclude-session" => await RunExcludeSessionAsync(
+                    rest,
+                    cancellationToken),
                 _ => 1
             };
         }
@@ -753,6 +764,135 @@ internal static class CliApplication
         return TimeSpan.FromSeconds(seconds);
     }
 
+    /// <summary>
+    /// Audited exclusion: tags every stored observation of a session and
+    /// appends who/why to an audit log next to the database. No schema change.
+    /// </summary>
+    private static async Task<int> RunExcludeSessionAsync(
+        string[] args,
+        CancellationToken cancellationToken)
+    {
+        if (args.Length == 0 || args[0] is "--help" or "-h")
+        {
+            PrintUsage();
+            return args.Length == 0 ? 1 : 0;
+        }
+
+        var sessionId = args[0];
+
+        if (sessionId.StartsWith("--", StringComparison.Ordinal))
+        {
+            throw new CliUsageException(
+                "exclude-session requires a session id.");
+        }
+
+        var options = ParseOptions(
+            args.Skip(1),
+            ExcludeFlags,
+            ExcludeValues);
+
+        if (options.ContainsKey("help"))
+        {
+            PrintUsage();
+            return 0;
+        }
+
+        if (!options.TryGetValue("reason", out var reason) ||
+            string.IsNullOrWhiteSpace(reason))
+        {
+            throw new CliUsageException(
+                "exclude-session requires --reason <reason>. Allowed: " +
+                string.Join(", ", StudyExclusionReasons.All) + ".");
+        }
+
+        reason = reason.Trim();
+
+        if (!StudyExclusionReasons.IsDefined(reason))
+        {
+            throw new CliUsageException(
+                $"unknown --reason '{reason}'. Allowed: " +
+                string.Join(", ", StudyExclusionReasons.All) +
+                ". Use --note <text> for free-text detail.");
+        }
+
+        var databasePath = options.GetValueOrDefault("db")
+            ?? DefaultDatabasePath;
+        var actor = options.GetValueOrDefault("actor");
+        var note = options.GetValueOrDefault("note");
+
+        if (string.IsNullOrWhiteSpace(actor))
+        {
+            actor = Environment.UserName;
+        }
+
+        actor = actor.Trim();
+        note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+
+        await using var store = new TrainingStore(databasePath);
+        await store.InitializeAsync(cancellationToken);
+
+        var rowCount = await store.ExcludeSessionAsync(
+            sessionId,
+            reason,
+            cancellationToken);
+
+        if (rowCount == 0)
+        {
+            Console.Error.WriteLine(
+                $"error: no stored observations found for session '{sessionId}'.");
+            return 1;
+        }
+
+        var databaseFullPath = Path.GetFullPath(databasePath);
+        var databaseDirectory = Path.GetDirectoryName(databaseFullPath)!;
+        var auditPath = Path.Combine(databaseDirectory, "uam-exclusions.log");
+
+        // An analysis written before this exclusion still contains the rows.
+        // Warn clearly and record it; never block the correction.
+        var existingReports = Directory
+            .GetFiles(
+                databaseDirectory,
+                "*-report.json",
+                SearchOption.TopDirectoryOnly)
+            .Select(Path.GetFileName)
+            .OrderBy(x => x, StringComparer.Ordinal)
+            .ToList();
+
+        if (existingReports.Count > 0)
+        {
+            Console.Error.WriteLine(
+                "WARNING: an analysis report already exists beside the " +
+                "database: " + string.Join(", ", existingReports) + ".");
+            Console.Error.WriteLine(
+                $"WARNING: excluding session '{sessionId}' now makes those " +
+                "reports stale; regenerate them before using their results.");
+        }
+
+        var audit = JsonSerializer.Serialize(new
+        {
+            timestampUtc = DateTime.UtcNow,
+            sessionId,
+            reason,
+            note,
+            actor,
+            rowCount,
+            lateExclusion = existingReports.Count > 0,
+            existingReports,
+            databasePath = databaseFullPath
+        });
+
+        await File.AppendAllTextAsync(
+            auditPath,
+            audit + Environment.NewLine,
+            cancellationToken);
+
+        Console.WriteLine(
+            $"Excluded {rowCount} observation(s) in session '{sessionId}'. " +
+            $"Audit: {auditPath}");
+
+        return 0;
+    }
+
     private static void PrintUsage()
     {
         Console.WriteLine(
@@ -765,6 +905,8 @@ internal static class CliApplication
               UAM.Cli import --folder <path> [--db <path>]
               UAM.Cli sessions [--db <path>]
               UAM.Cli transform --boundary <process> [options]
+              UAM.Cli exclude-session <sessionId> --reason <reason>
+                  [--note <text>] [--actor <name>] [--db <path>]
 
             Analyze options:
               --game <id>       Game to profile (default: first observation's game)
@@ -790,6 +932,14 @@ internal static class CliApplication
               --experimental <path>  Experimental settings file
                                  (default: beside --db, uam-experimental.json)
               --db <path>        SQLite database path (default: uam.db)
+            Exclude-session options:
+              --reason <reason> Required: one of
+                                pointer-confinement-unavailable,
+                                operator-interrupted, hardware-fault,
+                                participant-withdrew
+              --note <text>     Optional free-text detail, written to the log
+              --actor <name>    Who excluded it (default: OS user name)
+              --db <path>       SQLite database path (default: uam.db)
 
             Examples:
               UAM.Cli analyze samples/training-session.json
@@ -799,6 +949,11 @@ internal static class CliApplication
               UAM.Cli import --folder imports
               UAM.Cli sessions
               UAM.Cli transform --boundary notepad.exe --x-gain 1.2 --seconds 10
+              UAM.Cli exclude-session 1-calibration-1 \
+                --reason participant-withdrew --note "asked to stop after block 2"
+
+            If a *-report.json already exists beside the database, the command
+            warns that the report is now stale and records it in the audit log.
             """);
     }
 }

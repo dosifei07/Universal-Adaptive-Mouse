@@ -1012,7 +1012,10 @@ public sealed class ProviderAuthorizationTests
     [Fact]
     public void IntegrationsView_ShowsIndependentStatesAndScopes()
     {
-        var vm = new IntegrationsViewModel();
+        var vm = new IntegrationsViewModel(
+            labService: null,
+            healthService: null,
+            attemptService: new StubStudySessionAttemptService());
 
         var aimlabs = vm.Registry.Single(x =>
             x.Id == ProviderRegistry.Aimlabs);

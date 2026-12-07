@@ -75,6 +75,7 @@ public sealed class StudySessionViewModel : ObservableObject
     private readonly Func<StudyRegistration?> _registrationSource;
     private readonly string? _frozenGainsPath;
     private readonly string? _pilotGainsPath;
+    private readonly IStudySessionAttemptService _attemptService;
 
     private StudyPlanType _planType;
     private string _participantId = string.Empty;
@@ -88,6 +89,7 @@ public sealed class StudySessionViewModel : ObservableObject
 
     public StudySessionViewModel(
         LabViewModel lab,
+        IStudySessionAttemptService attemptService,
         LabSessionGeneratorOptions? options = null,
         FrozenLabGains? frozenGains = null,
         IPointerAccelerationProbe? probe = null,
@@ -104,6 +106,8 @@ public sealed class StudySessionViewModel : ObservableObject
         _pilotGains = pilotGains;
         _frozenGainsPath = frozenGainsPath;
         _pilotGainsPath = pilotGainsPath;
+        _attemptService = attemptService
+            ?? throw new ArgumentNullException(nameof(attemptService));
         _registrationSource =
             registrationSource ?? StudyRegistrationFile.TryLoadDefault;
         _probe = probe ?? new EnvironmentPointerAccelerationProbe();
@@ -112,15 +116,23 @@ public sealed class StudySessionViewModel : ObservableObject
         _planType = PlanTypeList[0];
         _accelerationState = _probe.Read();
 
-        StartCommand = new RelayCommand(Start, () => CanStartSession);
+        StartCommand = new AsyncRelayCommand(
+            () => StartAsync(),
+            () => CanStartSession);
         AbortCommand = new RelayCommand(Abort, () => CanAbort);
 
         _lab.PropertyChanged += (_, _) => RaiseLabState();
     }
 
-    public RelayCommand StartCommand { get; }
+    public AsyncRelayCommand StartCommand { get; }
 
     public RelayCommand AbortCommand { get; }
+
+    /// <summary>
+    /// The fail-closed attempt rule. Production composition must inject it;
+    /// the panel has no "no attempt check" mode.
+    /// </summary>
+    public IStudySessionAttemptService AttemptService => _attemptService;
 
     public IReadOnlyList<StudyPlanType> PlanTypes => PlanTypeList;
 
@@ -445,7 +457,17 @@ public sealed class StudySessionViewModel : ObservableObject
         RaiseStartReadiness();
     }
 
+    /// <summary>
+    /// Starts a session and waits for the attempt check. The UI binds
+    /// <see cref="StartCommand"/>; this synchronous bridge exists for callers
+    /// without an async context (tests and scripted use).
+    /// </summary>
     public void Start()
+    {
+        StartAsync().GetAwaiter().GetResult();
+    }
+
+    public async Task StartAsync(CancellationToken cancellationToken = default)
     {
         RefreshAcceleration();
         ErrorMessage = string.Empty;
@@ -508,11 +530,44 @@ public sealed class StudySessionViewModel : ObservableObject
             }
             : null;
 
+        var seed = _seedSource();
+        StudySessionAttemptDecision attempt;
+
+        try
+        {
+            attempt = await ResolveAttemptAsync(
+                participantId,
+                seed,
+                cancellationToken);
+        }
+        catch (Exception exception)
+            when (exception is not OperationCanceledException)
+        {
+            // Failing to read the attempt state fails closed: no session
+            // starts, and no baseline id is assumed to be free.
+            ErrorMessage =
+                "The stored session attempts could not be read, so the " +
+                "session was not started: " + exception.Message;
+            return;
+        }
+
+        if (!attempt.IsAllowed)
+        {
+            ErrorMessage = attempt.RefusalMessage ??
+                "This session cannot be started again while its earlier " +
+                "attempt contains non-excluded data.";
+            return;
+        }
+
         LabSessionPlan plan;
 
         try
         {
-            plan = BuildPlan(participantId, _seedSource(), ResolveGains());
+            plan = BuildPlan(
+                participantId,
+                seed,
+                ResolveGains(),
+                attempt.SessionId);
         }
         catch (Exception exception)
             when (exception is InvalidOperationException
@@ -545,13 +600,17 @@ public sealed class StudySessionViewModel : ObservableObject
             return;
         }
 
+        var redo = attempt.IsRedo
+            ? $"Redo attempt {attempt.AttemptNumber}. "
+            : string.Empty;
+
         StatusMessage = _isPilotMode
-            ? $"PILOT session {plan.SessionId} started. Nothing it records is "
-              + "imported as study data."
+            ? $"{redo}PILOT session {plan.SessionId} started. Nothing it "
+              + "records is imported as study data."
             : Kind == StudySessionKind.Experimental
-                ? $"Session {plan.SessionId} started. Condition and gains stay "
-                  + "hidden from the participant."
-                : $"Session {plan.SessionId} started.";
+                ? $"{redo}Session {plan.SessionId} started. Condition and "
+                  + "gains stay hidden from the participant."
+                : $"{redo}Session {plan.SessionId} started.";
 
         RaiseLabState();
     }
@@ -609,7 +668,8 @@ public sealed class StudySessionViewModel : ObservableObject
     private LabSessionPlan BuildPlan(
         string participantId,
         long seed,
-        LabGainSet? gains)
+        LabGainSet? gains,
+        string sessionId)
     {
         var options = _options with
         {
@@ -621,7 +681,7 @@ public sealed class StudySessionViewModel : ObservableObject
         {
             case StudySessionKind.InstrumentCheck:
                 return _generator.GenerateInstrumentCheck(
-                    $"{participantId}-instrument-check-{seed:x}",
+                    sessionId,
                     seed,
                     options);
 
@@ -631,7 +691,10 @@ public sealed class StudySessionViewModel : ObservableObject
                     seed,
                     options);
 
-                return calibration[SessionIndex(calibration.Count)];
+                return calibration[SessionIndex(calibration.Count)] with
+                {
+                    SessionId = sessionId
+                };
 
             default:
                 var schedule =
@@ -639,7 +702,7 @@ public sealed class StudySessionViewModel : ObservableObject
                 var entry = schedule[SessionIndex(schedule.Count)];
 
                 return _generator.Generate(
-                    $"{participantId}-experimental-{entry.SessionNumber}-{seed:x}",
+                    sessionId,
                     options with
                     {
                         LatinSquareRow = entry.LatinSquareRow,
@@ -677,6 +740,27 @@ public sealed class StudySessionViewModel : ObservableObject
         OnPropertyChanged(nameof(HasMissingRequirements));
         OnPropertyChanged(nameof(CanStartSession));
         StartCommand.RaiseCanExecuteChanged();
+    }
+
+    private async Task<StudySessionAttemptDecision> ResolveAttemptAsync(
+        string participantId,
+        long seed,
+        CancellationToken cancellationToken)
+    {
+        var kind = Kind switch
+        {
+            StudySessionKind.InstrumentCheck => StudyPlanKind.InstrumentCheck,
+            StudySessionKind.Calibration => StudyPlanKind.Calibration,
+            _ => StudyPlanKind.Experimental
+        };
+
+        return await _attemptService.PlanAsync(
+            participantId,
+            kind,
+            SelectedSessionNumber,
+            _isPilotMode,
+            seed,
+            cancellationToken);
     }
 
     private void RaiseLabState()

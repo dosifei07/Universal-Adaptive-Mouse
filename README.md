@@ -60,7 +60,7 @@ Implemented through v0.3:
   [`docs/windows-smoke-test.md`](docs/windows-smoke-test.md).
 - A directional bias map on the Dashboard that projects the eight ring
   estimates into one confidence-weighted vector.
-- 725 automated tests across five test projects, covering the engine,
+- 753 automated tests across five test projects, covering the engine,
 
 Deliberately not included yet:
 
@@ -352,9 +352,9 @@ dotnet build
 dotnet test
 ```
 
-`dotnet test UAM.slnx` currently passes 725 tests: 77 in
-`UAM.AdaptiveEngine.Tests`, 2 in `UAM.Cli.Tests`, 510 in
-`UAM.Desktop.Tests`, 120 in `UAM.Research.Tests`, and 16 in
+`dotnet test UAM.slnx` currently passes 753 tests: 77 in
+`UAM.AdaptiveEngine.Tests`, 8 in `UAM.Cli.Tests`, 519 in
+`UAM.Desktop.Tests`, 133 in `UAM.Research.Tests`, and 16 in
 `UAM.Input.Tests`. See [`docs/release-readiness.md`](docs/release-readiness.md)
 for the release review and its remaining open gates.
 
@@ -431,6 +431,8 @@ UAM.Cli import --folder <path> [--db <path>]
 UAM.Cli sessions [--db <path>]
 UAM.Cli transform --boundary <process> [--x-gain <n>] [--y-gain <n>]
     [--seconds <n>] [--db <path>] [--experimental <path>]
+UAM.Cli exclude-session <sessionId> --reason <reason>
+    [--note <text>] [--actor <name>] [--db <path>]
 
 Analyze options:
   --game <id>       Game to profile (default: first observation's game)
@@ -444,9 +446,48 @@ Analyze options:
 Import options:
   --db <path>       SQLite database path (default: uam.db)
   --folder <path>   Import every *.json document in a folder
+
+Exclude-session options:
+  --reason <reason> Required: pointer-confinement-unavailable,
+                    operator-interrupted, hardware-fault or
+                    participant-withdrew
+  --note <text>     Optional free-text detail, written to the log
+  --actor <name>    Who excluded it (default: OS user name)
+  --db <path>       SQLite database path (default: uam.db)
 ```
 
 The shorthand `UAM.Cli session.json` remains supported.
+
+### Excluding a completed attempt
+
+A study attempt becomes excludable only when **every stored observation row**
+of its `SessionId` carries an exclusion reason. A partially tagged attempt is
+still treated as completed data and cannot be redone.
+
+Use the audited command rather than editing the database:
+
+```bash
+dotnet run --project src/UAM.Cli -- \
+  exclude-session 1-calibration-1 \
+  --reason participant-withdrew \
+  --note "asked to stop after block 2" \
+  --actor researcher-1 \
+  --db uam.db
+```
+
+`--reason` is restricted to the values defined in `StudyExclusionReasons`:
+`pointer-confinement-unavailable`, `operator-interrupted`, `hardware-fault`
+and `participant-withdrew`. Any other text is refused and the allowed list is
+printed. `--note` is optional free text for the audit trail.
+
+It writes that reason to every row of the session (no schema change) and
+appends a JSON line with the UTC time, session id, reason, note, actor, row
+count and database path to `uam-exclusions.log` next to the database. If a
+`*-report.json` analysis report already exists in that directory, the command
+prints a warning and records `lateExclusion` and the report names in the log;
+the exclusion still proceeds, but the report must be regenerated. Only after all rows
+are tagged may the same participant, plan and session number be redone; the redo
+gets an `-attempt-N` id so it cannot share the original `SessionId`.
 
 ### UAM.Research commands
 
@@ -473,7 +514,8 @@ UAM.Research --help
 - `export-blocks` writes one canonical training document per stored block plus
   `block-metrics.csv` (participant, session, block, condition, warm-up
   exclusion, throughput, movement time, hit rate, absolute error and per-sector
-  bias).
+  bias) and `exclusions.csv` (participant, session id, plan, reason and row
+  count for excluded attempts, with no trial data).
 - `freeze-gains` writes the gains file the desktop app loads. `--kind frozen`
   requires a registration marker and refuses to overwrite an existing freeze;
   `--kind pilot` is refused once a marker exists. `--db` has no default. Without

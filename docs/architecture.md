@@ -222,6 +222,21 @@ model, scope table, transitions and new-provider checklist.
 - `LabSessionService.CompleteAsync` converts the capture, builds the canonical
   document, and runs it through the same `ImportService` as any other provider.
   The user never handles JSON.
+- A study attempt is identified by participant, plan and session number.
+  Starting one is refused when the database already has non-excluded rows for
+  that identity. A fully excluded attempt may be redone, and the redo takes an
+  `-attempt-N` suffix so two attempts never share a `SessionId`. Instrument
+  checks are repeatable rehearsals: they are always allowed and always take the
+  next attempt id, so they never block a calibration or study session. Pilot
+  sessions are never imported and are therefore exempt, with a pilot-specific
+  id for repeated rehearsals.
+- `TrainingSessions` is keyed by `(SessionId, GameId)`, so before the attempt
+  rule a repeated calibration id merged two attempts into one history row;
+  import appended rows, the freezer counted one session, `export-blocks`
+  grouped both attempts into one block file, and `analyze.py` paired them as one
+  session. Distinct attempt ids keep those consumers separate. Excluded attempts
+  remain stored but are still omitted from exports, block metrics, the freezer
+  and the offline analysis.
 - Recorded limitation: this is a 2D pointer task, not first-person camera aiming.
   It cannot measure game sensitivity, FOV, or engine acceleration.
 

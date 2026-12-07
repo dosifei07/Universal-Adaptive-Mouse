@@ -62,6 +62,7 @@ public sealed class AimlabsLocalReplayTests : IDisposable
         var viewModel = new IntegrationsViewModel(
             labService: null,
             healthService: null,
+            attemptService: new StubStudySessionAttemptService(),
             aimlabs: module)
         {
             AimlabsDataFolder = _directory
@@ -82,6 +83,7 @@ public sealed class AimlabsLocalReplayTests : IDisposable
         var viewModel = new IntegrationsViewModel(
             labService: null,
             healthService: null,
+            attemptService: new StubStudySessionAttemptService(),
             aimlabs: module)
         {
             AimlabsDataFolder = _directory
@@ -104,6 +106,7 @@ public sealed class AimlabsLocalReplayTests : IDisposable
         var viewModel = new IntegrationsViewModel(
             labService: null,
             healthService: null,
+            attemptService: new StubStudySessionAttemptService(),
             aimlabs: module)
         {
             AimlabsDataFolder = _directory
@@ -127,6 +130,7 @@ public sealed class AimlabsLocalReplayTests : IDisposable
         var viewModel = new IntegrationsViewModel(
             labService: null,
             healthService: null,
+            attemptService: new StubStudySessionAttemptService(),
             aimlabs: module)
         {
             AimlabsDataFolder = _directory
@@ -145,6 +149,7 @@ public sealed class AimlabsLocalReplayTests : IDisposable
         var viewModel = new IntegrationsViewModel(
             labService: null,
             healthService: null,
+            attemptService: new StubStudySessionAttemptService(),
             aimlabs: module)
         {
             AimlabsDataFolder = _directory
@@ -175,6 +180,7 @@ public sealed class AimlabsLocalReplayTests : IDisposable
         var viewModel = new IntegrationsViewModel(
             labService: null,
             healthService: null,
+            attemptService: new StubStudySessionAttemptService(),
             aimlabs: module)
         {
             AimlabsDataFolder = _directory
@@ -200,6 +206,7 @@ public sealed class AimlabsLocalReplayTests : IDisposable
         var viewModel = new IntegrationsViewModel(
             labService: null,
             healthService: null,
+            attemptService: new StubStudySessionAttemptService(),
             aimlabs: module)
         {
             AimlabsDataFolder = _directory
@@ -218,7 +225,10 @@ public sealed class AimlabsLocalReplayTests : IDisposable
     [Fact]
     public async Task ActivationWithoutAnExperimentalBuildScansNothing()
     {
-        var viewModel = new IntegrationsViewModel();
+        var viewModel = new IntegrationsViewModel(
+            labService: null,
+            healthService: null,
+            attemptService: new StubStudySessionAttemptService());
 
         await viewModel.OnActivatedAsync();
 
