@@ -30,6 +30,14 @@ dotnet run --project src/UAM.Cli -- transform --boundary notepad.exe --x-gain 1.
       `Adapter: windows (available)`, `Decision: Allowed`.
 - [ ] `--boundary` omitted: usage error, exit `1`.
 - [ ] No gains other than 1.0: usage error, exit `1`.
+- [ ] `--boundary UAM.Desktop.exe` (also `UAM.Cli.exe`, and a path form such as
+      `C:\tools\UAM.Desktop.exe`, in any case): prints `error: the transformation
+      boundary may not name UAM's own process.`, exits `1`, and nothing is
+      hooked. The same is true on the Settings page.
+- [ ] Start a calibration session (or any Lab block) in the app, then run the
+      same command: it prints `error: A study session (…) is running, so input
+      transformation cannot be started.` and exits `2`. The pointer is
+      untouched. Abort the session and rerun: it starts.
 
 ## 2. Hook installs and the boundary matches
 
@@ -67,8 +75,17 @@ Settings → **Input transformation**:
 - [ ] Start is disabled until a boundary is typed.
 - [ ] Gains that are not numeric, or outside `0.1`–`10`, report an error and
       start nothing.
-- [ ] Start with `notepad.exe`, then reload the page (Re-check database): the
-      status line reports a non-zero count of replaced movements.
+- [ ] Start with `notepad.exe`. With Notepad focused, move the mouse: the
+      `… movements replaced, … passed through` line rises **while the page
+      stays open** (it re-reads about every second; no reload is needed).
+- [ ] Type `UAM.Desktop.exe` as the boundary and start: the error says the
+      boundary may not name UAM's own process, and nothing starts.
+- [ ] Start a study session or Lab block, come back to Settings: Start is
+      disabled and the study checklist row **No input transformation running**
+      reads Missing. Invoking the command anyway reports the running session by
+      id and starts nothing.
+- [ ] Stop the transformation (or abort the block) and confirm the other side
+      starts immediately: the block is refused only while the hook is live.
 - [ ] **Stop transformation** returns the status to `Not running` and the
       pointer speed to normal.
 - [ ] **Disable experimental mode** while a session is running stops it in the
@@ -81,6 +98,25 @@ Settings → **Input transformation**:
       Experimental Mode must be enabled.
 - [ ] On a non-Windows machine, the same page shows the "Windows only" detail
       and no session can start.
+- [ ] `exclude-session <id> --reason input-transformation-active` is accepted;
+      any text outside the enumerated reasons is still refused with the allowed
+      list.
+
+## The lease file
+
+Both starts share one file beside the database, `uam-input-activity.json`. It
+records which activity owns the host (`StudySession` or `InputTransformation`),
+the owning session id or boundary, and the owning process. It is opened
+exclusively for each change, so the CLI and the app cannot both take it.
+
+- A record whose process is gone (crash, kill, closed terminal) is stale and is
+  reclaimed by the next start; it must not block the machine.
+- The transformation counter in the file is kept across releases. A session
+  that began with a lower count and ends with a higher one is tagged
+  `input-transformation-active`, which History shows as Excluded.
+- Deleting the file stops nothing that is already running; it only removes the
+  record both sides use to refuse each other. Do not use it as a way to run a
+  transformation during a study session.
 
 ## What this does not cover
 

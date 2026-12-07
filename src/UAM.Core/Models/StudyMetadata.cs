@@ -33,13 +33,22 @@ public static class StudyExclusionReasons
     /// <summary>The participant withdrew or asked to stop.</summary>
     public const string ParticipantWithdrew = "participant-withdrew";
 
+    /// <summary>
+    /// An input transformation was running at some point during the session, so
+    /// the captured movement may have been scaled by the hook. The rows are kept
+    /// and tagged; the session is not trusted as a physical-movement sample.
+    /// </summary>
+    public const string InputTransformationActive =
+        "input-transformation-active";
+
     /// <summary>Every reason the audited exclusion command accepts.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
         PointerConfinementUnavailable,
         OperatorInterrupted,
         HardwareFault,
-        ParticipantWithdrew
+        ParticipantWithdrew,
+        InputTransformationActive
     ];
 
     public static bool IsDefined(string? reason)

@@ -5,6 +5,7 @@ using UAM.Core.Models;
 using UAM.Desktop.Shared.Diagnostics;
 using UAM.Desktop.Shared.Formatting;
 using UAM.Desktop.Shared.Mvvm;
+using UAM.Input;
 
 namespace UAM.Desktop.ViewModels;
 
@@ -23,6 +24,7 @@ public sealed class LabViewModel : ObservableObject
 
     private readonly ILabSessionService? _service;
     private readonly IPointerAccelerationProbe _accelerationProbe;
+    private readonly IHostActivityGuard? _activityGuard;
     private readonly Stopwatch _clock = new();
     private readonly List<LabTarget> _targets = [];
     private readonly List<LabTrial> _trials = [];
@@ -43,6 +45,11 @@ public sealed class LabViewModel : ObservableObject
     private string? _pointerConfinementExclusionReason;
     private int _droppedPointerEvents;
     private int _droppedEchoesAtLastClick;
+    private long _transformationStartsAtBegin;
+    private bool _isActivityLeaseHeld;
+    private string? _activityLeaseSessionId;
+    private string? _activityRefusal;
+    private bool _isInputTransformationActive;
 
     private int _currentIndex;
     private LabPoint _previousPoint;
@@ -59,7 +66,8 @@ public sealed class LabViewModel : ObservableObject
         IPointerAccelerationProbe? accelerationProbe = null,
         double surfaceWidth = CanvasWidth,
         double surfaceHeight = CanvasHeight,
-        double displayScaleFactor = 1.0)
+        double displayScaleFactor = 1.0,
+        IHostActivityGuard? activityGuard = null)
     {
         if (!double.IsFinite(surfaceWidth) || surfaceWidth <= 0 ||
             !double.IsFinite(surfaceHeight) || surfaceHeight <= 0)
@@ -79,6 +87,7 @@ public sealed class LabViewModel : ObservableObject
         _service = service;
         _accelerationProbe =
             accelerationProbe ?? new EnvironmentPointerAccelerationProbe();
+        _activityGuard = activityGuard;
         _surfaceWidth = surfaceWidth;
         _surfaceHeight = surfaceHeight;
         _displayScaleFactor = displayScaleFactor;
@@ -409,8 +418,15 @@ public sealed class LabViewModel : ObservableObject
             });
         }
 
+        var sessionId = $"lab-{DateTime.UtcNow:yyyyMMddHHmmss}-{Guid.NewGuid():N}"[..28];
+
+        if (!TryTakeActivity(sessionId))
+        {
+            return;
+        }
+
         BeginSession(
-            $"lab-{DateTime.UtcNow:yyyyMMddHHmmss}-{Guid.NewGuid():N}"[..28],
+            sessionId,
             DateTime.UtcNow,
             targets,
             plan: null,
@@ -476,6 +492,13 @@ public sealed class LabViewModel : ObservableObject
         }
 
         ValidateCanvasForPlan(plan);
+
+        // The block must not start under a running transformation: a hook
+        // scaling movement would silently corrupt every trial it captures.
+        if (!TryTakeActivity(plan.SessionId))
+        {
+            throw new InvalidOperationException(_activityRefusal!);
+        }
 
         BeginSession(
             plan.SessionId,
@@ -655,6 +678,75 @@ public sealed class LabViewModel : ObservableObject
         OnPropertyChanged(nameof(PointerConfinementWarning));
     }
 
+    /// <summary>
+    /// Takes the host activity for a study session or Lab block. A running
+    /// input transformation refuses, and the message names it.
+    /// </summary>
+    private bool TryTakeActivity(string sessionId)
+    {
+        _activityRefusal = null;
+
+        if (_activityGuard is null)
+        {
+            return true;
+        }
+
+        var reservation = _activityGuard.Acquire(
+            HostInputActivity.StudySession,
+            sessionId);
+
+        if (!reservation.Acquired)
+        {
+            _activityRefusal = reservation.Message;
+            ErrorMessage = reservation.Message;
+            return false;
+        }
+
+        _isActivityLeaseHeld = true;
+        _activityLeaseSessionId = sessionId;
+        _transformationStartsAtBegin = _activityGuard.TransformationStarts;
+        _isInputTransformationActive = false;
+
+        return true;
+    }
+
+    /// <summary>Frees the host activity for the transformation page.</summary>
+    private void ReleaseActivity()
+    {
+        if (_activityGuard is null ||
+            !_isActivityLeaseHeld ||
+            _activityLeaseSessionId is not { } sessionId)
+        {
+            return;
+        }
+
+        _activityGuard.Release(HostInputActivity.StudySession, sessionId);
+        _isActivityLeaseHeld = false;
+        _activityLeaseSessionId = null;
+    }
+
+    /// <summary>
+    /// Detects a transformation that started during the block, including one
+    /// that already stopped. The lease refuses a transformation while a block
+    /// runs, so this records the bypass case (an older build or another tool):
+    /// the session keeps its rows and is tagged for exclusion.
+    /// </summary>
+    private void NoteTransformationActivity()
+    {
+        if (_activityGuard is null || _isInputTransformationActive)
+        {
+            return;
+        }
+
+        // The counter only grows, so a lower reading is a failed or transient
+        // read, not evidence of a transformation: never tag on that alone.
+        if (_activityGuard.TransformationStarts > _transformationStartsAtBegin ||
+            _activityGuard.Read().Activity == HostInputActivity.InputTransformation)
+        {
+            _isInputTransformationActive = true;
+        }
+    }
+
     private void ClearPointerConfinement()
     {
         _isPointerConfinementActive = false;
@@ -691,6 +783,21 @@ public sealed class LabViewModel : ObservableObject
                 $"which is too small for this plan: targets up to " +
                 $"{maxDistance:R} px with a {maxDiameter:R} px diameter need " +
                 $"at least {required.Width:R} x {required.Height:R}.");
+        }
+
+        // Also validated before the host activity is taken, so a plan that
+        // cannot run never leaves a lease behind.
+        var mapping = new LabCanvasMapping(
+            plan.Arena,
+            _surfaceWidth,
+            _surfaceHeight);
+
+        if (mapping.Scale != 1.0)
+        {
+            throw new InvalidOperationException(
+                $"The Lab canvas mapping scale is {mapping.Scale:R}, but a " +
+                "protocol session requires exactly 1.0. Generate the plan at " +
+                "the canvas size instead of scaling it.");
         }
     }
 
@@ -796,6 +903,7 @@ public sealed class LabViewModel : ObservableObject
         }
 
         UamTrace.Write($"Lab block armed (block {nextBlockIndex + 1}).");
+        NoteTransformationActivity();
         FlushPendingEchoesToLastTrial();
     }
 
@@ -946,6 +1054,7 @@ public sealed class LabViewModel : ObservableObject
             // Echoes after the final click have no later trial to receive
             // them; count them on the block that was just completed.
             FlushPendingEchoesToLastTrial();
+            NoteTransformationActivity();
 
             UamTrace.Write(
                 $"Lab session save (session {_sessionId}, exclusion " +
@@ -962,7 +1071,10 @@ public sealed class LabViewModel : ObservableObject
                 LatinSquareRow = _plan?.LatinSquareRow,
                 StudyId = _plan?.StudyId,
                 IsPilot = _plan?.IsPilot ?? false,
-                ExclusionReason = _pointerConfinementExclusionReason,
+                ExclusionReason = _pointerConfinementExclusionReason ??
+                    (_isInputTransformationActive
+                        ? StudyExclusionReasons.InputTransformationActive
+                        : null),
                 GainWindowMilliseconds = _plan?.GainWindowMilliseconds,
                 Hardware = _hardware,
                 Display = new DisplayMetadata
@@ -992,6 +1104,7 @@ public sealed class LabViewModel : ObservableObject
         finally
         {
             _isSaving = false;
+            ReleaseActivity();
             RaiseCommandState();
         }
     }
@@ -1027,6 +1140,7 @@ public sealed class LabViewModel : ObservableObject
 
     public void Reset()
     {
+        ReleaseActivity();
         _clock.Reset();
         _targets.Clear();
         _trials.Clear();

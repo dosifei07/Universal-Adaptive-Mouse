@@ -138,7 +138,8 @@ public sealed class ExcludeSessionTests : IDisposable
                 "pointer-confinement-unavailable",
                 "operator-interrupted",
                 "hardware-fault",
-                "participant-withdrew"
+                "participant-withdrew",
+                "input-transformation-active"
             ],
             StudyExclusionReasons.All);
     }

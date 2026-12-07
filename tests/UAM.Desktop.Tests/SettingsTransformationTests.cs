@@ -149,9 +149,96 @@ public sealed class SettingsTransformationTests : IDisposable
         Assert.Null(adapter.Started);
     }
 
+    [Fact]
+    public async Task StartIsRefusedWhileAStudySessionIsRunning()
+    {
+        var adapter = new FakeAdapter(available: true);
+        var guard = new FileHostActivityGuard(
+            Path.Combine(_directory, FileHostActivityGuard.FileName));
+
+        Assert.True(
+            guard.Acquire(
+                HostInputActivity.StudySession,
+                "calibration-1").Acquired);
+
+        var viewModel = await CreateAsync(adapter, activityGuard: guard);
+        viewModel.TransformationBoundary = "notepad.exe";
+
+        Assert.False(viewModel.CanStartTransformation);
+
+        await viewModel.StartTransformationAsync();
+
+        Assert.True(viewModel.HasError);
+        Assert.Contains(
+            "study session",
+            viewModel.ErrorMessage,
+            StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("calibration-1", viewModel.ErrorMessage, StringComparison.Ordinal);
+        Assert.False(viewModel.IsTransforming);
+        Assert.Null(adapter.Started);
+    }
+
+    [Fact]
+    public async Task StoppingTransformationReleasesTheLease()
+    {
+        var adapter = new FakeAdapter(available: true);
+        var guard = new FileHostActivityGuard(
+            Path.Combine(_directory, FileHostActivityGuard.FileName));
+        var viewModel = await CreateAsync(adapter, activityGuard: guard);
+        viewModel.TransformationBoundary = "notepad.exe";
+
+        await viewModel.StartTransformationAsync();
+
+        Assert.Equal(HostInputActivity.InputTransformation, guard.Read().Activity);
+
+        await viewModel.StopTransformationAsync();
+
+        Assert.False(guard.Read().IsActive);
+
+        Assert.True(
+            guard.Acquire(
+                HostInputActivity.StudySession,
+                "calibration-1").Acquired);
+    }
+
+    [Fact]
+    public async Task ABoundaryNamingUamItselfIsRefused()
+    {
+        var adapter = new FakeAdapter(available: true);
+        var viewModel = await CreateAsync(adapter);
+        viewModel.TransformationBoundary = "UAM.Desktop.exe";
+
+        await viewModel.StartTransformationAsync();
+
+        Assert.True(viewModel.HasError);
+        Assert.Contains("UAM", viewModel.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+        Assert.False(viewModel.IsTransforming);
+        Assert.Null(adapter.Started);
+    }
+
+    [Fact]
+    public async Task CountersRefreshWhileThePageIsOpen()
+    {
+        var adapter = new FakeAdapter(available: true);
+        var viewModel = await CreateAsync(adapter);
+        viewModel.TransformationBoundary = "notepad.exe";
+
+        await viewModel.StartTransformationAsync();
+
+        Assert.Contains("42 movements replaced", viewModel.TransformationCountersText);
+
+        adapter.Session!.TransformedEvents = 6882;
+        adapter.Session.PassedThroughEvents = 41;
+        viewModel.RefreshTransformationCounters();
+
+        Assert.Contains("6882 movements replaced", viewModel.TransformationCountersText);
+        Assert.Contains("41 passed through", viewModel.TransformationCountersText);
+    }
+
     private async Task<SettingsViewModel> CreateAsync(
         FakeAdapter adapter,
-        bool experimentalEnabled = true)
+        bool experimentalEnabled = true,
+        IHostActivityGuard? activityGuard = null)
     {
         var mode = new FileExperimentalModeService(
             Path.Combine(_directory, "uam-experimental.json"));
@@ -173,7 +260,8 @@ public sealed class SettingsTransformationTests : IDisposable
             maintenance: null,
             transformation: new ExperimentalInputTransformationService(
                 mode,
-                adapter));
+                adapter),
+            activityGuard: activityGuard);
 
         await viewModel.RefreshAsync();
 
@@ -217,9 +305,9 @@ public sealed class SettingsTransformationTests : IDisposable
 
         public bool IsActive { get; private set; } = true;
 
-        public long TransformedEvents => 42;
+        public long TransformedEvents { get; set; } = 42;
 
-        public long PassedThroughEvents => 7;
+        public long PassedThroughEvents { get; set; } = 7;
 
         public bool Disposed { get; private set; }
 

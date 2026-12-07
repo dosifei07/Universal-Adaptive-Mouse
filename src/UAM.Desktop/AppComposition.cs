@@ -1,5 +1,6 @@
 using UAM.Application;
 using UAM.Desktop.ViewModels;
+using UAM.Input;
 using UAM.Input.Windows;
 
 namespace UAM.Desktop;
@@ -59,6 +60,11 @@ internal static class AppComposition
         var labService = new LabSessionService(importService);
         var attemptService = new StudySessionAttemptService(storeFactory);
 
+        // One lease file decides which of the two input-transforming activities
+        // may run: a study session or an input transformation, never both.
+        var activityGuard = new FileHostActivityGuard(
+            FileHostActivityGuard.ForDatabase(options.DatabasePath));
+
         // The freezer's stored output. Missing files are normal before the
         // freeze and before registration; a present but inconsistent file
         // throws rather than letting an unverified gain set reach a session.
@@ -89,7 +95,8 @@ internal static class AppComposition
                 frozenGainsPath: frozenGainsPath,
                 pilotGainsPath: pilotGainsPath,
                 authorizationStore: authorizations,
-                aimlabs: aimlabs),
+                aimlabs: aimlabs,
+                activityGuard: activityGuard),
             new SettingsViewModel(
                 options,
                 dashboardService,
@@ -97,7 +104,8 @@ internal static class AppComposition
                 maintenanceService,
                 new ExperimentalInputTransformationService(
                     experimentalMode,
-                    new WindowsInputTransformationAdapter()))
+                    new WindowsInputTransformationAdapter()),
+                activityGuard: activityGuard)
         ]);
 
         return new DesktopComposition(main, watcher);

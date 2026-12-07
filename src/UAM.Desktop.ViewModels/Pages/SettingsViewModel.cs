@@ -40,12 +40,14 @@ public sealed class SettingsViewModel : PageViewModelBase
     private readonly IExperimentalModeService? _experimentalMode;
     private readonly IDatabaseMaintenanceService? _maintenance;
     private readonly ExperimentalInputTransformationService? _transformation;
+    private readonly IHostActivityGuard? _activityGuard;
 
     private DashboardSummary? _summary;
     private bool _acknowledgeAimlabsWarning;
     private string? _statusMessage;
     private IInputTransformationSession? _transformationSession;
     private string _transformationBoundary = string.Empty;
+    private string? _transformationLeaseOwner;
     private string _horizontalGainText = "1.10";
     private string _verticalGainText = "1.10";
 
@@ -54,7 +56,8 @@ public sealed class SettingsViewModel : PageViewModelBase
         IDashboardService dashboardService,
         IExperimentalModeService? experimentalMode = null,
         IDatabaseMaintenanceService? maintenance = null,
-        ExperimentalInputTransformationService? transformation = null)
+        ExperimentalInputTransformationService? transformation = null,
+        IHostActivityGuard? activityGuard = null)
         : base(PageKey.Settings)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
@@ -63,6 +66,7 @@ public sealed class SettingsViewModel : PageViewModelBase
         _experimentalMode = experimentalMode;
         _maintenance = maintenance;
         _transformation = transformation;
+        _activityGuard = activityGuard;
 
         RefreshCommand = new AsyncRelayCommand(() => RefreshAsync(), () => !IsBusy);
         EnableExperimentalModeCommand = new AsyncRelayCommand(
@@ -394,10 +398,15 @@ public sealed class SettingsViewModel : PageViewModelBase
 
     public bool IsTransforming => _transformationSession is { IsActive: true };
 
+    /// <summary>
+    /// A running study session owns the host, so the button is disabled; the
+    /// command reports the session id if it is invoked anyway.
+    /// </summary>
     public bool CanStartTransformation =>
         !IsTransforming &&
         _transformation is not null &&
-        !string.IsNullOrWhiteSpace(TransformationBoundary);
+        !string.IsNullOrWhiteSpace(TransformationBoundary) &&
+        _activityGuard?.Read().Activity != HostInputActivity.StudySession;
 
     public string TransformationStatusText => IsTransforming
         ? $"Running — {TransformationCountersText}"
@@ -438,6 +447,15 @@ public sealed class SettingsViewModel : PageViewModelBase
             return;
         }
 
+        if (TransformationBoundaryPolicy.NamesUamItself(TransformationBoundary))
+        {
+            ReportActionFailure(
+                "The boundary may not name UAM's own process: the hook would " +
+                "transform UAM's own pointer input and feed the study back " +
+                "into itself.");
+            return;
+        }
+
         var request = new InputTransformationRequest
         {
             ApplicationBoundary = TransformationBoundary.Trim(),
@@ -446,17 +464,56 @@ public sealed class SettingsViewModel : PageViewModelBase
             UserActivated = true
         };
 
-        await RunSafeAsync(async () =>
+        if (_activityGuard is not null)
         {
-            _transformationSession = await _transformation.StartAsync(
-                request,
-                cancellationToken);
+            var reservation = _activityGuard.Acquire(
+                HostInputActivity.InputTransformation,
+                request.ApplicationBoundary);
 
-            StatusMessage =
-                $"Transforming '{request.ApplicationBoundary}' while it is the " +
-                "foreground application.";
-            OnTransformationChanged();
-        });
+            if (!reservation.Acquired)
+            {
+                // A study session owns the host: refuse and name it.
+                ReportActionFailure(reservation.Message);
+                OnTransformationChanged();
+                return;
+            }
+
+            _transformationLeaseOwner = request.ApplicationBoundary;
+        }
+
+        try
+        {
+            await RunSafeAsync(async () =>
+            {
+                _transformationSession = await _transformation.StartAsync(
+                    request,
+                    cancellationToken);
+
+                StatusMessage =
+                    $"Transforming '{request.ApplicationBoundary}' while it is " +
+                    "the foreground application.";
+                OnTransformationChanged();
+            });
+        }
+        finally
+        {
+            if (!IsTransforming)
+            {
+                ReleaseTransformationActivity();
+            }
+        }
+    }
+
+    /// <summary>Frees the host activity so a study session can start.</summary>
+    private void ReleaseTransformationActivity()
+    {
+        if (_transformationLeaseOwner is not { } owner)
+        {
+            return;
+        }
+
+        _activityGuard?.Release(HostInputActivity.InputTransformation, owner);
+        _transformationLeaseOwner = null;
     }
 
     /// <summary>Stops the session and unhooks the adapter.</summary>
@@ -474,6 +531,7 @@ public sealed class SettingsViewModel : PageViewModelBase
         var passed = session.PassedThroughEvents;
 
         await session.DisposeAsync();
+        ReleaseTransformationActivity();
 
         StatusMessage =
             $"Transformation stopped: {replaced} movements replaced, " +
@@ -490,6 +548,22 @@ public sealed class SettingsViewModel : PageViewModelBase
         OnPropertyChanged(nameof(CanStartTransformation));
         StartTransformationCommand.RaiseCanExecuteChanged();
         StopTransformationCommand.RaiseCanExecuteChanged();
+    }
+
+    /// <summary>
+    /// Re-reads the live counters. The counters move on the hook thread, so the
+    /// view calls this on a timer while the page is open instead of asking the
+    /// user to reload.
+    /// </summary>
+    public void RefreshTransformationCounters()
+    {
+        if (!IsTransforming)
+        {
+            return;
+        }
+
+        OnPropertyChanged(nameof(TransformationCountersText));
+        OnPropertyChanged(nameof(TransformationStatusText));
     }
 
     private void OnTransformationChanged()

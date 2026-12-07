@@ -1,16 +1,40 @@
 using System.Diagnostics;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using UAM.Desktop.ViewModels;
 
 namespace UAM.Desktop.Views.Pages;
 
 public partial class SettingsView : UserControl
 {
+    // The counters move on the hook thread, so the page re-reads them while it
+    // is open instead of asking the user to reload.
+    private readonly DispatcherTimer _counterTimer = new()
+    {
+        Interval = TimeSpan.FromMilliseconds(750)
+    };
+
     public SettingsView()
     {
         InitializeComponent();
+        _counterTimer.Tick += (_, _) => ViewModel?.RefreshTransformationCounters();
+    }
+
+    protected override void OnAttachedToVisualTree(
+        VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        _counterTimer.Start();
+    }
+
+    protected override void OnDetachedFromVisualTree(
+        VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        _counterTimer.Stop();
     }
 
     private SettingsViewModel? ViewModel => DataContext as SettingsViewModel;

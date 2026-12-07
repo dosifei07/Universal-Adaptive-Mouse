@@ -3,6 +3,7 @@ using UAM.Application;
 using UAM.Core.Models;
 using UAM.Desktop.Shared.Mvvm;
 using UAM.Desktop.Shared.Navigation;
+using UAM.Input;
 
 namespace UAM.Desktop.ViewModels;
 
@@ -31,7 +32,8 @@ public sealed class IntegrationsViewModel : PageViewModelBase
         string? frozenGainsPath = null,
         string? pilotGainsPath = null,
         IProviderAuthorizationStore? authorizationStore = null,
-        IAimlabsExperimentalModule? aimlabs = null)
+        IAimlabsExperimentalModule? aimlabs = null,
+        IHostActivityGuard? activityGuard = null)
         : base(PageKey.Integrations)
     {
         _healthService = healthService;
@@ -44,7 +46,7 @@ public sealed class IntegrationsViewModel : PageViewModelBase
             () => ImportAimlabsReplaysAsync(),
             () => !IsBusy && _aimlabs?.IsAvailable == true);
         ArgumentNullException.ThrowIfNull(attemptService);
-        Lab = new LabViewModel(labService);
+        Lab = new LabViewModel(labService, activityGuard: activityGuard);
         Study = new StudySessionViewModel(
             Lab,
             attemptService,
@@ -52,7 +54,8 @@ public sealed class IntegrationsViewModel : PageViewModelBase
             pilotGains: pilotGains,
             registrationSource: registrationSource,
             frozenGainsPath: frozenGainsPath,
-            pilotGainsPath: pilotGainsPath);
+            pilotGainsPath: pilotGainsPath,
+            activityGuard: activityGuard);
 
         Providers =
         [

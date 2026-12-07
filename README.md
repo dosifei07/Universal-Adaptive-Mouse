@@ -56,11 +56,14 @@ Implemented through v0.3:
 - Experimental input transformation on Windows: an opt-in low-level mouse hook
   that scales movement only while one named application is in the foreground.
   It is off by default, requires Experimental Mode and an explicit activation,
-  and starts from Settings or `UAM.Cli transform`. The manual check list is
+  and starts from Settings or `UAM.Cli transform`. It may not name UAM's own
+  process as the boundary, and it cannot run while a study session or Lab block
+  is running (nor the reverse): a lease file beside the database keeps the two
+  activities exclusive across processes. The manual check list is
   [`docs/windows-smoke-test.md`](docs/windows-smoke-test.md).
 - A directional bias map on the Dashboard that projects the eight ring
   estimates into one confidence-weighted vector.
-- 753 automated tests across five test projects, covering the engine,
+- 786 automated tests across five test projects, covering the engine,
 
 Deliberately not included yet:
 
@@ -352,9 +355,9 @@ dotnet build
 dotnet test
 ```
 
-`dotnet test UAM.slnx` currently passes 753 tests: 77 in
-`UAM.AdaptiveEngine.Tests`, 8 in `UAM.Cli.Tests`, 519 in
-`UAM.Desktop.Tests`, 133 in `UAM.Research.Tests`, and 16 in
+`dotnet test UAM.slnx` currently passes 786 tests: 77 in
+`UAM.AdaptiveEngine.Tests`, 8 in `UAM.Cli.Tests`, 533 in
+`UAM.Desktop.Tests`, 135 in `UAM.Research.Tests`, and 33 in
 `UAM.Input.Tests`. See [`docs/release-readiness.md`](docs/release-readiness.md)
 for the release review and its remaining open gates.
 
@@ -449,8 +452,8 @@ Import options:
 
 Exclude-session options:
   --reason <reason> Required: pointer-confinement-unavailable,
-                    operator-interrupted, hardware-fault or
-                    participant-withdrew
+                    operator-interrupted, hardware-fault,
+                    participant-withdrew or input-transformation-active
   --note <text>     Optional free-text detail, written to the log
   --actor <name>    Who excluded it (default: OS user name)
   --db <path>       SQLite database path (default: uam.db)
@@ -476,9 +479,11 @@ dotnet run --project src/UAM.Cli -- \
 ```
 
 `--reason` is restricted to the values defined in `StudyExclusionReasons`:
-`pointer-confinement-unavailable`, `operator-interrupted`, `hardware-fault`
-and `participant-withdrew`. Any other text is refused and the allowed list is
-printed. `--note` is optional free text for the audit trail.
+`pointer-confinement-unavailable`, `operator-interrupted`, `hardware-fault`,
+`participant-withdrew` and `input-transformation-active`. Any other text is
+refused and the allowed list is printed. `--note` is optional free text for the
+audit trail. The last tag is also applied automatically when an input
+transformation ran at some point during a session.
 
 It writes that reason to every row of the session (no schema change) and
 appends a JSON line with the UTC time, session id, reason, note, actor, row
@@ -649,7 +654,9 @@ docs/
   movement can also be detected by anti-cheat software, and a game's own
   pointer acceleration changes the result, so gains are approximate rather than
   a calibrated sensitivity. Use it in an offline or single-player application
-  first.
+  first. A session that nonetheless ran during a transformation (a bypass, or
+  an older build) keeps its rows and is tagged `input-transformation-active`
+  for exclusion.
 - Evaluation is offline. The v0.4 protocol exists as a draft (revision 3) but is
   not registered, no study data has been collected, and there is no completed
   controlled experiment showing that the proposed gains improve aim.

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using UAM.Application;
 using UAM.Core.Models;
+using UAM.Input;
 using UAM.Desktop.Shared.Mvvm;
 
 namespace UAM.Desktop.ViewModels;
@@ -76,6 +77,7 @@ public sealed class StudySessionViewModel : ObservableObject
     private readonly string? _frozenGainsPath;
     private readonly string? _pilotGainsPath;
     private readonly IStudySessionAttemptService _attemptService;
+    private readonly IHostActivityGuard? _activityGuard;
 
     private StudyPlanType _planType;
     private string _participantId = string.Empty;
@@ -98,9 +100,11 @@ public sealed class StudySessionViewModel : ObservableObject
         PilotLabGains? pilotGains = null,
         Func<StudyRegistration?>? registrationSource = null,
         string? frozenGainsPath = null,
-        string? pilotGainsPath = null)
+        string? pilotGainsPath = null,
+        IHostActivityGuard? activityGuard = null)
     {
         _lab = lab ?? throw new ArgumentNullException(nameof(lab));
+        _activityGuard = activityGuard;
         _options = options ?? new LabSessionGeneratorOptions();
         _frozenGains = frozenGains;
         _pilotGains = pilotGains;
@@ -367,6 +371,16 @@ public sealed class StudySessionViewModel : ObservableObject
                     _participantConsented));
             }
 
+            if (_activityGuard is not null)
+            {
+                // A running hook would scale the movement this session
+                // records, so the checklist disables Start and names it.
+                items.Add(new(
+                    "No input transformation running",
+                    _activityGuard.Read().Activity !=
+                    HostInputActivity.InputTransformation));
+            }
+
             if (Kind == StudySessionKind.Experimental)
             {
                 var decision = _isPilotMode
@@ -473,9 +487,28 @@ public sealed class StudySessionViewModel : ObservableObject
         ErrorMessage = string.Empty;
         StatusMessage = string.Empty;
 
+        if (_lab.IsRunning)
+        {
+            // A Lab block already owns the participant: starting another one
+            // would silently do nothing and report success.
+            ErrorMessage =
+                $"A UAM Lab session ({_lab.SessionId}) is already running, so " +
+                "a study session cannot start. Finish or abort it first.";
+            return;
+        }
+
         if (!_lab.CanStart)
         {
             ErrorMessage = "The UAM Lab service is not configured in this build.";
+            return;
+        }
+
+        if (_activityGuard?.Read() is
+            { Activity: HostInputActivity.InputTransformation } transforming)
+        {
+            ErrorMessage =
+                $"Input transformation is running for '{transforming.OwnerId}', " +
+                "so this study session cannot start. Stop the transformation first.";
             return;
         }
 

@@ -614,6 +614,14 @@ internal static class CliApplication
                 "transform requires --boundary <process name>.");
         }
 
+        if (TransformationBoundaryPolicy.NamesUamItself(boundary))
+        {
+            Console.Error.WriteLine(
+                "error: the transformation boundary may not name UAM's own " +
+                "process.");
+            return 1;
+        }
+
         var request = new InputTransformationRequest
         {
             ApplicationBoundary = boundary,
@@ -663,6 +671,20 @@ internal static class CliApplication
             return 2;
         }
 
+        // The same lease the desktop app uses: a transformation may not start
+        // while a study session or Lab block is running.
+        var activityGuard = new FileHostActivityGuard(
+            FileHostActivityGuard.ForDatabase(databasePath));
+        var reservation = activityGuard.Acquire(
+            HostInputActivity.InputTransformation,
+            boundary);
+
+        if (!reservation.Acquired)
+        {
+            Console.Error.WriteLine($"error: {reservation.Message}");
+            return 2;
+        }
+
         await using var session = await service.StartAsync(
             request,
             cancellationToken);
@@ -701,6 +723,8 @@ internal static class CliApplication
         Console.WriteLine(
             $"Transformed {session.TransformedEvents} movements, passed " +
             $"through {session.PassedThroughEvents} unchanged.");
+
+        activityGuard.Release(HostInputActivity.InputTransformation, boundary);
 
         return 0;
 
@@ -936,7 +960,8 @@ internal static class CliApplication
               --reason <reason> Required: one of
                                 pointer-confinement-unavailable,
                                 operator-interrupted, hardware-fault,
-                                participant-withdrew
+                                participant-withdrew,
+                                input-transformation-active
               --note <text>     Optional free-text detail, written to the log
               --actor <name>    Who excluded it (default: OS user name)
               --db <path>       SQLite database path (default: uam.db)

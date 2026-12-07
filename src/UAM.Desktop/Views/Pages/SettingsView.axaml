@@ -107,7 +107,7 @@
                     <TextBlock Text="{Binding TransformationStatusText}" FontWeight="SemiBold"
                                TextWrapping="Wrap" />
                     <TextBlock Classes="muted" TextWrapping="Wrap"
-                               Text="Stopping unhooks immediately. Turning Experimental Mode off also stops a running transformation. The counters refresh when the page reloads." />
+                               Text="Stopping unhooks immediately. Turning Experimental Mode off also stops a running transformation. A study session and a transformation cannot run at the same time. The counters refresh while this page is open." />
                 </StackPanel>
             </Border>
 
