@@ -1165,6 +1165,12 @@ def main(argv=None):
 
     marker_path = args.marker or find_registration_marker(__file__)
 
+    # An explicit marker path that does not exist means "no marker", the same
+    # as a failed automatic discovery. This keeps unregistered runs possible
+    # from a checkout that has a registration marker elsewhere in the tree.
+    if marker_path is not None and not os.path.isfile(marker_path):
+        marker_path = None
+
     if marker_path is None and not args.allow_unverified:
         raise SystemExit(
             "no registration marker found; pass --allow-unverified to run on "

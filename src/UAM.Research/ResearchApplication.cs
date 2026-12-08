@@ -374,6 +374,15 @@ public static class ResearchApplication
         var registrationMarker = markerOption is null
             ? FindRegistrationMarker()
             : Path.GetFullPath(markerOption);
+
+        // An explicit marker path that does not exist means "no marker", the
+        // same as a failed automatic discovery.
+        if (registrationMarker is not null &&
+            !File.Exists(registrationMarker))
+        {
+            registrationMarker = null;
+        }
+
         var verification = "UNVERIFIED";
 
         if (registrationMarker is null &&

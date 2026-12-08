@@ -23,6 +23,11 @@ public sealed class CaptureValidationCommandTests : IDisposable
         Directory.CreateDirectory(_directory);
     }
 
+    // An explicit path that does not exist means "no marker". Passing it keeps
+    // these tests independent of the repository's own registration marker.
+    private string NoMarkerPath =>
+        Path.Combine(_directory, "no-marker", "v0.4-registration.json");
+
     private string WriteLabDocument(params double[] timestamps)
     {
         var trial = new LabTrial
@@ -146,6 +151,7 @@ public sealed class CaptureValidationCommandTests : IDisposable
         [
             "validate-capture",
             "--allow-unverified",
+            "--marker", NoMarkerPath,
             "--document", document,
             "--nominal-hz", "100",
             "--thresholds", WriteThresholds(),
@@ -215,6 +221,7 @@ public sealed class CaptureValidationCommandTests : IDisposable
         [
             "validate-capture",
             "--allow-unverified",
+            "--marker", NoMarkerPath,
             "--document", document,
             "--nominal-hz", "100",
             "--thresholds", WriteThresholds(),
@@ -240,6 +247,7 @@ public sealed class CaptureValidationCommandTests : IDisposable
         [
             "validate-capture",
             "--allow-unverified",
+            "--marker", NoMarkerPath,
             "--timestamps", timestamps,
             "--nominal-hz", "100",
             "--thresholds", WriteThresholds(),
@@ -305,6 +313,7 @@ public sealed class CaptureValidationCommandTests : IDisposable
         var exitCode = await ResearchApplication.RunAsync(
         [
             "validate-capture",
+            "--marker", NoMarkerPath,
             "--document", document,
             "--nominal-hz", "100",
             "--thresholds", WriteThresholds(),

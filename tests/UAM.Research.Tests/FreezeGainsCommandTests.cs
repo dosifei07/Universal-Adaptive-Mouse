@@ -36,6 +36,11 @@ public sealed class FreezeGainsCommandTests : IDisposable
 
     private string PilotPath => Path.Combine(_directory, "v0.4-pilot-gains.json");
 
+    // An explicit path that does not exist means "no marker". Passing it keeps
+    // these tests independent of the repository's own registration marker.
+    private string NoMarkerPath =>
+        Path.Combine(_directory, "no-marker", "v0.4-registration.json");
+
     private static TrainingObservation Observation(
         string sessionId,
         int trialIndex,
@@ -138,14 +143,14 @@ public sealed class FreezeGainsCommandTests : IDisposable
         OutputPath = outputPath
     };
 
-    private static FreezeGainsOptions PilotOptions(
+    private FreezeGainsOptions PilotOptions(
         string databasePath,
         string? markerPath,
         string outputPath) => new()
     {
         Kind = "pilot",
         DatabasePath = databasePath,
-        MarkerPath = markerPath,
+        MarkerPath = markerPath ?? NoMarkerPath,
         OutputPath = outputPath
     };
 

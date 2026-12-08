@@ -80,6 +80,11 @@ public sealed class AnalysisScriptTests : IDisposable
         start.ArgumentList.Add("--output");
         start.ArgumentList.Add(output);
         start.ArgumentList.Add("--allow-unverified");
+        // Default to "no marker" so tests do not depend on the repository's
+        // own registration marker. An explicit --marker in extra wins.
+        start.ArgumentList.Add("--marker");
+        start.ArgumentList.Add(
+            Path.Combine(_directory, "no-marker", "v0.4-registration.json"));
 
         foreach (var argument in extra)
         {
@@ -295,6 +300,12 @@ public sealed class AnalysisScriptTests : IDisposable
         {
             start.ArgumentList.Add("--allow-unverified");
         }
+
+        // Default to "no marker" so tests do not depend on the repository's
+        // own registration marker. An explicit --marker in extra wins.
+        start.ArgumentList.Add("--marker");
+        start.ArgumentList.Add(
+            Path.Combine(_directory, "no-marker", "v0.4-registration.json"));
 
         foreach (var argument in extra)
         {
