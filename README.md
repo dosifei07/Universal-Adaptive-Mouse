@@ -63,7 +63,7 @@ Implemented through v0.3:
   [`docs/windows-smoke-test.md`](docs/windows-smoke-test.md).
 - A directional bias map on the Dashboard that projects the eight ring
   estimates into one confidence-weighted vector.
-- 786 automated tests across five test projects, covering the engine,
+- 787 automated tests across five test projects, covering the engine,
 
 Deliberately not included yet:
 
@@ -355,8 +355,8 @@ dotnet build
 dotnet test
 ```
 
-`dotnet test UAM.slnx` currently passes 786 tests: 77 in
-`UAM.AdaptiveEngine.Tests`, 8 in `UAM.Cli.Tests`, 533 in
+`dotnet test UAM.slnx` currently passes 787 tests: 77 in
+`UAM.AdaptiveEngine.Tests`, 8 in `UAM.Cli.Tests`, 534 in
 `UAM.Desktop.Tests`, 135 in `UAM.Research.Tests`, and 33 in
 `UAM.Input.Tests`. See [`docs/release-readiness.md`](docs/release-readiness.md)
 for the release review and its remaining open gates.

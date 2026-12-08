@@ -81,9 +81,11 @@ Settings → **Input transformation**:
 - [ ] Type `UAM.Desktop.exe` as the boundary and start: the error says the
       boundary may not name UAM's own process, and nothing starts.
 - [ ] Start a study session or Lab block, come back to Settings: Start is
-      disabled and the study checklist row **No input transformation running**
-      reads Missing. Invoking the command anyway reports the running session by
-      id and starts nothing.
+      disabled, the card names the running session beside it, and the study
+      checklist row **No input transformation running** reads Missing. Invoking
+      the command anyway reports the running session by id and starts nothing.
+- [ ] Abort the block with Settings still open: the reason clears on its own
+      within a second and Start becomes available again.
 - [ ] Stop the transformation (or abort the block) and confirm the other side
       starts immediately: the block is refused only while the hook is live.
 - [ ] **Stop transformation** returns the status to `Not running` and the

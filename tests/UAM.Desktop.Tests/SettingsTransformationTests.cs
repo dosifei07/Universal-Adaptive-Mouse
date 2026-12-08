@@ -229,10 +229,49 @@ public sealed class SettingsTransformationTests : IDisposable
 
         adapter.Session!.TransformedEvents = 6882;
         adapter.Session.PassedThroughEvents = 41;
-        viewModel.RefreshTransformationCounters();
+        viewModel.RefreshTransformationState();
 
         Assert.Contains("6882 movements replaced", viewModel.TransformationCountersText);
         Assert.Contains("41 passed through", viewModel.TransformationCountersText);
+    }
+
+    [Fact]
+    public async Task TheBlockedReasonFollowsTheStudySession()
+    {
+        // A disabled Start with no explanation is the bug this covers: the
+        // card must say which session holds the host, and clear again when it
+        // ends, without a reload.
+        var adapter = new FakeAdapter(available: true);
+        var guard = new FileHostActivityGuard(
+            Path.Combine(_directory, FileHostActivityGuard.FileName));
+        var viewModel = await CreateAsync(adapter, activityGuard: guard);
+        viewModel.TransformationBoundary = "notepad.exe";
+
+        Assert.False(viewModel.HasTransformationBlockedReason);
+        Assert.True(viewModel.CanStartTransformation);
+
+        Assert.True(
+            guard.Acquire(
+                HostInputActivity.StudySession,
+                "calibration-1").Acquired);
+
+        var raised = new List<string?>();
+        viewModel.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+        viewModel.RefreshTransformationState();
+
+        Assert.Contains(
+            nameof(SettingsViewModel.TransformationBlockedReason),
+            raised);
+        Assert.True(viewModel.HasTransformationBlockedReason);
+        Assert.Contains("calibration-1", viewModel.TransformationBlockedReason);
+        Assert.False(viewModel.CanStartTransformation);
+
+        guard.Release(HostInputActivity.StudySession, "calibration-1");
+        viewModel.RefreshTransformationState();
+
+        Assert.False(viewModel.HasTransformationBlockedReason);
+        Assert.Equal(string.Empty, viewModel.TransformationBlockedReason);
+        Assert.True(viewModel.CanStartTransformation);
     }
 
     private async Task<SettingsViewModel> CreateAsync(

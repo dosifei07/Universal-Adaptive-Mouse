@@ -104,6 +104,10 @@
                                 Command="{Binding StopTransformationCommand}" />
                     </WrapPanel>
 
+                    <TextBlock Classes="warning" TextWrapping="Wrap"
+                               IsVisible="{Binding HasTransformationBlockedReason}"
+                               Text="{Binding TransformationBlockedReason}" />
+
                     <TextBlock Text="{Binding TransformationStatusText}" FontWeight="SemiBold"
                                TextWrapping="Wrap" />
                     <TextBlock Classes="muted" TextWrapping="Wrap"

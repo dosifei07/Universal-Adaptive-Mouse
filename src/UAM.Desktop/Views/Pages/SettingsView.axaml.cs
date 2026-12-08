@@ -10,9 +10,10 @@ namespace UAM.Desktop.Views.Pages;
 
 public partial class SettingsView : UserControl
 {
-    // The counters move on the hook thread, so the page re-reads them while it
+    // The counters move on the hook thread and a study session can start or end
+    // on another page, so the page re-reads the transformation state while it
     // is open instead of asking the user to reload.
-    private readonly DispatcherTimer _counterTimer = new()
+    private readonly DispatcherTimer _stateTimer = new()
     {
         Interval = TimeSpan.FromMilliseconds(750)
     };
@@ -20,21 +21,24 @@ public partial class SettingsView : UserControl
     public SettingsView()
     {
         InitializeComponent();
-        _counterTimer.Tick += (_, _) => ViewModel?.RefreshTransformationCounters();
+        _stateTimer.Tick += (_, _) => ViewModel?.RefreshTransformationState();
     }
 
     protected override void OnAttachedToVisualTree(
         VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        _counterTimer.Start();
+
+        // Show the current refusal immediately, not after the first tick.
+        ViewModel?.RefreshTransformationState();
+        _stateTimer.Start();
     }
 
     protected override void OnDetachedFromVisualTree(
         VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
-        _counterTimer.Stop();
+        _stateTimer.Stop();
     }
 
     private SettingsViewModel? ViewModel => DataContext as SettingsViewModel;

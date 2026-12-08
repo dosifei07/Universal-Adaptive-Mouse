@@ -47,6 +47,7 @@ public sealed class SettingsViewModel : PageViewModelBase
     private string? _statusMessage;
     private IInputTransformationSession? _transformationSession;
     private string _transformationBoundary = string.Empty;
+    private string _lastBlockedReason = string.Empty;
     private string? _transformationLeaseOwner;
     private string _horizontalGainText = "1.10";
     private string _verticalGainText = "1.10";
@@ -399,14 +400,28 @@ public sealed class SettingsViewModel : PageViewModelBase
     public bool IsTransforming => _transformationSession is { IsActive: true };
 
     /// <summary>
-    /// A running study session owns the host, so the button is disabled; the
-    /// command reports the session id if it is invoked anyway.
+    /// Why Start is refused right now, for the card to show beside the disabled
+    /// button. Empty when the host activity is free.
+    /// </summary>
+    public string TransformationBlockedReason =>
+        _activityGuard?.Read() is
+        { Activity: HostInputActivity.StudySession } study
+            ? $"A study session ({study.OwnerId}) is running. Finish or abort " +
+              "it before starting a transformation."
+            : string.Empty;
+
+    public bool HasTransformationBlockedReason =>
+        TransformationBlockedReason.Length > 0;
+
+    /// <summary>
+    /// A running study session owns the host, so the button is disabled and
+    /// <see cref="TransformationBlockedReason"/> says why.
     /// </summary>
     public bool CanStartTransformation =>
         !IsTransforming &&
         _transformation is not null &&
         !string.IsNullOrWhiteSpace(TransformationBoundary) &&
-        _activityGuard?.Read().Activity != HostInputActivity.StudySession;
+        !HasTransformationBlockedReason;
 
     public string TransformationStatusText => IsTransforming
         ? $"Running — {TransformationCountersText}"
@@ -551,12 +566,23 @@ public sealed class SettingsViewModel : PageViewModelBase
     }
 
     /// <summary>
-    /// Re-reads the live counters. The counters move on the hook thread, so the
-    /// view calls this on a timer while the page is open instead of asking the
-    /// user to reload.
+    /// Re-reads the host activity and the live counters. The counters move on
+    /// the hook thread and a study session can start or end on another page, so
+    /// the view calls this on a timer while the page is open. The reason is only
+    /// announced when it changes, to keep the binding quiet.
     /// </summary>
-    public void RefreshTransformationCounters()
+    public void RefreshTransformationState()
     {
+        var reason = TransformationBlockedReason;
+
+        if (!string.Equals(reason, _lastBlockedReason, StringComparison.Ordinal))
+        {
+            _lastBlockedReason = reason;
+            OnPropertyChanged(nameof(TransformationBlockedReason));
+            OnPropertyChanged(nameof(HasTransformationBlockedReason));
+            RaiseTransformationCanExecute();
+        }
+
         if (!IsTransforming)
         {
             return;
@@ -568,9 +594,12 @@ public sealed class SettingsViewModel : PageViewModelBase
 
     private void OnTransformationChanged()
     {
+        _lastBlockedReason = TransformationBlockedReason;
         OnPropertyChanged(nameof(IsTransforming));
         OnPropertyChanged(nameof(TransformationStatusText));
         OnPropertyChanged(nameof(TransformationCountersText));
+        OnPropertyChanged(nameof(TransformationBlockedReason));
+        OnPropertyChanged(nameof(HasTransformationBlockedReason));
         RaiseTransformationCanExecute();
     }
 
