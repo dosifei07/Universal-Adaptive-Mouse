@@ -11,14 +11,14 @@
   "fastSpeedLowerBound": 900,
   "bootstrapIterations": 2000,
   "bootstrapSeed": 20261128,
-  "simulationParticipantNoiseSd": 0.05,
-  "simulationSessionNoiseSd": 0.03,
-  "simulationTrialNoiseSd": 0.10,
-  "participantEffectSd": 0.05,
-  "sessionConditionNoiseSd": 0.02,
-  "blockNoiseSd": 0.02,
-  "driftAprimeRelativeChange": 0.01,
+  "simulationParticipantNoiseSd": 0.0,
+  "simulationSessionNoiseSd": 0.06,
+  "simulationTrialNoiseSd": 0.33,
+  "participantEffectSd": 0.0,
+  "sessionConditionNoiseSd": 0.0,
+  "blockNoiseSd": 0.0,
+  "driftAprimeRelativeChange": 0.0,
   "zeroEffectParticipantFraction": 0.0,
-  "simulationNoisePlaceholders": true,
-  "simulationNoiseNote": "Placeholder values only. The participant, session, trial, participant-effect, session-condition and block SDs, and the A′ drift, are not measured and must be replaced with measured values before a final simulation."
+  "simulationNoisePlaceholders": false,
+  "simulationNoiseNote": "Measured from the two pre-registration pilot calibration sessions (participant 1, condition A, neutral gains; 2026-12-07), using the same 80 analysed trials per scored block that the protocol analyses (first 16 trials excluded). Session SD is the between-session SD of log block throughput (0.061, two sessions). Trial SD is the pooled within-session SD of log trial throughput (0.327, n = 160). The study is N-of-1, so participant and participant-effect SDs are 0. Session-condition and block SDs and the A′ drift are not identified by an A-only pilot with one scored block per session and are set to 0; that omission makes the simulation, if anything, optimistic about precision."
 }

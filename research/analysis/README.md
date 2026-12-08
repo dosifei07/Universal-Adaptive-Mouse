@@ -94,30 +94,29 @@ times the smallest effect of interest in the config.
 ```bash
 python3 research/analysis/simulate.py \
   --config research/analysis/config.example.json \
-  --participants 1,6,12,24 \
-  --sessions-per-participant 4,8,12 \
-  --trials-per-block 96 \
+  --participants 1 \
+  --sessions-per-participant 4 \
+  --trials-per-block 80 \
   --seeds 1000 \
-  --methods tInterval,permutation \
+  --methods bootstrap \
+  --bootstrap-iterations 2000 \
   --jobs 12 \
   --output /tmp/v0.4-simulation.json
 ```
 
-This is the final pre-registration run: 12 participant x session cells at the
-protocol's 96 analysed trials per block, five planted effects each, 1000 seeds,
-and the two methods the registration reports. The bootstrap still runs with
-`--methods bootstrap`; without it no resampling happens, so
-`--bootstrap-iterations` is neither needed nor used.
+This is the final pre-registration run for the registered N-of-1 design: one
+participant, four experimental sessions, 80 analysed trials per scored block
+(96 planned trials minus the protocol's first-16 exclusion), five planted
+effects, 1000 seeds, and the registered primary bootstrap with B = 2,000. The
+noise terms in `config.example.json` are measured from the two pre-registration
+pilot calibration sessions; the note in that file records the estimator.
 
-Runtime, measured on the development machine (12 cores, `--jobs 12`, seeded
-clock):
-
-- one seed over this grid takes about **2 minutes** of wall time, so 1000 seeds
-  take roughly **33 hours**;
-- the exact permutation test enumerates `2 ** N` sign patterns over the
-  participant means, so the three N=24 cells dominate: the same one-seed run
-  with `--participants 1,6,12` takes about **1.4 seconds** (roughly 23 minutes
-  at 1000 seeds).
+Runtime, measured on the development machine (12 cores, `--jobs 12`): 1000
+seeds over this single N-of-1 cell take roughly **15–20 minutes**. Runtime
+scales linearly with `--seeds` and with the number of participant/session/trial
+cells. Retrospective power grids for larger N can still be run with the former
+`--participants 1,6,12,24 --sessions-per-participant 4,8,12` axes, but they are
+not part of the registered plan.
 
 Runtime scales linearly with `--seeds`; `--jobs` spreads the seeds over N stdlib
 worker processes and results are merged in seed order, so the report is

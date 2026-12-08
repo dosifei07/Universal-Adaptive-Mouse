@@ -1,0 +1,5 @@
+{
+  "medianInterEventTolerancePercent": 5,
+  "maximumDroppedEventPercent": 1,
+  "maximumJitterP95Milliseconds": 2
+}

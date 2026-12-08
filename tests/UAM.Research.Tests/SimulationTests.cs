@@ -596,8 +596,14 @@ public sealed class SimulationTests : IDisposable
     {
         // With no exactly-zero participants (the fraction at 0) every number
         // must equal the pre-multiplicity simulation exactly.
+        // Pin the three simulation noise terms to the values this baseline
+        // matrix was computed under; the committed config now carries the
+        // measured pilot values, which would otherwise change the matrix.
         var config = WriteConfig(node =>
         {
+            node["simulationParticipantNoiseSd"] = 0.05;
+            node["simulationSessionNoiseSd"] = 0.03;
+            node["simulationTrialNoiseSd"] = 0.10;
             node["participantEffectSd"] = 0.0;
             node["sessionConditionNoiseSd"] = 0.0;
             node["blockNoiseSd"] = 0.0;
@@ -736,7 +742,14 @@ public sealed class SimulationTests : IDisposable
     public void ZeroEffectFraction_AtZeroReportsNoExactlyZeroParticipant()
     {
         using var report = JsonDocument.Parse(SimulateWith(
-            node => node["zeroEffectParticipantFraction"] = 0.0,
+            node =>
+            {
+                node["zeroEffectParticipantFraction"] = 0.0;
+                // Keep a non-zero participant-effect SD so the zero-effect
+                // multiplier does not itself make every participant exactly
+                // zero; this test is about the explicit zero fraction.
+                node["participantEffectSd"] = 0.05;
+            },
             "--participants", "3",
             "--sessions-per-participant", "4",
             "--trials-per-block", "16",
@@ -880,7 +893,7 @@ public sealed class SimulationTests : IDisposable
     }
 
     [Fact]
-    public void Config_MarksTheNoiseValuesAsPlaceholders()
+    public void Config_RecordsMeasuredPilotNoise()
     {
         using var config = JsonDocument.Parse(File.ReadAllText(Path.Combine(
             RepositoryRoot(),
@@ -888,7 +901,7 @@ public sealed class SimulationTests : IDisposable
             "analysis",
             "config.example.json")));
 
-        Assert.True(
+        Assert.False(
             config.RootElement
                 .GetProperty("simulationNoisePlaceholders")
                 .GetBoolean());
@@ -897,8 +910,9 @@ public sealed class SimulationTests : IDisposable
             .GetProperty("simulationNoiseNote")
             .GetString()!;
 
-        Assert.Contains("placeholder", note, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("not measured", note, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("pilot", note, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("0.061", note, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("0.327", note, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -1037,11 +1051,12 @@ public sealed class SimulationTests : IDisposable
             "README.md"));
 
         Assert.Contains("simulate.py", text);
-        Assert.Contains("--participants 1,6,12,24", text);
-        Assert.Contains("--sessions-per-participant 4,8,12", text);
-        Assert.Contains("--trials-per-block 96", text);
+        Assert.Contains("--participants 1", text);
+        Assert.Contains("--sessions-per-participant 4", text);
+        Assert.Contains("--trials-per-block 80", text);
         Assert.Contains("--seeds 1000", text);
-        Assert.Contains("--methods tInterval,permutation", text);
+        Assert.Contains("--methods bootstrap", text);
+        Assert.Contains("--bootstrap-iterations 2000", text);
         Assert.Contains("--jobs 12", text);
         Assert.Contains("runtime", text, StringComparison.OrdinalIgnoreCase);
     }
