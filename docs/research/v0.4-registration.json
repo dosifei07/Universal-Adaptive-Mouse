@@ -1,0 +1,14 @@
+{
+  "studyId": "uam-v0.4",
+  "registeredAtUtc": "2026-12-08T22:12:00Z",
+  "registrationCommit": "21f0a8a7e22108b2719ad13868ec46562e22cdda",
+  "protocolSha256": "76be43cb5c12b1ca15f35834e33ba398e778bb35cb870bb82f09ca69197c35e7",
+  "thresholdsSha256": "90d36a4578c1a020351e92bae30c3a54a7f4a3d32a8dee81444746dc0e1c69eb",
+  "analysisScriptSha256": "9b469472843f2726c931b295cea94e4f3e31cbfbe21c02a5f094a84a5cb584e8",
+  "analysisConfigSha256": "8135873885d39145f63cdff397efef31a17fcee5d1db09189f355a60d7285f96",
+  "fixturesSha256": {
+    "research/analysis/fixtures/known_effect.json": "0bd122659af818471a038104d040dce4e66d3a611cd0a3506c1e99a3bd80bef0",
+    "research/analysis/fixtures/zero_effect.json": "e56c7dd0d549ff2c47e782e4bb9bc5a4a99856006f6ad44ddeb378ee1d4eac12",
+    "research/analysis/fixtures/negative_control.json": "12b9d6275a20a4670ecfb25c3c9f3f939dadfac3dbb834da46f5ed4da43250e7"
+  }
+}
