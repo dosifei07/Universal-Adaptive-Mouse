@@ -1346,12 +1346,19 @@ internal static class CliApplication
         return 0;
     }
 
+    /// <summary>
+    /// The banner is read from the assembly, which gets its version from
+    /// <c>Directory.Build.props</c>, so no release has to edit this text.
+    /// </summary>
+    internal static string Banner =>
+        UAM.Core.AppVersion.Banner(typeof(CliApplication).Assembly, "UAM");
+
     private static void PrintUsage()
     {
+        Console.WriteLine(Banner);
+        Console.WriteLine();
         Console.WriteLine(
             """
-            UAM v1.0
-
             Usage:
               UAM.Cli analyze <training-session.json> [options]
               UAM.Cli import <training-document.json> [--db <path>]

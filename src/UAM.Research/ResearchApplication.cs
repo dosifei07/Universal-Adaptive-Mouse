@@ -1130,9 +1130,12 @@ public static class ResearchApplication
     private static void PrintUsage()
     {
         Console.WriteLine(
+            UAM.Core.AppVersion.Banner(
+                typeof(ResearchApplication).Assembly,
+                "UAM Research"));
+        Console.WriteLine();
+        Console.WriteLine(
             """
-            UAM Research v0.4
-
             Usage:
               UAM.Research export-blocks --db <path> --out <directory>
               UAM.Research freeze-gains --kind (frozen|pilot) --db <path>

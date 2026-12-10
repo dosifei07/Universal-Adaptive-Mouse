@@ -92,7 +92,7 @@ All commands used the repository-selected SDK, `global.json` pinning
 | Tests | `~/.dotnet/dotnet test UAM.slnx` | **655 passed, 0 failed, 0 skipped** (77 AdaptiveEngine, 2 Cli, 447 Desktop, 113 Research, 16 Input) |
 | v1.0 baseline | tests on `0544752` alone | **644 passed** (77 / 2 / 436 / 113 / 16); the 11 bias-map Desktop tests were added on top of it |
 | Clean clone | `git clone` to `/tmp`, then build + test | passed on the pre-v1.0 tree at `94f4d05` (619) and recorded 644 at `0544752`. A fresh clone of the bias-map commit was not re-run for this refresh |
-| Version metadata | `Directory.Build.props`, CLI banner | `<Version>1.0.0</Version>`, `<AssemblyVersion>1.0.0.0</AssemblyVersion>`, `<FileVersion>1.0.0.0</FileVersion>`; CLI banner reads `UAM v1.0`; `UAM.Research` still prints `UAM Research v0.4` |
+| Version metadata | `Directory.Build.props`, CLI banners | `<Version>1.1.0</Version>`, `<AssemblyVersion>1.1.0.0</AssemblyVersion>`, `<FileVersion>1.1.0.0</FileVersion>`; both `UAM.Cli` and `UAM.Research` print the assembly version through `UAM.Core.AppVersion`, so no banner is hardcoded |
 | Coverage | `dotnet test --collect:"XPlat Code Coverage"`, merged per file | **76.0% line (11374/14975), 47.8% branch (3618/7565)** over 133 source files. Measured **before** `UAM.Input` landed; not re-measured for this refresh |
 | Vulnerabilities | `dotnet list UAM.slnx package --vulnerable --include-transitive` | no vulnerable package in any of the 14 projects |
 | Outdated packages | `dotnet list UAM.slnx package --outdated` | Avalonia 12.2.0 → 12.2.1 (patch); `Microsoft.Extensions.DependencyInjection` 10.0.15 → 11.0.0 (major, outside the .NET 10 band); test stack behind (coverlet 6.0.4 → 10.1.1, Microsoft.NET.Test.Sdk 17.14.1 → 18.12.0, xunit.runner.visualstudio 3.1.4 → 4.0.2) |
@@ -154,7 +154,7 @@ much a green test run proves about the user-facing surface.
 | Installation instructions | Now cover both audiences: the README has a *Download and install (v1.0.0)* section with the release link, per-platform install steps, checksum verification and the unsigned/no-auto-update caveat, and it still documents the side-by-side SDK bootstrap, `PATH`, and `dotnet restore/build/test` for building from source. The stale "packaged installers are out of scope" bullet was replaced with the remaining real gaps (code signing, auto-update, macOS). |
 | Research methodology | `docs/research/v0.4-protocol.md` is revision 3, DRAFT, not registered; `docs/research/README.md` covers registration, freeze and capture operations. `docs/v0.4-protocol.md` was a stale pre-revision-3 copy that nothing linked to; it now opens with a superseded banner pointing at the canonical file. |
 | Provider authorization | The most thorough document in the repository. It clearly separates what exists (code-defined baseline, evaluator) from what does not (persistence, admin CLI, triggers, rollback marker). |
-| CLI reference | Matches both binaries' `--help` output except the `--save` wording above. The `UAM.Cli` banner now reads `UAM v1.0`; the `UAM.Research` banner still reads `UAM Research v0.4`, which is the remaining half of G2. |
+| CLI reference | Matches both binaries' `--help` output except the `--save` wording above. Both banners now read the assembly version (`UAM v1.1.0`, `UAM Research v1.1.0`), so neither goes stale at the next tag. |
 | Known limitations | Thorough and honest; nothing in it was found to be understated. |
 | Security documentation | No standalone security document exists. Security properties are spread across `architecture.md` (import gate, provider policy), `provider-authorization.md` (scopes, evidence, fail-closed rules) and the README (Lab confinement, `UAM_TRACE`). A short `docs/security.md` index of those properties and their threat model is recommended; it was not written in this pass because it would duplicate the three documents above. |
 
@@ -162,7 +162,7 @@ much a green test run proves about the user-facing surface.
 
 | Area | Finding | Severity |
 | --- | --- | --- |
-| Versioning | Version `1.0.0` is now defined in `Directory.Build.props` (`Version`, `AssemblyVersion`, `FileVersion`), the CLI banner reads `UAM v1.0`, and `app.manifest` already carried `1.0.0.0`. Remaining: no git tag, no `<InformationalVersion>`, and the `UAM.Research` banner still hardcodes `v0.4`. | should-fix |
+| Versioning | Version `1.1.0` is defined in `Directory.Build.props` (`Version`, `AssemblyVersion`, `FileVersion`), and both CLI banners read it from the assembly. Remaining: `app.manifest` still carries `1.0.0.0`, and no `<InformationalVersion>` is set. | note |
 | Release notes | `docs/release-notes.md` now has a proper `v1.0` section covering Experimental Mode, the input layer and the replay research, plus an `Unreleased` section for the dashboard bias map. | pass |
 | Licensing | No `LICENSE`/`COPYING` file. Binaries or source cannot be distributed without one. | blocker |
 | CI | `.github/workflows/build.yml` now restores, builds and tests `UAM.slnx` on `ubuntu-latest` and `windows-latest` for every push and pull request. It has not run yet, so the verification in this document is still a local transcript until the first green run. | blocker until the first green run |
@@ -181,11 +181,12 @@ what the verdict above asks a reader to weigh.
 - **G1 — clean tree. CLOSED.** The dashboard directional-bias change is
   committed on top of `0544752`, so the working tree equals its commit. The
   README now states the resulting 655 tests (644 at the v1.0 baseline).
-- **G2 — one version, everywhere. PARTLY CLOSED.** Version `1.0.0` is in
-  `Directory.Build.props`, the CLI banner reads `UAM v1.0`, `app.manifest`
-  matches, the release notes have a `v1.0` section, and the git tag exists
-  (`v1.0.0` → `5cc1f3d`). Remaining: derive the `UAM.Research` banner from the
-  same version instead of hardcoding `v0.4`, and add `<InformationalVersion>`.
+- **G2 — one version, everywhere. CLOSED for `v1.1.0`.** `Directory.Build.props`
+  holds `1.1.0`, and both the `UAM.Cli` and the `UAM.Research` banner print it
+  from the assembly through `UAM.Core.AppVersion`, so no banner holds a copied
+  number. The release notes have a `v1.1.0` section and the tag exists.
+  Remaining cosmetic gap: `app.manifest` still says `1.0.0.0` and
+  `<InformationalVersion>` is not set.
 - **G3 — migration decision. OPEN.** Either adopt EF migrations, or write down
   the additive-upgrade contract with its supported-and-tested range plus a
   backup step before first launch of a new version. Do not leave it implicit.

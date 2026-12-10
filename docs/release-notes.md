@@ -53,7 +53,9 @@
 - Added a diagnostic bundle (version, OS, settings state, trace tail, crash
   report names) with optional path redaction.
 - This tag also contains the two items recorded under Unreleased below.
-- 892 automated tests: 89 engine, 23 CLI, 589 desktop, 135 research, 56 input.
+- The CLI and research banners print the assembly version, so the version has
+  one source: `Directory.Build.props`.
+- 893 automated tests: 89 engine, 24 CLI, 589 desktop, 135 research, 56 input.
 
 ## Unreleased — Aimlabs replay training derivation
 

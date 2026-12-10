@@ -1,6 +1,6 @@
 # Universal Adaptive Mouse (UAM)
 
-**UAM v1.0 (stable)** — a provider-independent engine for learning a player's
+**UAM v1.1 (stable)** — a provider-independent engine for learning a player's
 aiming bias and generating conservative, game-specific optimization profiles,
 with an Avalonia desktop app and a versioned, provenance-carrying import
 pipeline.
@@ -78,7 +78,7 @@ Implemented through v0.3:
   sessions is larger than the session spread. Otherwise it shows as flat.
   `UAM.Cli progress` prints the same trend from the same database, as text or
   JSON.
-- 892 automated tests across five test projects, covering the engine,
+- 893 automated tests across five test projects, covering the engine,
 
 Deliberately not included yet:
 
@@ -370,8 +370,8 @@ dotnet build
 dotnet test
 ```
 
-`dotnet test UAM.slnx` currently passes 892 tests: 89 in
-`UAM.AdaptiveEngine.Tests`, 23 in `UAM.Cli.Tests`, 589 in
+`dotnet test UAM.slnx` currently passes 893 tests: 89 in
+`UAM.AdaptiveEngine.Tests`, 24 in `UAM.Cli.Tests`, 589 in
 `UAM.Desktop.Tests`, 135 in `UAM.Research.Tests`, and 56 in
 `UAM.Input.Tests`. See [`docs/release-readiness.md`](docs/release-readiness.md)
 for the release review and its remaining open gates.
