@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using UAM.Core.Models;
 using UAM.Data;
 
@@ -191,9 +192,30 @@ public sealed class TrainingStoreTests : IDisposable
 
     public void Dispose()
     {
-        if (Directory.Exists(_directory))
+        if (!Directory.Exists(_directory))
         {
-            Directory.Delete(_directory, recursive: true);
+            return;
+        }
+
+        // A pooled SQLite connection keeps the file handle open after the store
+        // is disposed, which makes the folder delete fail on Windows.
+        SqliteConnection.ClearAllPools();
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                Directory.Delete(_directory, recursive: true);
+                return;
+            }
+            catch (Exception exception)
+                when (attempt < 10 &&
+                      exception is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(100);
+            }
         }
     }
 }

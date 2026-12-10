@@ -42,18 +42,18 @@ public static class SessionExclusionsCsv
         ArgumentNullException.ThrowIfNull(rows);
 
         var builder = new StringBuilder();
-        builder.AppendLine(string.Join(',', Headers));
+        builder.Append(string.Join(',', Headers)).Append('\n');
 
         foreach (var row in rows)
         {
-            builder.AppendLine(string.Join(',',
+            builder.Append(string.Join(',',
             [
                 Escape(row.ParticipantId),
                 Escape(row.SessionId),
                 JsonNamingPolicy.CamelCase.ConvertName(row.Plan.ToString()),
                 Escape(row.Reason),
                 row.RowCount.ToString(CultureInfo.InvariantCulture)
-            ]));
+            ])).Append('\n');
         }
 
         return builder.ToString();

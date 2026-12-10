@@ -114,13 +114,22 @@ public sealed class DiagnosticBundleService
         var text = value;
         var home = Environment.GetFolderPath(
             Environment.SpecialFolder.UserProfile);
+        var pathLike = Path.IsPathRooted(text);
 
         if (!string.IsNullOrWhiteSpace(home))
         {
+            if (text.StartsWith(home, StringComparison.OrdinalIgnoreCase))
+            {
+                // The path lives under the home folder, so it is a real path
+                // even when the temporary folder sits inside the profile (as it
+                // does on Windows).
+                pathLike = true;
+            }
+
             text = text.Replace(home, "<home>", StringComparison.OrdinalIgnoreCase);
         }
 
-        return Path.IsPathRooted(text) ? Path.GetFileName(text) : text;
+        return pathLike ? Path.GetFileName(text) : text;
     }
 
     /// <summary>

@@ -231,7 +231,7 @@ public static class BlockMetricsCsv
         ArgumentNullException.ThrowIfNull(rows);
 
         var builder = new StringBuilder();
-        builder.AppendLine(string.Join(',', Headers));
+        builder.Append(string.Join(',', Headers)).Append('\n');
 
         foreach (var row in rows)
         {
@@ -262,7 +262,7 @@ public static class BlockMetricsCsv
                         : string.Empty);
             }
 
-            builder.AppendLine(string.Join(',', values));
+            builder.Append(string.Join(',', values)).Append('\n');
         }
 
         return builder.ToString();

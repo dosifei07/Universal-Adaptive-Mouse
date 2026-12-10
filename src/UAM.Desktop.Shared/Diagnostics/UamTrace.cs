@@ -196,5 +196,18 @@ public static class UamTrace
             writer.Write(' ');
             writer.WriteLine(message);
         }
+
+        // The base listener does not close the writer it was given, so the file
+        // stays open and a later delete fails on Windows.
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                writer.Flush();
+                writer.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
     }
 }

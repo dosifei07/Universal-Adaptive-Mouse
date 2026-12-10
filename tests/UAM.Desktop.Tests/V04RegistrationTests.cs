@@ -111,8 +111,8 @@ public sealed class V04RegistrationTests : IDisposable
     public void DefaultMarkerPath_IsTheDocumentedRegistrationFile()
     {
         Assert.Equal(
-            StudyRegistrationFile.DefaultRelativePath,
-            Path.Combine("docs", "research", "v0.4-registration.json"));
+            "docs/research/v0.4-registration.json",
+            StudyRegistrationFile.DefaultRelativePath);
     }
 
     [Fact]

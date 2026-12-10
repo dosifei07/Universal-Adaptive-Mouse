@@ -70,12 +70,26 @@ public sealed class SimulationTests : IDisposable
         using var process = Process.Start(start)
             ?? throw new InvalidOperationException("python3 did not start.");
 
-        process.WaitForExit(120_000);
+        // Read both streams while the process runs, so a full pipe cannot block
+        // it, and never read ExitCode before the process has ended.
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+
+        if (!process.WaitForExit(300_000))
+        {
+            process.Kill(entireProcessTree: true);
+            process.WaitForExit();
+
+            throw new TimeoutException(
+                "simulate.py did not finish within 300 s.");
+        }
+
+        process.WaitForExit();
 
         return (
             process.ExitCode,
-            process.StandardOutput.ReadToEnd(),
-            process.StandardError.ReadToEnd());
+            stdout.GetAwaiter().GetResult(),
+            stderr.GetAwaiter().GetResult());
     }
 
     private string Simulate()
