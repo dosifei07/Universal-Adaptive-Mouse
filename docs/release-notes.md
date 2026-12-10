@@ -50,24 +50,22 @@
   across sessions, the spread, and the change across sessions. A trend is named
   improving or getting worse only when the change is larger than the spread;
   otherwise it reads as flat, and a selection that mixes scenarios says so.
+- In a flat trend, `UAM.Cli progress` prints the same first-to-last error pair
+  as History instead of a slope-derived number, so the two surfaces report the
+  same movement. Aim Analysis now names non-zero speed bands that are below the
+  confidence gate and the additional trials they need, not only bands with no
+  movement. The History error-change header is renamed and the adjacent headers
+  trim, so they no longer overlap at the default window width. These three
+  changes came from the isolated [`v1.1` audit](v1.1-isolated-audit.md).
 - Added a diagnostic bundle (version, OS, settings state, trace tail, crash
   report names) with optional path redaction.
 - This tag also contains the two items recorded under Unreleased below.
 - The CLI and research banners print the assembly version, so the version has
   one source: `Directory.Build.props`.
-- 893 automated tests: 89 engine, 24 CLI, 589 desktop, 135 research, 56 input.
+- 894 automated tests: 89 engine, 24 CLI, 590 desktop, 135 research, 56 input.
 
-## Unreleased — audit fixes and Aimlabs replay training derivation
+## Unreleased — Aimlabs replay training derivation
 
-- Fixed a CLI/UI disagreement in the flat progress trend. `UAM.Cli progress`
-  now prints the same first-to-last error pair as History instead of a
-  slope-derived number, so both surfaces report the same movement.
-- Aim Analysis now names non-zero speed bands that are below the confidence
-  gate and the additional trials they need, not only bands with no movement.
-- Renamed the History error-change header and made the adjacent headers trim,
-  so they no longer overlap at the default window width.
-- The three changes came from the isolated [`v1.1` audit](v1.1-isolated-audit.md);
-  the suite is now 894 tests (590 desktop).
 - Added a removable `UAM.AimlabsExperimental` module behind the existing
   Experimental Mode + Aimlabs acknowledgement gate. It turns a local replay into
   a canonical `TrainingDocument` and imports it through the normal
