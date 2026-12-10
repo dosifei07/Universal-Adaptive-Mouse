@@ -1100,6 +1100,10 @@ public sealed class V04LabPointerConfinementTests
 
             Assert.True(UamTrace.IsEnabled);
 
+            // Close the sink first: on Windows a reader that does not share
+            // write access cannot open a file the trace writer still holds.
+            UamTrace.DetachListener();
+
             var lines = File.ReadAllLines(path);
 
             Assert.NotEmpty(lines);
