@@ -400,7 +400,7 @@ public sealed class StudySessionViewModelTests : IDisposable
         var study = Create();
         study.ParticipantId = "participant-1";
         study.ParticipantConsented = true;
-        Assert.Equal(4, study.SessionNumbers.Count);
+        Assert.Equal(12, study.SessionNumbers.Count);
 
         study.SelectedSessionNumber = 2;
         study.Start();
@@ -408,7 +408,8 @@ public sealed class StudySessionViewModelTests : IDisposable
         await study.Lab.CompleteSessionAsync();
 
         var expected = LabSessionGenerator
-            .PlanParticipantSessions(Seed)[1];
+            .PlanParticipantSessions(
+                LabSessionGenerator.ParticipantScheduleSeed("participant-1"))[1];
 
         Assert.False(study.Lab.HasError);
 

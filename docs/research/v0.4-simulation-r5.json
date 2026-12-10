@@ -1,0 +1,510 @@
+{
+  "bootstrapIterations": 2000,
+  "bootstrapSeedBase": 20261128,
+  "command": "simulate",
+  "configFile": "/home/dosifei08/Documents/AI/UAM-guard/research/analysis/config.example.json",
+  "criteria": {
+    "bootstrap": "registered hierarchical participant-then-session percentile bootstrap",
+    "p95ExcludesZero": "95% interval excludes zero",
+    "pEquivalence": "the 90% interval lies entirely within +/- the smallest effect of interest",
+    "pPositive": "relative effect at least the smallest effect and the 95% interval's lower bound above zero",
+    "permutation": "exact two-sided sign-flip test over participant means (sessions for N-of-1); 95% and 90% shift intervals from the enumerated null",
+    "tInterval": "hierarchical t interval on participant means (session-level t for N-of-1)",
+    "topLevelRates": "the top-level p95ExcludesZero, pPositive, pEquivalence and mean fields duplicate the bootstrap method and are null when bootstrap is not selected",
+    "zeroEffectAnyFalseClaimRunShare": "share of runs with at least one exactly-zero participant falsely claimed",
+    "zeroEffectHolmPerPersonFalseClaimRate": "the same per-person claim rate after Holm correction across the participants of each run",
+    "zeroEffectPerPersonFalseClaimRate": "share of exactly-zero participants whose own 95% interval excludes zero, pooled over runs"
+  },
+  "driftAprimeRelativeChange": 0.0,
+  "effectMultipliers": [
+    0.0,
+    0.5,
+    1.0,
+    1.5,
+    2.0
+  ],
+  "generatedAtUtc": "2026-12-10T21:21:10Z",
+  "methods": [
+    "bootstrap",
+    "permutation",
+    "tInterval"
+  ],
+  "noiseStandardDeviations": {
+    "block": 0.0,
+    "participant": 0.0,
+    "participantEffect": 0.0,
+    "session": 0.06,
+    "sessionCondition": 0.0,
+    "trial": 0.33
+  },
+  "results": [
+    {
+      "byEffectMultiple": [
+        {
+          "effectMultiple": 0.0,
+          "meanCi95Low": -0.027668824224836037,
+          "meanRelativeChange": 0.0007523103861384136,
+          "methods": {
+            "bootstrap": {
+              "meanCi95Low": -0.027668824224836037,
+              "meanRelativeChange": 0.0007523103861384136,
+              "p95ExcludesZero": 0.075,
+              "p95ExcludesZeroStandardError": 0.008329165624478841,
+              "pEquivalence": 0.298,
+              "pEquivalenceStandardError": 0.014463609508003178,
+              "pPositive": 0.025,
+              "pPositiveStandardError": 0.0049371044145328745,
+              "zeroEffectAnyFalseClaimRunShare": 0.075,
+              "zeroEffectAnyFalseClaimRunShareStandardError": 0.008329165624478841,
+              "zeroEffectHolmPerPersonFalseClaimRate": 0.075,
+              "zeroEffectHolmPerPersonFalseClaimRateStandardError": 0.008329165624478841,
+              "zeroEffectParticipantCount": 1000,
+              "zeroEffectPerPersonFalseClaimRate": 0.075,
+              "zeroEffectPerPersonFalseClaimRateStandardError": 0.008329165624478841
+            },
+            "permutation": {
+              "meanCi95Low": -0.028403623223360933,
+              "meanRelativeChange": 0.0007523103861384136,
+              "p95ExcludesZero": 0.037,
+              "p95ExcludesZeroStandardError": 0.005969170796685248,
+              "pEquivalence": 0.276,
+              "pEquivalenceStandardError": 0.014135911714495106,
+              "pPositive": 0.014,
+              "pPositiveStandardError": 0.003715373467095872,
+              "zeroEffectAnyFalseClaimRunShare": 0.037,
+              "zeroEffectAnyFalseClaimRunShareStandardError": 0.005969170796685248,
+              "zeroEffectHolmPerPersonFalseClaimRate": 0.037,
+              "zeroEffectHolmPerPersonFalseClaimRateStandardError": 0.005969170796685248,
+              "zeroEffectParticipantCount": 1000,
+              "zeroEffectPerPersonFalseClaimRate": 0.037,
+              "zeroEffectPerPersonFalseClaimRateStandardError": 0.005969170796685248
+            },
+            "tInterval": {
+              "meanCi95Low": -0.0327028643639592,
+              "meanRelativeChange": 0.0007523103861384136,
+              "p95ExcludesZero": 0.036,
+              "p95ExcludesZeroStandardError": 0.005891010100144117,
+              "pEquivalence": 0.171,
+              "pEquivalenceStandardError": 0.011906258858264422,
+              "pPositive": 0.014,
+              "pPositiveStandardError": 0.003715373467095872,
+              "zeroEffectAnyFalseClaimRunShare": 0.036,
+              "zeroEffectAnyFalseClaimRunShareStandardError": 0.005891010100144117,
+              "zeroEffectHolmPerPersonFalseClaimRate": 0.036,
+              "zeroEffectHolmPerPersonFalseClaimRateStandardError": 0.005891010100144117,
+              "zeroEffectParticipantCount": 1000,
+              "zeroEffectPerPersonFalseClaimRate": 0.036,
+              "zeroEffectPerPersonFalseClaimRateStandardError": 0.005891010100144117
+            }
+          },
+          "nOfOne": {
+            "byMethod": {
+              "bootstrap": {
+                "correctSign": 0.0,
+                "correctSignStandardError": 0.0,
+                "coverage": 0.925,
+                "coverageStandardError": 0.00832916562447884
+              },
+              "permutation": {
+                "correctSign": 0.0,
+                "correctSignStandardError": 0.0,
+                "coverage": 0.963,
+                "coverageStandardError": 0.005969170796685251
+              },
+              "tInterval": {
+                "correctSign": 0.0,
+                "correctSignStandardError": 0.0,
+                "coverage": 0.964,
+                "coverageStandardError": 0.005891010100144119
+              }
+            },
+            "trueEffectMean": 0.0,
+            "trueEffectSd": 0.0
+          },
+          "p95ExcludesZero": 0.075,
+          "p95ExcludesZeroStandardError": 0.008329165624478841,
+          "pEquivalence": 0.298,
+          "pEquivalenceStandardError": 0.014463609508003178,
+          "pPositive": 0.025,
+          "pPositiveStandardError": 0.0049371044145328745,
+          "participantCorrectSign": null,
+          "plantedEffect": 0.0,
+          "runs": 1000
+        },
+        {
+          "effectMultiple": 0.5,
+          "meanCi95Low": -0.012868237574236142,
+          "meanRelativeChange": 0.015763595041930357,
+          "methods": {
+            "bootstrap": {
+              "meanCi95Low": -0.012868237574236142,
+              "meanRelativeChange": 0.015763595041930357,
+              "p95ExcludesZero": 0.233,
+              "p95ExcludesZeroStandardError": 0.013368283360252356,
+              "pEquivalence": 0.216,
+              "pEquivalenceStandardError": 0.013013224043256921,
+              "pPositive": 0.156,
+              "pPositiveStandardError": 0.011474493452871897,
+              "zeroEffectAnyFalseClaimRunShare": 0.0,
+              "zeroEffectAnyFalseClaimRunShareStandardError": 0.0,
+              "zeroEffectHolmPerPersonFalseClaimRate": null,
+              "zeroEffectHolmPerPersonFalseClaimRateStandardError": null,
+              "zeroEffectParticipantCount": 0,
+              "zeroEffectPerPersonFalseClaimRate": null,
+              "zeroEffectPerPersonFalseClaimRateStandardError": null
+            },
+            "permutation": {
+              "meanCi95Low": -0.014794817850847707,
+              "meanRelativeChange": 0.015763595041930357,
+              "p95ExcludesZero": 0.147,
+              "p95ExcludesZeroStandardError": 0.011197812286335219,
+              "pEquivalence": 0.206,
+              "pEquivalenceStandardError": 0.0127892142057282,
+              "pPositive": 0.118,
+              "pPositiveStandardError": 0.01020176455325254,
+              "zeroEffectAnyFalseClaimRunShare": 0.0,
+              "zeroEffectAnyFalseClaimRunShareStandardError": 0.0,
+              "zeroEffectHolmPerPersonFalseClaimRate": null,
+              "zeroEffectHolmPerPersonFalseClaimRateStandardError": null,
+              "zeroEffectParticipantCount": 0,
+              "zeroEffectPerPersonFalseClaimRate": null,
+              "zeroEffectPerPersonFalseClaimRateStandardError": null
+            },
+            "tInterval": {
+              "meanCi95Low": -0.017950640332761905,
+              "meanRelativeChange": 0.015763595041930357,
+              "p95ExcludesZero": 0.144,
+              "p95ExcludesZeroStandardError": 0.011102432165971562,
+              "pEquivalence": 0.132,
+              "pEquivalenceStandardError": 0.010704017937204702,
+              "pPositive": 0.117,
+              "pPositiveStandardError": 0.010164201887015036,
+              "zeroEffectAnyFalseClaimRunShare": 0.0,
+              "zeroEffectAnyFalseClaimRunShareStandardError": 0.0,
+              "zeroEffectHolmPerPersonFalseClaimRate": null,
+              "zeroEffectHolmPerPersonFalseClaimRateStandardError": null,
+              "zeroEffectParticipantCount": 0,
+              "zeroEffectPerPersonFalseClaimRate": null,
+              "zeroEffectPerPersonFalseClaimRateStandardError": null
+            }
+          },
+          "nOfOne": {
+            "byMethod": {
+              "bootstrap": {
+                "correctSign": 0.232,
+                "correctSignStandardError": 0.013348258313353095,
+                "coverage": 0.924,
+                "coverageStandardError": 0.008379976133617564
+              },
+              "permutation": {
+                "correctSign": 0.147,
+                "correctSignStandardError": 0.011197812286335219,
+                "coverage": 0.962,
+                "coverageStandardError": 0.006046155803483734
+              },
+              "tInterval": {
+                "correctSign": 0.144,
+                "correctSignStandardError": 0.011102432165971562,
+                "coverage": 0.964,
+                "coverageStandardError": 0.005891010100144119
+              }
+            },
+            "trueEffectMean": 0.015,
+            "trueEffectSd": 0.0
+          },
+          "p95ExcludesZero": 0.233,
+          "p95ExcludesZeroStandardError": 0.013368283360252356,
+          "pEquivalence": 0.216,
+          "pEquivalenceStandardError": 0.013013224043256921,
+          "pPositive": 0.156,
+          "pPositiveStandardError": 0.011474493452871897,
+          "participantCorrectSign": null,
+          "plantedEffect": 0.015,
+          "runs": 1000
+        },
+        {
+          "effectMultiple": 1.0,
+          "meanCi95Low": 0.001926721630891928,
+          "meanRelativeChange": 0.03077487969772255,
+          "methods": {
+            "bootstrap": {
+              "meanCi95Low": 0.001926721630891928,
+              "meanRelativeChange": 0.03077487969772255,
+              "p95ExcludesZero": 0.528,
+              "p95ExcludesZeroStandardError": 0.015786576576319513,
+              "pEquivalence": 0.058,
+              "pEquivalenceStandardError": 0.007391616873188166,
+              "pPositive": 0.46,
+              "pPositiveStandardError": 0.015760710643876435,
+              "zeroEffectAnyFalseClaimRunShare": 0.0,
+              "zeroEffectAnyFalseClaimRunShareStandardError": 0.0,
+              "zeroEffectHolmPerPersonFalseClaimRate": null,
+              "zeroEffectHolmPerPersonFalseClaimRateStandardError": null,
+              "zeroEffectParticipantCount": 0,
+              "zeroEffectPerPersonFalseClaimRate": null,
+              "zeroEffectPerPersonFalseClaimRateStandardError": null
+            },
+            "permutation": {
+              "meanCi95Low": -0.0032380065666720377,
+              "meanRelativeChange": 0.03077487969772255,
+              "p95ExcludesZero": 0.423,
+              "p95ExcludesZeroStandardError": 0.015622771841129857,
+              "pEquivalence": 0.056,
+              "pEquivalenceStandardError": 0.007270763371201128,
+              "pPositive": 0.399,
+              "pPositiveStandardError": 0.015485444778888335,
+              "zeroEffectAnyFalseClaimRunShare": 0.0,
+              "zeroEffectAnyFalseClaimRunShareStandardError": 0.0,
+              "zeroEffectHolmPerPersonFalseClaimRate": null,
+              "zeroEffectHolmPerPersonFalseClaimRateStandardError": null,
+              "zeroEffectParticipantCount": 0,
+              "zeroEffectPerPersonFalseClaimRate": null,
+              "zeroEffectPerPersonFalseClaimRateStandardError": null
+            },
+            "tInterval": {
+              "meanCi95Low": -0.003209241501327186,
+              "meanRelativeChange": 0.03077487969772255,
+              "p95ExcludesZero": 0.421,
+              "p95ExcludesZeroStandardError": 0.015612783224012302,
+              "pEquivalence": 0.032,
+              "pEquivalenceStandardError": 0.005565608681896348,
+              "pPositive": 0.398,
+              "pPositiveStandardError": 0.015478888849009803,
+              "zeroEffectAnyFalseClaimRunShare": 0.0,
+              "zeroEffectAnyFalseClaimRunShareStandardError": 0.0,
+              "zeroEffectHolmPerPersonFalseClaimRate": null,
+              "zeroEffectHolmPerPersonFalseClaimRateStandardError": null,
+              "zeroEffectParticipantCount": 0,
+              "zeroEffectPerPersonFalseClaimRate": null,
+              "zeroEffectPerPersonFalseClaimRateStandardError": null
+            }
+          },
+          "nOfOne": {
+            "byMethod": {
+              "bootstrap": {
+                "correctSign": 0.528,
+                "correctSignStandardError": 0.015786576576319513,
+                "coverage": 0.922,
+                "coverageStandardError": 0.008480330182251158
+              },
+              "permutation": {
+                "correctSign": 0.423,
+                "correctSignStandardError": 0.015622771841129857,
+                "coverage": 0.962,
+                "coverageStandardError": 0.006046155803483734
+              },
+              "tInterval": {
+                "correctSign": 0.421,
+                "correctSignStandardError": 0.015612783224012302,
+                "coverage": 0.96,
+                "coverageStandardError": 0.00619677335393187
+              }
+            },
+            "trueEffectMean": 0.03,
+            "trueEffectSd": 0.0
+          },
+          "p95ExcludesZero": 0.528,
+          "p95ExcludesZeroStandardError": 0.015786576576319513,
+          "pEquivalence": 0.058,
+          "pEquivalenceStandardError": 0.007391616873188166,
+          "pPositive": 0.46,
+          "pPositiveStandardError": 0.015760710643876435,
+          "participantCorrectSign": null,
+          "plantedEffect": 0.03,
+          "runs": 1000
+        },
+        {
+          "effectMultiple": 1.5,
+          "meanCi95Low": 0.016703459913732583,
+          "meanRelativeChange": 0.04578616435351452,
+          "methods": {
+            "bootstrap": {
+              "meanCi95Low": 0.016703459913732583,
+              "meanRelativeChange": 0.04578616435351452,
+              "p95ExcludesZero": 0.834,
+              "p95ExcludesZeroStandardError": 0.011766222843376714,
+              "pEquivalence": 0.002,
+              "pEquivalenceStandardError": 0.0014127986409959489,
+              "pPositive": 0.795,
+              "pPositiveStandardError": 0.012766166221697099,
+              "zeroEffectAnyFalseClaimRunShare": 0.0,
+              "zeroEffectAnyFalseClaimRunShareStandardError": 0.0,
+              "zeroEffectHolmPerPersonFalseClaimRate": null,
+              "zeroEffectHolmPerPersonFalseClaimRateStandardError": null,
+              "zeroEffectParticipantCount": 0,
+              "zeroEffectPerPersonFalseClaimRate": null,
+              "zeroEffectPerPersonFalseClaimRateStandardError": null
+            },
+            "permutation": {
+              "meanCi95Low": 0.006769290607730561,
+              "meanRelativeChange": 0.04578616435351452,
+              "p95ExcludesZero": 0.743,
+              "p95ExcludesZeroStandardError": 0.013818502089589886,
+              "pEquivalence": 0.001,
+              "pEquivalenceStandardError": 0.0009994998749374609,
+              "pPositive": 0.724,
+              "pPositiveStandardError": 0.014135911714495106,
+              "zeroEffectAnyFalseClaimRunShare": 0.0,
+              "zeroEffectAnyFalseClaimRunShareStandardError": 0.0,
+              "zeroEffectHolmPerPersonFalseClaimRate": null,
+              "zeroEffectHolmPerPersonFalseClaimRateStandardError": null,
+              "zeroEffectParticipantCount": 0,
+              "zeroEffectPerPersonFalseClaimRate": null,
+              "zeroEffectPerPersonFalseClaimRateStandardError": null
+            },
+            "tInterval": {
+              "meanCi95Low": 0.011521590928575291,
+              "meanRelativeChange": 0.04578616435351452,
+              "p95ExcludesZero": 0.744,
+              "p95ExcludesZeroStandardError": 0.013800869537822608,
+              "pEquivalence": 0.0,
+              "pEquivalenceStandardError": 0.0,
+              "pPositive": 0.725,
+              "pPositiveStandardError": 0.014120021246442939,
+              "zeroEffectAnyFalseClaimRunShare": 0.0,
+              "zeroEffectAnyFalseClaimRunShareStandardError": 0.0,
+              "zeroEffectHolmPerPersonFalseClaimRate": null,
+              "zeroEffectHolmPerPersonFalseClaimRateStandardError": null,
+              "zeroEffectParticipantCount": 0,
+              "zeroEffectPerPersonFalseClaimRate": null,
+              "zeroEffectPerPersonFalseClaimRateStandardError": null
+            }
+          },
+          "nOfOne": {
+            "byMethod": {
+              "bootstrap": {
+                "correctSign": 0.834,
+                "correctSignStandardError": 0.011766222843376714,
+                "coverage": 0.919,
+                "coverageStandardError": 0.008627803892068941
+              },
+              "permutation": {
+                "correctSign": 0.743,
+                "correctSignStandardError": 0.013818502089589886,
+                "coverage": 0.973,
+                "coverageStandardError": 0.005125524363418832
+              },
+              "tInterval": {
+                "correctSign": 0.744,
+                "correctSignStandardError": 0.013800869537822608,
+                "coverage": 0.96,
+                "coverageStandardError": 0.00619677335393187
+              }
+            },
+            "trueEffectMean": 0.045,
+            "trueEffectSd": 0.0
+          },
+          "p95ExcludesZero": 0.834,
+          "p95ExcludesZeroStandardError": 0.011766222843376714,
+          "pEquivalence": 0.002,
+          "pEquivalenceStandardError": 0.0014127986409959489,
+          "pPositive": 0.795,
+          "pPositiveStandardError": 0.012766166221697099,
+          "participantCorrectSign": null,
+          "plantedEffect": 0.045,
+          "runs": 1000
+        },
+        {
+          "effectMultiple": 2.0,
+          "meanCi95Low": 0.03147505947734171,
+          "meanRelativeChange": 0.06079744900930683,
+          "methods": {
+            "bootstrap": {
+              "meanCi95Low": 0.03147505947734171,
+              "meanRelativeChange": 0.06079744900930683,
+              "p95ExcludesZero": 0.972,
+              "p95ExcludesZeroStandardError": 0.005216895628628201,
+              "pEquivalence": 0.0,
+              "pEquivalenceStandardError": 0.0,
+              "pPositive": 0.964,
+              "pPositiveStandardError": 0.005891010100144119,
+              "zeroEffectAnyFalseClaimRunShare": 0.0,
+              "zeroEffectAnyFalseClaimRunShareStandardError": 0.0,
+              "zeroEffectHolmPerPersonFalseClaimRate": null,
+              "zeroEffectHolmPerPersonFalseClaimRateStandardError": null,
+              "zeroEffectParticipantCount": 0,
+              "zeroEffectPerPersonFalseClaimRate": null,
+              "zeroEffectPerPersonFalseClaimRateStandardError": null
+            },
+            "permutation": {
+              "meanCi95Low": 0.015668197980870137,
+              "meanRelativeChange": 0.06079744900930683,
+              "p95ExcludesZero": 0.935,
+              "p95ExcludesZeroStandardError": 0.0077958322198467015,
+              "pEquivalence": 0.0,
+              "pEquivalenceStandardError": 0.0,
+              "pPositive": 0.933,
+              "pPositiveStandardError": 0.007906389820898028,
+              "zeroEffectAnyFalseClaimRunShare": 0.0,
+              "zeroEffectAnyFalseClaimRunShareStandardError": 0.0,
+              "zeroEffectHolmPerPersonFalseClaimRate": null,
+              "zeroEffectHolmPerPersonFalseClaimRateStandardError": null,
+              "zeroEffectParticipantCount": 0,
+              "zeroEffectPerPersonFalseClaimRate": null,
+              "zeroEffectPerPersonFalseClaimRateStandardError": null
+            },
+            "tInterval": {
+              "meanCi95Low": 0.026242116512235823,
+              "meanRelativeChange": 0.06079744900930683,
+              "p95ExcludesZero": 0.933,
+              "p95ExcludesZeroStandardError": 0.007906389820898028,
+              "pEquivalence": 0.0,
+              "pEquivalenceStandardError": 0.0,
+              "pPositive": 0.931,
+              "pPositiveStandardError": 0.008014923580421711,
+              "zeroEffectAnyFalseClaimRunShare": 0.0,
+              "zeroEffectAnyFalseClaimRunShareStandardError": 0.0,
+              "zeroEffectHolmPerPersonFalseClaimRate": null,
+              "zeroEffectHolmPerPersonFalseClaimRateStandardError": null,
+              "zeroEffectParticipantCount": 0,
+              "zeroEffectPerPersonFalseClaimRate": null,
+              "zeroEffectPerPersonFalseClaimRateStandardError": null
+            }
+          },
+          "nOfOne": {
+            "byMethod": {
+              "bootstrap": {
+                "correctSign": 0.972,
+                "correctSignStandardError": 0.005216895628628201,
+                "coverage": 0.916,
+                "coverageStandardError": 0.008771772910877251
+              },
+              "permutation": {
+                "correctSign": 0.935,
+                "correctSignStandardError": 0.0077958322198467015,
+                "coverage": 0.983,
+                "coverageStandardError": 0.004087909000944127
+              },
+              "tInterval": {
+                "correctSign": 0.933,
+                "correctSignStandardError": 0.007906389820898028,
+                "coverage": 0.958,
+                "coverageStandardError": 0.006343185319695463
+              }
+            },
+            "trueEffectMean": 0.06,
+            "trueEffectSd": 0.0
+          },
+          "p95ExcludesZero": 0.972,
+          "p95ExcludesZeroStandardError": 0.005216895628628201,
+          "pEquivalence": 0.0,
+          "pEquivalenceStandardError": 0.0,
+          "pPositive": 0.964,
+          "pPositiveStandardError": 0.005891010100144119,
+          "participantCorrectSign": null,
+          "plantedEffect": 0.06,
+          "runs": 1000
+        }
+      ],
+      "minimumAttainableP": 0.00048828125,
+      "participantCount": 1,
+      "permutationPatterns": 4096,
+      "seedCount": 1000,
+      "sessionsPerParticipant": 12,
+      "trialsPerBlock": 80
+    }
+  ],
+  "seeds": 1000,
+  "smallestEffectOfInterestThroughput": 0.03,
+  "zeroEffectParticipantFraction": 0.0
+}

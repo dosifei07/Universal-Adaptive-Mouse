@@ -114,19 +114,37 @@ public sealed class V04NegativeControlTests
     }
 
     [Fact]
-    public void ParticipantPlan_AssignsNegativeControlToExactlyOneOfFourSessions()
+    public void ParticipantPlan_AssignsNegativeControlToExactlyOneOfTwelveSessions()
     {
         for (var seed = 0; seed < 128; seed++)
         {
             var sessions = LabSessionGenerator.PlanParticipantSessions(seed);
 
-            Assert.Equal(4, sessions.Count);
-            Assert.Equal([1, 2, 3, 4], sessions.Select(x => x.SessionNumber).ToArray());
+            Assert.Equal(12, sessions.Count);
+            Assert.Equal(
+                Enumerable.Range(1, 12).ToArray(),
+                sessions.Select(x => x.SessionNumber).ToArray());
             Assert.Equal(
                 [0, 1, 2, 3],
-                sessions.Select(x => x.LatinSquareRow).Order().ToArray());
+                sessions.Select(x => x.LatinSquareRow).Distinct().Order().ToArray());
             Assert.Single(sessions, x => x.IncludesNegativeControl);
         }
+    }
+
+    [Fact]
+    public void ParticipantPlan_CyclesTheFourRowsThroughTwelveSessions()
+    {
+        var sessions = LabSessionGenerator.PlanParticipantSessions(20261204);
+
+        // The first four sessions are one full cycle; the next eight repeat it.
+        for (var index = 4; index < 12; index++)
+        {
+            Assert.Equal(
+                sessions[index - 4].LatinSquareRow,
+                sessions[index].LatinSquareRow);
+        }
+
+        Assert.Equal(3, sessions.Count / LabLatinSquare.Count);
     }
 
     [Fact]
@@ -138,7 +156,7 @@ public sealed class V04NegativeControlTests
 
         var chosen = new HashSet<int>();
 
-        for (var seed = 0; seed < 256; seed++)
+        for (var seed = 0; seed < 2048; seed++)
         {
             chosen.Add(LabSessionGenerator
                 .PlanParticipantSessions(seed)
@@ -146,7 +164,9 @@ public sealed class V04NegativeControlTests
                 .SessionNumber);
         }
 
-        Assert.Equal([1, 2, 3, 4], chosen.Order().ToArray());
+        Assert.Equal(
+            Enumerable.Range(1, 12).ToArray(),
+            chosen.Order().ToArray());
         Assert.NotEqual(
             DescribeParticipantPlan(LabSessionGenerator.PlanParticipantSessions(1)),
             DescribeParticipantPlan(LabSessionGenerator.PlanParticipantSessions(2)));
@@ -175,6 +195,21 @@ public sealed class V04NegativeControlTests
                     plan.Blocks.Count(x => x.Condition == StudyCondition.N));
             }
         }
+    }
+
+    [Fact]
+    public void DifferentSessionSeeds_DoNotReplayTheSameTargetSequence()
+    {
+        var generator = new LabSessionGenerator();
+        var first = generator.Generate(
+            "seed-a", Options(0, 111, includeNegativeControl: false));
+        var second = generator.Generate(
+            "seed-b", Options(0, 222, includeNegativeControl: false));
+        var replay = generator.Generate(
+            "seed-a-again", Options(0, 111, includeNegativeControl: false));
+
+        Assert.NotEqual(TargetSequence(first), TargetSequence(second));
+        Assert.Equal(TargetSequence(first), TargetSequence(replay));
     }
 
     private static string DescribeParticipantPlan(

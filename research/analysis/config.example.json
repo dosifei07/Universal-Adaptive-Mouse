@@ -5,7 +5,7 @@
   "maximumRegressedSectors": 1,
   "maximumSingleSectorRegression": 0.10,
   "maximumHitRateDropPercentagePoints": 2,
-  "stabilitySignSessionsRequired": 3,
+  "stabilitySignSessionsRequired": 9,
   "stabilityMinimumIcc": 0.5,
   "slowSpeedUpperBound": 300,
   "fastSpeedLowerBound": 900,

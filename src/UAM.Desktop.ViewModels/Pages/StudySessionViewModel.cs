@@ -456,7 +456,8 @@ public sealed class StudySessionViewModel : ObservableObject
     private int MaxSessionNumber => Kind switch
     {
         StudySessionKind.Calibration => LabSessionGenerator.CalibrationSessionCount,
-        StudySessionKind.Experimental => LabLatinSquare.Count,
+        StudySessionKind.Experimental =>
+            LabSessionGenerator.ExperimentalSessionCount,
         _ => 1
     };
 
@@ -731,7 +732,9 @@ public sealed class StudySessionViewModel : ObservableObject
 
             default:
                 var schedule =
-                    LabSessionGenerator.PlanParticipantSessions(seed);
+                    LabSessionGenerator.PlanParticipantSessions(
+                        LabSessionGenerator.ParticipantScheduleSeed(
+                            participantId));
                 var entry = schedule[SessionIndex(schedule.Count)];
 
                 return _generator.Generate(

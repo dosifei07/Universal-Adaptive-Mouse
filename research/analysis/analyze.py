@@ -482,7 +482,7 @@ def directional_stability(rows, config):
         for sector, sessions in sorted(sectors.items()):
             means = [mean(values) for values in sessions.values()]
             signs = {1 if value > 0 else -1 for value in means if value != 0}
-            interval = bootstrap_interval(means, seed, iterations)
+            interval = session_t_interval(means, 0.95)
             groups = [values for values in sessions.values() if len(values) > 1]
             icc = icc_one_way(groups)
             stable = (
@@ -652,6 +652,83 @@ def participant_means(pairs):
     }
 
 
+# Two-sided Student t critical values (95% and 90%) for the degrees of freedom
+# the registered N-of-1 design can reach. Above 30 the normal quantile is used.
+T_CRITICAL = {
+    0.95: {
+        1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447,
+        7: 2.365, 8: 2.306, 9: 2.262, 10: 2.228, 11: 2.201, 12: 2.179,
+        13: 2.160, 14: 2.145, 15: 2.131, 16: 2.120, 17: 2.110, 18: 2.101,
+        19: 2.093, 20: 2.086, 21: 2.080, 22: 2.074, 23: 2.069, 24: 2.064,
+        25: 2.060, 26: 2.056, 27: 2.052, 28: 2.048, 29: 2.045, 30: 2.042,
+    },
+    0.90: {
+        1: 6.314, 2: 2.920, 3: 2.353, 4: 2.132, 5: 2.015, 6: 1.943,
+        7: 1.895, 8: 1.860, 9: 1.833, 10: 1.812, 11: 1.796, 12: 1.782,
+        13: 1.771, 14: 1.761, 15: 1.753, 16: 1.746, 17: 1.740, 18: 1.734,
+        19: 1.729, 20: 1.725, 21: 1.721, 22: 1.717, 23: 1.714, 24: 1.711,
+        25: 1.708, 26: 1.706, 27: 1.703, 28: 1.701, 29: 1.699, 30: 1.697,
+    },
+}
+
+
+def t_critical(level, degrees_of_freedom):
+    if degrees_of_freedom <= 0:
+        return float("inf")
+    table = T_CRITICAL[level]
+    if degrees_of_freedom in table:
+        return table[degrees_of_freedom]
+    return 1.960 if level == 0.95 else 1.645
+
+
+def session_t_interval(values, level=0.95):
+    """Registered 9.2 sensitivity/primary: Student t interval on the units."""
+    if len(values) < 2:
+        return [0.0, 0.0]
+
+    centre = mean(values)
+    spread = statistics.stdev(values)
+    standard_error = spread / math.sqrt(len(values))
+    critical = t_critical(level, len(values) - 1)
+    half_width = critical * standard_error
+    return [centre - half_width, centre + half_width]
+
+
+def decision_units(pairs):
+    """One value per analysis unit: sessions for N-of-1, else participants."""
+    participants = sorted(
+        {pair["participantId"] for pair in pairs}
+    )
+
+    if len(participants) == 1:
+        return [pair["difference"] for pair in pairs]
+
+    per_participant = participant_means(pairs)
+    return [per_participant[participant] for participant in participants]
+
+
+def exact_sign_flip(values):
+    """Exact two-sided sign-flip permutation p over the decision units."""
+    size = len(values)
+
+    if size == 0:
+        return 1.0, 0
+
+    patterns = 1 << size
+    observed = abs(mean(values))
+    at_least = 0
+
+    for mask in range(patterns):
+        flipped = [
+            -value if (mask >> index) & 1 else value
+            for index, value in enumerate(values)
+        ]
+        if abs(mean(flipped)) >= observed - 1e-12:
+            at_least += 1
+
+    return at_least / patterns, patterns
+
+
 def hierarchical_effect(pairs):
     """Mean of participant means; each participant contributes equally."""
     per_participant = participant_means(pairs)
@@ -740,7 +817,7 @@ def n_of_one_bootstrap(pairs, iterations, seed):
 
 
 def describe_effect(pairs, iterations, seed):
-    """9.2 primary comparison: paired sessions, hierarchical bootstrap."""
+    """9.2 paired-session effect with t, permutation and bootstrap intervals."""
     absolute_mean = hierarchical_effect(pairs)
     per_participant = participant_means(pairs)
     baseline_mean = mean(
@@ -767,6 +844,16 @@ def describe_effect(pairs, iterations, seed):
         n_of_one_bootstrap(pairs, iterations, seed) if n_of_one else []
     )
 
+    units = decision_units(pairs)
+    t95 = session_t_interval(units, 0.95)
+    t90 = session_t_interval(units, 0.90)
+    permutation_p, permutation_patterns = exact_sign_flip(units)
+
+    def relative(interval):
+        if not baseline_mean:
+            return [0.0, 0.0]
+        return [interval[0] / baseline_mean, interval[1] / baseline_mean]
+
     return {
         "pairCount": len(pairs),
         "sessionCount": len(pairs),
@@ -788,6 +875,17 @@ def describe_effect(pairs, iterations, seed):
             interval90[0] / baseline_mean if baseline_mean else 0.0,
             interval90[1] / baseline_mean if baseline_mean else 0.0,
         ],
+        "decisionInterval95": t95,
+        "decisionInterval90": t90,
+        "relativeDecisionInterval95": relative(t95),
+        "relativeDecisionInterval90": relative(t90),
+        "permutationP": permutation_p,
+        "permutationPatterns": permutation_patterns,
+        "permutationMinimumAttainableP": (
+            2.0 / permutation_patterns if permutation_patterns else None
+        ),
+        "decisionUnitCount": len(units),
+        "decisionUnit": "sessions" if n_of_one else "participants",
         "participantEffects": [
             {
                 "participantId": participant,
@@ -986,7 +1084,7 @@ def conclusion(primary, regression_result, negative_control, config):
         return "harmful"
 
     effect = primary["meanRelativeChange"]
-    low, _high = primary["confidenceInterval"]
+    low, _high = primary["decisionInterval95"]
 
     if (
         effect >= smallest
@@ -996,7 +1094,7 @@ def conclusion(primary, regression_result, negative_control, config):
     ):
         return "positive"
 
-    relative_low, relative_high = primary["relativeConfidenceInterval90"]
+    relative_low, relative_high = primary["relativeDecisionInterval90"]
 
     if (
         abs(relative_low) <= smallest
@@ -1057,6 +1155,38 @@ def build_report(paths, config, verification):
         "conclusion": conclusion(
             primary, regression_result, negative, config
         ),
+        "conclusionInterval": (
+            "session-level t interval"
+            if primary["participantCount"] == 1
+            else "participant-level t interval"
+        ),
+        "bootstrapDescriptiveOnly": True,
+        "sensitivityAnalyses": {
+            "tInterval": {
+                "confidenceInterval95": primary["decisionInterval95"],
+                "relativeConfidenceInterval90": primary[
+                    "relativeDecisionInterval90"
+                ],
+                "unit": primary["decisionUnit"],
+                "unitCount": primary["decisionUnitCount"],
+                "governsConclusion": True,
+            },
+            "permutation": {
+                "pValue": primary["permutationP"],
+                "patterns": primary["permutationPatterns"],
+                "minimumAttainableP": primary[
+                    "permutationMinimumAttainableP"
+                ],
+                "unit": primary["decisionUnit"],
+                "governsConclusion": False,
+            },
+            "bootstrap": {
+                "confidenceInterval95": primary["confidenceInterval95"],
+                "confidenceInterval90": primary["confidenceInterval90"],
+                "descriptiveOnly": True,
+                "governsConclusion": False,
+            },
+        },
     }
 
     participants = sorted({row["participantId"] for row in rows})
@@ -1075,6 +1205,8 @@ def build_report(paths, config, verification):
             "8.2 variance components",
             "8.3 speed dependence",
             "9.2 primary D versus A throughput",
+            "9.2 session-level t interval (governs the conclusion)",
+            "9.2 exact sign-flip permutation (sensitivity)",
             "9.3 sector and hit-rate regressions",
             "9.5 conclusion",
         ],

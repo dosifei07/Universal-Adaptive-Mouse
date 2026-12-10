@@ -1052,13 +1052,49 @@ public sealed class SimulationTests : IDisposable
 
         Assert.Contains("simulate.py", text);
         Assert.Contains("--participants 1", text);
-        Assert.Contains("--sessions-per-participant 4", text);
+        Assert.Contains("--sessions-per-participant 12", text);
         Assert.Contains("--trials-per-block 80", text);
         Assert.Contains("--seeds 1000", text);
-        Assert.Contains("--methods bootstrap", text);
+        Assert.Contains("--methods tInterval,permutation,bootstrap", text);
         Assert.Contains("--bootstrap-iterations 2000", text);
         Assert.Contains("--jobs 12", text);
         Assert.Contains("runtime", text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Simulation_AcceptsACustomEffectGridForThePowerCurve()
+    {
+        var output = Path.Combine(_directory, "power-curve.json");
+        var (exitCode, stdout, stderr) = Run(
+            output,
+            Path.Combine(
+                RepositoryRoot(),
+                "research",
+                "analysis",
+                "config.example.json"),
+            "--participants", "1",
+            "--sessions-per-participant", "12",
+            "--trials-per-block", "16",
+            "--seeds", "1",
+            "--methods", "tInterval",
+            "--effect-multiples", "0,1.6666667,2.6666667");
+
+        Assert.True(exitCode == 0, $"simulate.py failed: {stderr}{stdout}");
+
+        using var report = JsonDocument.Parse(File.ReadAllText(output));
+        var multipliers = report.RootElement
+            .GetProperty("effectMultipliers")
+            .EnumerateArray()
+            .Select(x => x.GetDouble())
+            .ToArray();
+
+        Assert.Equal([0.0, 1.6666667, 2.6666667], multipliers);
+        Assert.Equal(
+            3,
+            report.RootElement
+                .GetProperty("results")[0]
+                .GetProperty("byEffectMultiple")
+                .GetArrayLength());
     }
 
     public void Dispose()

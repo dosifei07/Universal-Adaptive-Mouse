@@ -974,28 +974,37 @@ def method_summary_lines(cell):
         entry["effectMultiple"]: entry
         for entry in cell["byEffectMultiple"]
     }
-    zero = by_multiplier[0.0]
-    one = by_multiplier[1.0]
+
+    if not by_multiplier:
+        return []
+
+    zero = by_multiplier.get(0.0, by_multiplier[min(by_multiplier)])
+    reference = by_multiplier.get(
+        1.0, by_multiplier[max(by_multiplier)]
+    )
+    reference_label = "1x" if 1.0 in by_multiplier else (
+        f"{reference['effectMultiple']:g}x"
+    )
     lines = []
 
     for name in [name for name in METHODS if name in zero["methods"]]:
         zero_method = zero["methods"][name]
-        one_method = one["methods"][name]
+        one_method = reference["methods"][name]
         line = (
             f"participants={cell['participantCount']} "
             f"sessions={cell['sessionsPerParticipant']} "
             f"trials={cell['trialsPerBlock']} {name} "
             f"p95_0x={format_rate(zero_method['p95ExcludesZero'], zero_method['p95ExcludesZeroStandardError'])} "
-            f"p95_1x={format_rate(one_method['p95ExcludesZero'], one_method['p95ExcludesZeroStandardError'])} "
+            f"p95_{reference_label}={format_rate(one_method['p95ExcludesZero'], one_method['p95ExcludesZeroStandardError'])} "
             f"eq_0x={format_rate(zero_method['pEquivalence'], zero_method['pEquivalenceStandardError'])} "
-            f"eq_1x={format_rate(one_method['pEquivalence'], one_method['pEquivalenceStandardError'])}"
+            f"eq_{reference_label}={format_rate(one_method['pEquivalence'], one_method['pEquivalenceStandardError'])}"
         )
 
         zero_signal = zero["participantCorrectSign"]
-        one_signal = one["participantCorrectSign"]
+        one_signal = reference["participantCorrectSign"]
 
         if zero_signal is not None:
-            for label, signal in (("0x", zero_signal), ("1x", one_signal)):
+            for label, signal in (("0x", zero_signal), (reference_label, one_signal)):
                 method = signal["byMethod"][name]
                 line += (
                     f" participantCorrectSign_{label}="
@@ -1032,6 +1041,30 @@ def parse_methods(value):
         )
 
     return tuple(name for name in METHODS if name in names)
+
+
+def parse_effect_multiples(value):
+    if value is None:
+        return EFFECT_MULTIPLIERS
+
+    try:
+        multiples = tuple(
+            float(item.strip()) for item in value.split(",") if item.strip()
+        )
+    except ValueError as error:
+        raise SystemExit(
+            "--effect-multiples must be a comma-separated list of numbers"
+        ) from error
+
+    if not multiples:
+        raise SystemExit("--effect-multiples must not be empty")
+
+    if any(not math.isfinite(x) or x < 0 for x in multiples):
+        raise SystemExit(
+            "--effect-multiples must be finite and non-negative"
+        )
+
+    return multiples
 
 
 def read_simulation_terms(config):
@@ -1119,9 +1152,17 @@ def main(argv=None):
         default=None,
         help="Defaults to the config's smallestEffectOfInterestThroughput.",
     )
+    parser.add_argument(
+        "--effect-multiples",
+        default=None,
+        help="Comma-separated planted effects as multiples of the smallest "
+        "effect. Defaults to " + ",".join(str(x) for x in EFFECT_MULTIPLIERS)
+        + ". Use this for a power curve at effects above the smallest effect.",
+    )
 
     args = parser.parse_args(argv)
     selected_methods = parse_methods(args.methods)
+    effect_multiples = parse_effect_multiples(args.effect_multiples)
 
     if args.seeds <= 0 or args.jobs <= 0:
         raise SystemExit("--seeds and --jobs must be positive")
@@ -1174,7 +1215,7 @@ def main(argv=None):
     for participant_count in participant_counts:
         for sessions_per_participant in session_counts:
             for trials_per_block in trial_counts:
-                for multiplier in EFFECT_MULTIPLIERS:
+                for multiplier in effect_multiples:
                     for index in range(args.seeds):
                         tasks.append(
                             (
@@ -1204,7 +1245,7 @@ def main(argv=None):
             for trials_per_block in trial_counts:
                 by_effect = []
 
-                for multiplier in EFFECT_MULTIPLIERS:
+                for multiplier in effect_multiples:
                     seed_runs = runs[position : position + args.seeds]
                     position += args.seeds
                     by_effect.append(
@@ -1248,7 +1289,7 @@ def main(argv=None):
         "bootstrapSeedBase": base_seed,
         "zeroEffectParticipantFraction": zero_effect_fraction,
         "smallestEffectOfInterestThroughput": smallest,
-        "effectMultipliers": list(EFFECT_MULTIPLIERS),
+        "effectMultipliers": list(effect_multiples),
         "noiseStandardDeviations": {
             "participant": noise[0],
             "session": noise[1],

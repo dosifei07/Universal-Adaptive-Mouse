@@ -363,7 +363,7 @@ public sealed class AnalysisScriptTests : IDisposable
     }
 
     [Fact]
-    public void PrimaryComparison_UsesTheRegisteredHierarchicalBootstrap()
+    public void PrimaryComparison_ReportsTheRegisteredSensitivityAnalyses()
     {
         using var report = Analyze("known_effect.json");
         var primary = report.RootElement
@@ -452,6 +452,46 @@ public sealed class AnalysisScriptTests : IDisposable
         Assert.Equal(
             2,
             nOfOne.GetProperty("confidenceInterval90").GetArrayLength());
+
+        Assert.Equal(
+            "sessions",
+            primary.GetProperty("decisionUnit").GetString());
+        Assert.Equal(
+            2,
+            primary.GetProperty("decisionInterval95").GetArrayLength());
+        Assert.Equal(
+            2,
+            primary.GetProperty("decisionInterval90").GetArrayLength());
+        Assert.Equal(
+            2,
+            primary.GetProperty("relativeDecisionInterval90").GetArrayLength());
+
+        var sensitivity = report.RootElement
+            .GetProperty("section9")
+            .GetProperty("sensitivityAnalyses");
+
+        Assert.True(
+            sensitivity.GetProperty("tInterval")
+                .GetProperty("governsConclusion")
+                .GetBoolean());
+        Assert.False(
+            sensitivity.GetProperty("bootstrap")
+                .GetProperty("governsConclusion")
+                .GetBoolean());
+        Assert.True(
+            sensitivity.GetProperty("bootstrap")
+                .GetProperty("descriptiveOnly")
+                .GetBoolean());
+        Assert.False(
+            sensitivity.GetProperty("permutation")
+                .GetProperty("governsConclusion")
+                .GetBoolean());
+        Assert.Equal(
+            "session-level t interval",
+            report.RootElement
+                .GetProperty("section9")
+                .GetProperty("conclusionInterval")
+                .GetString());
     }
 
     [Fact]
@@ -747,6 +787,107 @@ public sealed class AnalysisScriptTests : IDisposable
                 row.GetProperty("throughput").GetDouble(),
                 9);
         }
+    }
+
+    [Fact]
+    public async Task TwelveSessionExport_IsPairedAndAnalysedPerSession()
+    {
+        var database = Path.Combine(_directory, "twelve.db");
+        var blocksDirectory = Path.Combine(_directory, "twelve-blocks");
+        var start = new DateTime(2026, 11, 1, 9, 0, 0, DateTimeKind.Utc);
+        var adjusted = new LabGainSet
+        {
+            GlobalGain = 1.0,
+            DirectionalGains = Enumerable.Range(0, 8)
+                .ToDictionary(x => x, _ => 1.01),
+            SpeedGains = Enum.GetValues<SpeedBand>()
+                .ToDictionary(x => x, _ => 0.99)
+        };
+
+        await using (var store = new TrainingStore(database))
+        {
+            await store.InitializeAsync();
+
+            var rows = new List<TrainingObservation>();
+
+            for (var session = 1; session <= 12; session++)
+            {
+                var sessionId = $"1-experimental-{session}";
+
+                foreach (var condition in new[]
+                         {
+                             StudyCondition.A,
+                             StudyCondition.D
+                         })
+                {
+                    for (var trial = 0; trial < 96; trial++)
+                    {
+                        rows.Add(new TrainingObservation
+                        {
+                            SessionId = sessionId,
+                            GameId = "uam-lab",
+                            ScenarioId = "2d-flick-grid",
+                            ParticipantId = "1",
+                            TimestampUtc = start
+                                .AddDays(session - 1)
+                                .AddSeconds(trial),
+                            DirectionDegrees = (trial % 8) * 45.0,
+                            SpeedPixelsPerSecond = 650,
+                            SignedErrorRatio = 0.04 + (trial % 3) * 0.01,
+                            AcquisitionTimeMs = condition == StudyCondition.D
+                                ? 340 + (trial % 5) * 10
+                                : 400 + (trial % 5) * 10,
+                            Hit = trial % 4 != 0,
+                            MovementKind = MovementKind.Flick,
+                            Condition = condition,
+                            StudyPhase = StudyPhase.Experimental,
+                            BlockIndex = condition == StudyCondition.A ? 1 : 2,
+                            TrialIndex = trial,
+                            StudyId = StudyIds.UamV04,
+                            GainWindowMilliseconds = 40,
+                            TargetDistancePixels = 120 + (trial % 2) * 30,
+                            TargetDiameterPixels = 20,
+                            AppliedGains = condition == StudyCondition.D
+                                ? adjusted
+                                : null
+                        });
+                    }
+                }
+            }
+
+            await store.SaveObservationsAsync(rows);
+        }
+
+        var export = await ResearchApplication.ExportBlocksAsync(
+            database,
+            blocksDirectory);
+
+        Assert.Equal(24, export.Files.Count);
+        Assert.All(
+            Enumerable.Range(1, 12),
+            session => Assert.Contains(
+                export.Files,
+                path => Path.GetFileName(path).StartsWith(
+                    $"1-experimental-{session}-block-",
+                    StringComparison.Ordinal)));
+
+        using var report = AnalyzeFile(blocksDirectory, "twelve-report.json");
+        var primary = report.RootElement
+            .GetProperty("section9")
+            .GetProperty("primaryComparison");
+
+        Assert.Equal(12, primary.GetProperty("pairCount").GetInt32());
+        Assert.Equal(12, primary.GetProperty("sessionCount").GetInt32());
+        Assert.Equal(1, primary.GetProperty("participantCount").GetInt32());
+        Assert.Equal(
+            "sessions",
+            primary.GetProperty("decisionUnit").GetString());
+        Assert.Equal(
+            12,
+            primary.GetProperty("decisionUnitCount").GetInt32());
+        Assert.True(
+            primary.GetProperty("meanRelativeChange").GetDouble() > 0,
+            "The planted D speed-up should give a positive effect.");
     }
 
     public void Dispose()

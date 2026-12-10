@@ -216,6 +216,30 @@ public sealed class V04SessionAttemptTests : IDisposable
         study.Abort();
     }
 
+    [Fact]
+    public void ExperimentalSessionIds_CoverAllTwelveSessions()
+    {
+        for (var session = 1; session <= 12; session++)
+        {
+            var baseId = StudySessionIds.BaseSessionId(
+                Participant,
+                StudyPlanKind.Experimental,
+                session);
+
+            Assert.Equal($"{Participant}-experimental-{session}", baseId);
+            Assert.Equal(
+                1,
+                StudySessionIds.MatchAttempt(
+                    baseId, baseId, StudyPlanKind.Experimental));
+            Assert.Equal(
+                2,
+                StudySessionIds.MatchAttempt(
+                    $"{baseId}-attempt-2",
+                    baseId,
+                    StudyPlanKind.Experimental));
+        }
+    }
+
     private static void ClickAll(LabViewModel lab)
     {
         var total = lab.TargetCount;

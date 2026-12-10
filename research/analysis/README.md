@@ -52,18 +52,23 @@ fixture through `UAM.Research` and asserts those values match
 `UAM.Research.BlockMetrics` for every block.
 
 Section 9.2 is implemented exactly as registered: one paired session-level
-difference per session with scored A and D blocks, participants resampled then
-sessions within the sampled participant, `bootstrapIterations` draws from the
-fixed `bootstrapSeed`, and 95% and 90% percentile intervals from the same
-distribution. `meanRelativeChange` is the hierarchical absolute effect divided
-by the participant-weighted mean baseline throughput. The report also carries
-the per-participant distribution and the resampling parameters.
+difference per session with scored A and D blocks. For the registered N-of-1
+design the inferential interval is a **Student t interval on those session
+differences** (degrees of freedom = sessions − 1), and that interval governs the
+9.5 conclusion. An **exact two-sided sign-flip permutation** over the same
+session differences is reported beside it; with 12 sessions its smallest
+attainable two-sided p is 2/4096 ≈ 0.0005. The hierarchical bootstrap
+(participants resampled, then sessions within a sampled participant; N-of-1
+sessions, then trials within blocks) is still computed from
+`bootstrapIterations` draws with the fixed `bootstrapSeed`, but it is reported
+as **descriptive only** and never governs the conclusion. The report also
+carries the per-participant distribution and the resampling parameters.
 
 With one participant the script reports `nOfOne`: sessions are resampled, then
-trials within each sampled block, and the interval is labelled descriptive and
-anti-conservative rather than extended to other people. A linear mixed-effects
-model is not part of this stdlib-only script; if one is run it is a sensitivity
-analysis beside the registered primary result.
+trials within each sampled block, and the bootstrap interval is labelled
+descriptive and anti-conservative rather than extended to other people. A
+linear mixed-effects model is not part of this stdlib-only script; if one is
+run it is a sensitivity analysis beside the registered result.
 
 ## Synthetic fixtures
 
@@ -95,26 +100,28 @@ times the smallest effect of interest in the config.
 python3 research/analysis/simulate.py \
   --config research/analysis/config.example.json \
   --participants 1 \
-  --sessions-per-participant 4 \
+  --sessions-per-participant 12 \
   --trials-per-block 80 \
   --seeds 1000 \
-  --methods bootstrap \
+  --methods tInterval,permutation,bootstrap \
   --bootstrap-iterations 2000 \
   --jobs 12 \
   --output /tmp/v0.4-simulation.json
 ```
 
 This is the final pre-registration run for the registered N-of-1 design: one
-participant, four experimental sessions, 80 analysed trials per scored block
+participant, twelve experimental sessions, 80 analysed trials per scored block
 (96 planned trials minus the protocol's first-16 exclusion), five planted
-effects, 1000 seeds, and the registered primary bootstrap with B = 2,000. The
+effects, 1000 seeds, and the registered t interval plus the exact permutation
+and the descriptive bootstrap with B = 2,000. The
 noise terms in `config.example.json` are measured from the two pre-registration
 pilot calibration sessions; the note in that file records the estimator.
 
-Runtime, measured on the development machine (12 cores, `--jobs 12`): 1000
-seeds over this single N-of-1 cell take roughly **15–20 minutes**. Runtime
-scales linearly with `--seeds` and with the number of participant/session/trial
-cells. Retrospective power grids for larger N can still be run with the former
+Runtime, measured on the development machine (12 cores, `--jobs 12`): the
+t interval and permutation are cheap; 1000 seeds with the bootstrap at twelve
+sessions take roughly **45–60 minutes**. Runtime scales linearly with `--seeds`
+and with the number of participant/session/trial cells. Retrospective power
+grids for larger N can still be run with the former
 `--participants 1,6,12,24 --sessions-per-participant 4,8,12` axes, but they are
 not part of the registered plan.
 
@@ -125,6 +132,21 @@ small version of the command. The grid axes are `--participants` (default
 1,3,6,9,12), `--sessions-per-participant` (default 4,6,8,12) and
 `--trials-per-block` (default 48,96,192). Each cell records its
 `sessionsPerParticipant`.
+
+For a power curve at effects above the smallest effect, pass the planted
+effects explicitly as multiples of the smallest effect of interest. For
+example, 5% and 8% on a 3% smallest effect are 1.6667 and 2.6667:
+
+```bash
+python3 research/analysis/simulate.py \
+  --config research/analysis/config.example.json \
+  --participants 1 --sessions-per-participant 12 --trials-per-block 80 \
+  --seeds 1000 --methods tInterval,permutation \
+  --effect-multiples 0,1.6666667,2.6666667 \
+  --jobs 12 --output /tmp/v0.4-power-curve.json
+```
+
+`effectMultipliers` in the output records the grid actually used.
 
 The simulation terms are required config values with no defaults, and a missing
 value stops the run:
@@ -158,8 +180,9 @@ Each cell reports `byEffectMultiple`, one entry per planted effect with:
 Each cell also carries `methods` with the same three rates computed three ways
 on the same runs:
 
-- `bootstrap`: the registered hierarchical participant-then-session percentile
-  bootstrap (the top-level rates duplicate this method).
+- `bootstrap`: the hierarchical participant-then-session percentile
+  bootstrap. It is **descriptive only** in revision 5 and does not govern the
+  9.5 conclusion; the top-level rates duplicate this method.
 - `permutation`: the exact two-sided sign-flip test over participant means
   (sessions for N-of-1), enumerating every sign pattern; 95% and 90% intervals
   are shift intervals whose bounds are attainable order statistics of that
@@ -169,7 +192,8 @@ on the same runs:
   four sessions has 2/16 = 0.125 and never rejects at 95%.
 - `tInterval`: hierarchical t interval on the participant means (session-level
   t for one participant), using Student t critical values with a normal
-  approximation above 30 degrees of freedom.
+  approximation above 30 degrees of freedom. For the registered N-of-1 design
+  this is the inferential interval that governs the 9.5 conclusion.
 
 `--methods` takes a comma list from `bootstrap`, `permutation` and `tInterval`
 and defaults to `tInterval,permutation`. Each selected method produces identical

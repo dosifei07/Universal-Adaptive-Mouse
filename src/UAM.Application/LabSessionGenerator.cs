@@ -96,8 +96,8 @@ public sealed record LabPlannedBlock
 }
 
 /// <summary>
-/// One of a participant's four experimental sessions. Condition N is assigned
-/// to exactly one of them (protocol section 3.3).
+/// One of a participant's twelve experimental sessions. Condition N is
+/// assigned to exactly one of them (protocol section 3.3).
 /// </summary>
 public sealed record LabParticipantSessionPlan
 {
@@ -160,6 +160,12 @@ public sealed class LabSessionGenerator
     public const int CalibrationSessionCount = 2;
 
     /// <summary>
+    /// Protocol section 3.2 (revision 5): twelve experimental sessions, three
+    /// full cycles of the four Williams rows.
+    /// </summary>
+    public const int ExperimentalSessionCount = 12;
+
+    /// <summary>
     /// Salt for the calibration-session seed stream, so the two sessions get
     /// independent seeds without touching the experimental target streams.
     /// </summary>
@@ -172,32 +178,66 @@ public sealed class LabSessionGenerator
     private const long NegativeControlStreamSalt = 0x4E434E54524C0001L;
 
     /// <summary>
-    /// Separate salt for choosing which of a participant's four sessions runs
+    /// Separate salt for choosing which of a participant's twelve sessions runs
     /// the negative control, so that choice cannot disturb the row order.
     /// </summary>
     private const long NegativeControlSessionStreamSalt = 0x4E43534553530002L;
 
     /// <summary>
-    /// Assigns the four Williams rows to a participant's four experimental
-    /// sessions and picks exactly one session to include condition N. The
-    /// session choice comes from its own seeded stream, so it is independent
-    /// of the row order and of every target sequence (protocol section 3.4).
+    /// A stable per-participant seed for the session schedule. The desktop app
+    /// derives the row order and the condition-N session from this, not from
+    /// the per-session target seed, so all twelve sessions of a participant
+    /// share one schedule while their target sequences remain independent.
+    /// </summary>
+    public static long ParticipantScheduleSeed(string participantId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(participantId);
+
+        const ulong offset = 14695981039346656037UL;
+        const ulong prime = 1099511628211UL;
+        var hash = offset;
+
+        foreach (var value in System.Text.Encoding.UTF8.GetBytes(participantId))
+        {
+            hash ^= value;
+            hash *= prime;
+        }
+
+        return (long)(hash & 0x7FFFFFFFFFFFFFFFUL);
+    }
+
+    /// <summary>
+    /// Assigns the Williams rows to a participant's experimental sessions and
+    /// picks exactly one session to include condition N. The row order from
+    /// <see cref="LabLatinSquare.ShuffledRowOrder"/> is repeated in full cycles,
+    /// so twelve sessions are three complete balanced cycles. The session
+    /// choice comes from its own seeded stream, so it is independent of the row
+    /// order and of every target sequence (protocol section 3.4).
     /// </summary>
     public static IReadOnlyList<LabParticipantSessionPlan> PlanParticipantSessions(
-        long seed)
+        long seed,
+        int sessionCount = ExperimentalSessionCount)
     {
+        if (sessionCount < LabLatinSquare.Count)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(sessionCount),
+                $"An experimental schedule needs at least " +
+                $"{LabLatinSquare.Count} sessions.");
+        }
+
         var rows = LabLatinSquare.ShuffledRowOrder(seed);
 
         var stream = new SeededRandom(
             unchecked(seed ^ NegativeControlSessionStreamSalt));
 
-        var negativeSession = stream.NextInt(rows.Count) + 1;
+        var negativeSession = stream.NextInt(sessionCount) + 1;
 
-        return rows
-            .Select((row, index) => new LabParticipantSessionPlan
+        return Enumerable.Range(0, sessionCount)
+            .Select(index => new LabParticipantSessionPlan
             {
                 SessionNumber = index + 1,
-                LatinSquareRow = row,
+                LatinSquareRow = rows[index % rows.Count],
                 IncludesNegativeControl = index + 1 == negativeSession
             })
             .ToList();
