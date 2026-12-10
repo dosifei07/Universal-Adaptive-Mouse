@@ -75,8 +75,8 @@
                         <TextBlock Grid.Column="3" Classes="caption" Text="STARTED" FontWeight="SemiBold" />
                         <TextBlock Grid.Column="4" Classes="caption" Text="DURATION" FontWeight="SemiBold" />
                         <TextBlock Grid.Column="5" Classes="caption" Text="OBSERVATIONS" FontWeight="SemiBold" />
-                        <TextBlock Grid.Column="6" Classes="caption" Text="CHANGE IN ERROR" FontWeight="SemiBold" />
-                        <TextBlock Grid.Column="7" Classes="caption" Text="EXCLUSION" FontWeight="SemiBold" />
+                        <TextBlock Grid.Column="6" Classes="caption" Text="ERROR CHANGE" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Grid.Column="7" Classes="caption" Text="EXCLUSION" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                     </Grid>
 
                     <ItemsControl ItemsSource="{Binding Sessions}">

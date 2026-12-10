@@ -57,8 +57,17 @@
   one source: `Directory.Build.props`.
 - 893 automated tests: 89 engine, 24 CLI, 589 desktop, 135 research, 56 input.
 
-## Unreleased — Aimlabs replay training derivation
+## Unreleased — audit fixes and Aimlabs replay training derivation
 
+- Fixed a CLI/UI disagreement in the flat progress trend. `UAM.Cli progress`
+  now prints the same first-to-last error pair as History instead of a
+  slope-derived number, so both surfaces report the same movement.
+- Aim Analysis now names non-zero speed bands that are below the confidence
+  gate and the additional trials they need, not only bands with no movement.
+- Renamed the History error-change header and made the adjacent headers trim,
+  so they no longer overlap at the default window width.
+- The three changes came from the isolated [`v1.1` audit](v1.1-isolated-audit.md);
+  the suite is now 894 tests (590 desktop).
 - Added a removable `UAM.AimlabsExperimental` module behind the existing
   Experimental Mode + Aimlabs acknowledgement gate. It turns a local replay into
   a canonical `TrainingDocument` and imports it through the normal

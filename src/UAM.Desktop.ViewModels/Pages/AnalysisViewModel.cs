@@ -242,6 +242,25 @@ public sealed class AnalysisViewModel : PageViewModelBase
                 string.Join(", ", lowSectors) + ".");
         }
 
+        var lowBands = Enum.GetValues<SpeedBand>()
+            .Select(band => (
+                Band: band,
+                Count: model.SpeedEstimates
+                    .FirstOrDefault(x => x.Band == band)?.SampleCount ?? 0))
+            .Where(x => x.Count > 0 && x.Count < MinimumSamplesForConfidence)
+            .Select(x =>
+                $"{UamFormat.Band(x.Band)} {x.Count} of " +
+                $"{MinimumSamplesForConfidence} " +
+                $"({MinimumSamplesForConfidence - x.Count} more needed)")
+            .ToList();
+
+        if (lowBands.Count > 0)
+        {
+            parts.Add(
+                "Speeds below the confidence gate: " +
+                string.Join(", ", lowBands) + ".");
+        }
+
         var emptyBands = Enum.GetValues<SpeedBand>()
             .Where(band => model.SpeedEstimates
                 .FirstOrDefault(x => x.Band == band)?.SampleCount is null or 0)

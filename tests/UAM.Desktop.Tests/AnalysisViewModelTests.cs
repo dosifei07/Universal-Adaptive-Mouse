@@ -138,6 +138,42 @@ public sealed class AnalysisViewModelTests
     }
 
     [Fact]
+    public async Task SampleGaps_ReportLowButNonZeroSpeedBands()
+    {
+        var (vm, service) = Create();
+        var model = new PlayerModel
+        {
+            PlayerId = "player-001",
+            DirectionalEstimates = Enumerable.Range(0, 8)
+                .Select(sector => Samples.Direction(sector, 0.1))
+                .ToList(),
+            SpeedEstimates =
+            [
+                Samples.Speed(SpeedBand.Slow, 0.1, samples: 5),
+                Samples.Speed(SpeedBand.Medium, 0.1, samples: 15),
+                Samples.Speed(SpeedBand.Fast, 0.0, samples: 0)
+            ]
+        };
+
+        service.Handler = (_, _) => Task.FromResult(new AnalysisResult
+        {
+            GlobalModel = model,
+            GameModel = model,
+            GameId = "valorant",
+            TotalObservations = 20,
+            AcceptedCount = 20,
+            Rejections = [],
+            AvailableGames = ["valorant"]
+        });
+
+        await vm.RefreshAsync();
+
+        Assert.Contains("Slow 5 of 10 (5 more needed)", vm.ConfidenceGuidance);
+        Assert.DoesNotContain("Medium", vm.ConfidenceGuidance);
+        Assert.Contains("Fast", vm.ConfidenceGuidance);
+    }
+
+    [Fact]
     public async Task GenerateRecommendation_OnlyNavigatesToOptimization()
     {
         var (vm, _) = Create();

@@ -104,6 +104,7 @@ public sealed class ProgressCommandTests : IDisposable
 
         Assert.Equal(0, exit);
         Assert.Contains("Trend: flat", output);
+        Assert.Contains("0.1000 -> 0.0900 across 3 sessions", output);
         Assert.Contains("smaller than the spread, so it is noise", output);
         Assert.DoesNotContain("Error:", output);
     }

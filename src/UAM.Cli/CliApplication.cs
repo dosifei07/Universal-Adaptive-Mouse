@@ -1096,13 +1096,16 @@ internal static class CliApplication
                 TrendDirection.GettingWorse => "getting worse",
                 _ => "flat"
             }}");
-        // A flat trend reports the move against the spread. A percentage from
-        // the first to the last session would contradict the slope here.
+        // A flat trend reports the move against the spread. Keep the same
+        // first-to-last error pair the History page shows, so the CLI and the
+        // desktop cannot disagree on the numbers.
         if (trend.IsFlat)
         {
             Console.WriteLine(
-                $"  Change: {Math.Abs(trend.ChangeAcrossSessions):0.0000} from the first to the last session, " +
-                "smaller than the spread, so it is noise.");
+                $"  Change: {trend.FirstError:0.0000} -> " +
+                $"{trend.LastError:0.0000} across " +
+                $"{trend.SessionCount} sessions, smaller than the spread, " +
+                "so it is noise.");
         }
         else
         {
