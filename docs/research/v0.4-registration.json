@@ -1,11 +1,11 @@
 {
   "studyId": "uam-v0.4",
-  "registeredAtUtc": "2026-12-08T22:12:00Z",
-  "registrationCommit": "21f0a8a7e22108b2719ad13868ec46562e22cdda",
-  "protocolSha256": "76be43cb5c12b1ca15f35834e33ba398e778bb35cb870bb82f09ca69197c35e7",
+  "registeredAtUtc": "2026-12-10T21:25:14Z",
+  "registrationCommit": "fe55f192b9d971b4549f9c2cb952b0527e11a5d0",
+  "protocolSha256": "4654f3d383a4094c1a90bc7540246738499e601af95569f960ebc3b4519b936d",
   "thresholdsSha256": "90d36a4578c1a020351e92bae30c3a54a7f4a3d32a8dee81444746dc0e1c69eb",
-  "analysisScriptSha256": "9b469472843f2726c931b295cea94e4f3e31cbfbe21c02a5f094a84a5cb584e8",
-  "analysisConfigSha256": "8135873885d39145f63cdff397efef31a17fcee5d1db09189f355a60d7285f96",
+  "analysisScriptSha256": "4f74227f99932e74388bfe631d46913d3c1f3be81f968090cc89fc6733c7f4f8",
+  "analysisConfigSha256": "d974827a275920f1e7a9cb86ec201d3c88719958f98dcfbd7c55973c38f74b23",
   "fixturesSha256": {
     "research/analysis/fixtures/known_effect.json": "0bd122659af818471a038104d040dce4e66d3a611cd0a3506c1e99a3bd80bef0",
     "research/analysis/fixtures/zero_effect.json": "e56c7dd0d549ff2c47e782e4bb9bc5a4a99856006f6ad44ddeb378ee1d4eac12",
