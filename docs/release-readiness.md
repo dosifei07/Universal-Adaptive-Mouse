@@ -25,8 +25,9 @@ Three gates remain open and cannot be fixed by feature code:
 
 - no licence file exists (G4), so redistribution terms are undefined — this is
   the most significant open gate now that binaries are downloadable;
-- no CI pipeline runs the build or the tests (G5), so the verification in this
-  document is a local transcript nobody else can reproduce;
+- the CI pipeline that runs the build and the tests exists but has not run yet
+  (G5), so the verification in this document stays a local transcript until the
+  first green `windows-latest` run;
 - the database still has no migration contract beyond "additive, best effort"
   (G3).
 
@@ -164,7 +165,7 @@ much a green test run proves about the user-facing surface.
 | Versioning | Version `1.0.0` is now defined in `Directory.Build.props` (`Version`, `AssemblyVersion`, `FileVersion`), the CLI banner reads `UAM v1.0`, and `app.manifest` already carried `1.0.0.0`. Remaining: no git tag, no `<InformationalVersion>`, and the `UAM.Research` banner still hardcodes `v0.4`. | should-fix |
 | Release notes | `docs/release-notes.md` now has a proper `v1.0` section covering Experimental Mode, the input layer and the replay research, plus an `Unreleased` section for the dashboard bias map. | pass |
 | Licensing | No `LICENSE`/`COPYING` file. Binaries or source cannot be distributed without one. | blocker |
-| CI | No workflow of any kind (`.github/` is absent). The verification in this document exists only as a local transcript. | blocker |
+| CI | `.github/workflows/build.yml` now restores, builds and tests `UAM.slnx` on `ubuntu-latest` and `windows-latest` for every push and pull request. It has not run yet, so the verification in this document is still a local transcript until the first green run. | blocker until the first green run |
 | Migration strategy | `EnsureCreated` plus additive `CREATE TABLE IF NOT EXISTS`/column statements. Covered by `VersionThreeDatabase_OpensAndReceivesAdditiveColumns` and `LegacyObservationsWithoutExclusionColumn_KeepOldRowsAndAdmitATag`, so the v0.3 → current opening path is tested. There is no schema-version row, no down-migration, no backup/restore story and no formal EF migrations. Fine while the tool is single-user and local; not fine for a stable release that promises upgrade safety. | blocker |
 | Packaging | Two self-contained artifacts are now built and published (see [Published v1.0.0 artifacts](#published-v100-artifacts)): a Windows x64 single-file `.exe` and a Debian `amd64` `.deb` with launcher, desktop entry and icon. Still absent: code signing, an auto-update channel, any macOS artifact, any package for the CLI or research tools, and any publish script in version control — the packaging tree lives under the git-ignored `artifacts/`, so the exact binaries cannot be rebuilt from a clone without repeating the documented commands. | note (partly closed) |
 | Clean installation | Verified on the pre-v1.0 tree: a fresh clone built and its committed tests passed (619/619) with no local state beyond the SDK. The v1.0 commit's verification records 644 passing at `0544752`; a fresh clone of that commit was not re-run for this refresh. | pass (not re-run at v1.0) |
@@ -192,10 +193,12 @@ what the verdict above asks a reader to weigh.
   distributed from the public release with no `LICENSE`/`COPYING` file, so the
   terms under which anyone may use, copy or redistribute them are undefined.
   Add the licence before promoting the release further.
-- **G5 — CI. OPEN.** No `.github/` exists. Add a build + `dotnet test
-  UAM.slnx` job so the verification in this document is reproducible by someone
-  else, and, if the binaries should be reproducible too, a tagged release job
-  that runs the publish and packaging commands recorded above.
+- **G5 — CI. PARTLY CLOSED.** `.github/workflows/build.yml` adds a build +
+  `dotnet test UAM.slnx` job on Ubuntu and Windows, so the verification here can
+  be reproduced by someone else, and a Windows runner exercises
+  `UAM.Input.Windows` and its tests. It has not run yet: keep this gate open
+  until a `windows-latest` run is green. A tagged release job that runs the
+  publish and packaging commands above is still absent.
 - **G6 — data hygiene at tag time. CLOSED for `v1.0.0`.** `uam.db`,
   `uam.db-shm`, `uam.db-wal`, `docs/research/v0.4-pilot-gains.json` and
   `imports/*.json` are all git-ignored and untracked, and the tagged tree

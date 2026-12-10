@@ -6,12 +6,15 @@ namespace UAM.Desktop.ViewModels;
 /// <summary>One stored training session in the history table.</summary>
 public sealed class SessionRowViewModel
 {
-    public SessionRowViewModel(TrainingSessionSummary session)
+    public SessionRowViewModel(
+        TrainingSessionSummary session,
+        double? errorChangeRatio = null)
     {
         ArgumentNullException.ThrowIfNull(session);
 
         Session = session;
         Duration = session.LastObservationUtc - session.FirstObservationUtc;
+        ErrorChangeRatio = errorChangeRatio;
     }
 
     public TrainingSessionSummary Session { get; }
@@ -39,6 +42,18 @@ public sealed class SessionRowViewModel
     public int ExcludedObservationCount => Session.ExcludedObservationCount;
 
     public bool IsExcluded => Session.IsExcluded;
+
+    /// <summary>
+    /// Change of the mean absolute error against the session before it. Null
+    /// when the session is the first one or has no scored trial.
+    /// </summary>
+    public double? ErrorChangeRatio { get; }
+
+    public bool HasErrorChangeRatio => ErrorChangeRatio is not null;
+
+    public string ErrorChangeText => ErrorChangeRatio is { } ratio
+        ? UamFormat.Delta(ratio)
+        : "—";
 
     public string ExclusionStatusText => Session.IsExcluded
         ? "Excluded"

@@ -12,6 +12,15 @@ internal static class NativeMethods
     internal const int WhMouseLl = 14;
     internal const int WmMouseMove = 0x0200;
     internal const int WmQuit = 0x0012;
+    internal const int WmHotkey = 0x0312;
+
+    internal const uint ModControl = 0x0002;
+    internal const uint ModShift = 0x0004;
+    internal const uint ModNoRepeat = 0x4000;
+
+    internal const uint VkX = 0x58;
+
+    internal const int PanicHotkeyId = 0x5541;
 
     internal const uint LlmhfInjected = 0x00000001;
     internal const uint LlmhfLowerIlInjected = 0x00000002;
@@ -100,6 +109,16 @@ internal static class NativeMethods
 
     [DllImport("user32.dll", SetLastError = true)]
     internal static extern bool GetCursorPos(out Point point);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern bool RegisterHotKey(
+        nint hWnd,
+        int id,
+        uint fsModifiers,
+        uint vk);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern bool UnregisterHotKey(nint hWnd, int id);
 
     [DllImport("user32.dll")]
     internal static extern nint GetForegroundWindow();

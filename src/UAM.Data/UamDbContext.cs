@@ -21,6 +21,9 @@ public sealed class UamDbContext : DbContext
     public DbSet<ApprovedProfileEntity> ApprovedProfiles =>
         Set<ApprovedProfileEntity>();
 
+    public DbSet<ProfileRevisionEntity> ProfileRevisions =>
+        Set<ProfileRevisionEntity>();
+
     public DbSet<ImportRecordEntity> ImportRecords =>
         Set<ImportRecordEntity>();
 
@@ -79,6 +82,18 @@ public sealed class UamDbContext : DbContext
         approvedProfile.Property(x => x.ApprovedBy).HasMaxLength(200);
         approvedProfile.HasIndex(x => x.GameId);
         approvedProfile.HasIndex(x => x.ApprovedAtUtc);
+
+        var profileRevision = modelBuilder.Entity<ProfileRevisionEntity>();
+        profileRevision.ToTable("ProfileRevisions");
+        profileRevision.HasKey(x => x.Id);
+        profileRevision.Property(x => x.Id).HasMaxLength(64);
+        profileRevision.Property(x => x.GameId).HasMaxLength(200);
+        profileRevision.Property(x => x.SourceProfileId).HasMaxLength(64);
+        profileRevision.Property(x => x.RecommendationId).HasMaxLength(64);
+        profileRevision.Property(x => x.Actor).HasMaxLength(200);
+        profileRevision.Property(x => x.Reason).HasMaxLength(100);
+        profileRevision.HasIndex(x => x.GameId);
+        profileRevision.HasIndex(x => x.CreatedAtUtc);
 
         var importRecord = modelBuilder.Entity<ImportRecordEntity>();
         importRecord.ToTable("ImportRecords");

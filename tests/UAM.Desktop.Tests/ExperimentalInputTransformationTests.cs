@@ -211,6 +211,23 @@ public sealed class ExperimentalInputTransformationTests : IDisposable
 
         public long PassedThroughEvents => 0;
 
+        public InputTransformationDiagnostics Diagnostics => new()
+        {
+            BoundaryMatched = false,
+            GainModeDescription = InputTransformationRequest.SimpleGainModeDescription,
+            IsBypassed = false,
+            TransformedEvents = 0,
+            PassedThroughEvents = 0
+        };
+
+        public void Panic()
+        {
+        }
+
+        public void Resume()
+        {
+        }
+
         public ValueTask DisposeAsync()
         {
             IsActive = false;

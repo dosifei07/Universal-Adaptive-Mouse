@@ -1,5 +1,6 @@
 using UAM.Application;
 using UAM.Core.Models;
+using UAM.Core.Serialization;
 using UAM.Desktop.ViewModels;
 using UAM.Desktop.Shared.Navigation;
 
@@ -150,7 +151,15 @@ internal sealed class FakeProfileService : IProfileService
 
     public List<(string GameId, string Path)> ExportCalls { get; } = [];
 
+    public List<ProfileExportFormat> ExportFormats { get; } = [];
+
     public List<(string GameId, GameProfile Profile)> SaveCalls { get; } = [];
+
+    public List<ProfileRevision> Revisions { get; } = [];
+
+    public List<(string GameId, string RevisionId)> RestoreCalls { get; } = [];
+
+    public List<(string Source, string Target)> CloneCalls { get; } = [];
 
     public Task<IReadOnlyList<ApprovedProfile>> GetProfilesAsync(
         CancellationToken cancellationToken = default)
@@ -199,12 +208,77 @@ internal sealed class FakeProfileService : IProfileService
         return Task.FromResult(saved);
     }
 
+    public Task<IReadOnlyList<ProfileRevision>> GetRevisionsAsync(
+        string gameId,
+        CancellationToken cancellationToken = default)
+    {
+        IReadOnlyList<ProfileRevision> result = Revisions
+            .Where(x => x.GameId == gameId)
+            .OrderByDescending(x => x.CreatedAtUtc)
+            .ToList();
+
+        return Task.FromResult(result);
+    }
+
+    public Task<ApprovedProfile> RestoreRevisionAsync(
+        string gameId,
+        string revisionId,
+        CancellationToken cancellationToken = default)
+    {
+        RestoreCalls.Add((gameId, revisionId));
+
+        var revision = Revisions.FirstOrDefault(x => x.Id == revisionId)
+            ?? throw new KeyNotFoundException(revisionId);
+
+        var restored = new ApprovedProfile
+        {
+            Id = "prf_restored_" + RestoreCalls.Count,
+            GameId = gameId,
+            RecommendationId = revision.RecommendationId ?? string.Empty,
+            Profile = revision.Profile,
+            ApprovedAtUtc = Samples.Now.AddMinutes(RestoreCalls.Count),
+            IsManuallyEdited = revision.IsManuallyEdited,
+            GainBasis = revision.GainBasis
+        };
+
+        Items.Add(restored);
+        return Task.FromResult(restored);
+    }
+
+    public Task<ApprovedProfile> CloneProfileAsync(
+        string sourceGameId,
+        string newGameId,
+        CancellationToken cancellationToken = default)
+    {
+        CloneCalls.Add((sourceGameId, newGameId));
+
+        var source = Items.FirstOrDefault(x => x.GameId == sourceGameId)
+            ?? throw new InvalidOperationException(
+                $"No approved profile exists for '{sourceGameId}'.");
+
+        var cloned = new ApprovedProfile
+        {
+            Id = "prf_clone_" + CloneCalls.Count,
+            GameId = newGameId,
+            RecommendationId = source.RecommendationId,
+            Profile = source.Profile with { GameId = newGameId },
+            ApprovedAtUtc = Samples.Now.AddMinutes(CloneCalls.Count),
+            IsManuallyEdited = true,
+            GainBasis = source.GainBasis
+        };
+
+        Items.Add(cloned);
+        return Task.FromResult(cloned);
+    }
+
     public Task<string> ExportAsync(
         string gameId,
         string destinationPath,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        ProfileExportFormat format = ProfileExportFormat.Json)
     {
         ExportCalls.Add((gameId, destinationPath));
+        ExportFormats.Add(format);
 
         return ExportFailure is not null
             ? Task.FromException<string>(ExportFailure)

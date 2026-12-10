@@ -47,6 +47,7 @@ internal static class AppComposition
         var analysisService = new AnalysisService(storeFactory, options);
         var dashboardService = new DashboardService(storeFactory, options);
         var historyService = new HistoryService(storeFactory);
+        var progressService = new ProgressService(storeFactory);
         var optimizationService = new OptimizationService(
             storeFactory,
             analysisService,
@@ -83,9 +84,12 @@ internal static class AppComposition
         [
             new DashboardViewModel(dashboardService),
             new AnalysisViewModel(analysisService),
-            new OptimizationViewModel(optimizationService, analysisService),
+            new OptimizationViewModel(
+                optimizationService,
+                analysisService,
+                profileService),
             new ProfilesViewModel(profileService),
-            new HistoryViewModel(historyService),
+            new HistoryViewModel(historyService, progressService),
             new IntegrationsViewModel(
                 labService,
                 healthService,
@@ -105,7 +109,9 @@ internal static class AppComposition
                 new ExperimentalInputTransformationService(
                     experimentalMode,
                     new WindowsInputTransformationAdapter()),
-                activityGuard: activityGuard)
+                activityGuard: activityGuard,
+                diagnostics: new DiagnosticBundleService(),
+                profiles: profileService)
         ]);
 
         return new DesktopComposition(main, watcher);

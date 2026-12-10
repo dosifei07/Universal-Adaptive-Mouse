@@ -62,6 +62,55 @@
                         <TextBlock Classes="muted" TextWrapping="Wrap"
                                    Text="{Binding SelectedRecommendation.Reason}" />
 
+                        <!--
+                            The before/after view: what the approved profile
+                            carries today, what this recommendation would store,
+                            and the size of each change.
+                        -->
+                        <StackPanel Spacing="6" IsVisible="{Binding HasDiff}">
+                            <TextBlock Classes="section" Text="DIFF VS APPROVED" />
+                            <TextBlock Classes="caption" TextWrapping="Wrap"
+                                       Text="{Binding DiffBaselineText}" />
+                            <Grid ColumnDefinitions="160,110,110,90">
+                                <TextBlock Classes="caption" Text="DIRECTION" />
+                                <TextBlock Grid.Column="1" Classes="caption" Text="BEFORE" />
+                                <TextBlock Grid.Column="2" Classes="caption" Text="AFTER" />
+                                <TextBlock Grid.Column="3" Classes="caption" Text="CHANGE" />
+                            </Grid>
+                            <ItemsControl ItemsSource="{Binding DirectionalDiffs}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid ColumnDefinitions="160,110,110,90" Margin="0,2">
+                                            <TextBlock Text="{Binding Label}" />
+                                            <TextBlock Grid.Column="1" Text="{Binding BeforeText}" />
+                                            <TextBlock Grid.Column="2" Text="{Binding AfterText}" />
+                                            <TextBlock Grid.Column="3" Classes="muted"
+                                                       Text="{Binding ChangeText}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock Classes="caption" Text="SPEED BAND" />
+                            <ItemsControl ItemsSource="{Binding SpeedDiffs}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid ColumnDefinitions="160,110,110,90" Margin="0,2">
+                                            <TextBlock Text="{Binding Label}" />
+                                            <TextBlock Grid.Column="1" Text="{Binding BeforeText}" />
+                                            <TextBlock Grid.Column="2" Text="{Binding AfterText}" />
+                                            <TextBlock Grid.Column="3" Classes="muted"
+                                                       Text="{Binding ChangeText}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock Classes="muted" TextWrapping="Wrap"
+                                       Text="{Binding DiffSummary}" />
+                            <TextBlock Classes="warning" TextWrapping="Wrap"
+                                       IsVisible="{Binding HasSanityWarning}"
+                                       Text="{Binding SanityWarning}" />
+                        </StackPanel>
+
                         <Grid ColumnDefinitions="*,Auto">
                             <TextBlock Classes="section" Text="PROPOSED DIRECTIONAL GAINS"
                                        VerticalAlignment="Center" />

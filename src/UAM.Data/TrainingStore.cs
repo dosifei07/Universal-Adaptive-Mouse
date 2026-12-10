@@ -134,6 +134,20 @@ public sealed class TrainingStore : IAsyncDisposable
             "LastImportedAtUtc" TEXT NOT NULL,
             "ImportCount" INTEGER NOT NULL
         );
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS "ProfileRevisions" (
+            "Id" TEXT NOT NULL CONSTRAINT "PK_ProfileRevisions" PRIMARY KEY,
+            "GameId" TEXT NOT NULL,
+            "ProfileJson" TEXT NOT NULL,
+            "SourceProfileId" TEXT NULL,
+            "RecommendationId" TEXT NULL,
+            "CreatedAtUtc" TEXT NOT NULL,
+            "Actor" TEXT NOT NULL,
+            "Reason" TEXT NOT NULL,
+            "IsManuallyEdited" INTEGER NOT NULL DEFAULT 0,
+            "GainBasis" INTEGER NOT NULL DEFAULT 0
+        );
         """
     ];
 
@@ -206,6 +220,14 @@ public sealed class TrainingStore : IAsyncDisposable
         CREATE INDEX IF NOT EXISTS
             "IX_TrainingObservations_SessionId_BlockIndex"
             ON "TrainingObservations" ("SessionId", "BlockIndex");
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS "IX_ProfileRevisions_GameId"
+            ON "ProfileRevisions" ("GameId");
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS "IX_ProfileRevisions_CreatedAtUtc"
+            ON "ProfileRevisions" ("CreatedAtUtc");
         """
     ];
 
@@ -943,6 +965,33 @@ public sealed class TrainingStore : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(profile);
 
+        // A new approved profile replaces the previous one for this game. Keep
+        // the replaced copy first, so a bad tweak can be reverted. This is the
+        // only write path to ApprovedProfiles, so no caller can skip the
+        // snapshot.
+        var previous = await _db.ApprovedProfiles
+            .AsNoTracking()
+            .Where(x => x.GameId == profile.GameId)
+            .OrderByDescending(x => x.ApprovedAtUtc)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (previous is not null)
+        {
+            _db.ProfileRevisions.Add(new ProfileRevisionEntity
+            {
+                Id = $"rev_{Guid.NewGuid():N}",
+                GameId = previous.GameId,
+                ProfileJson = previous.ProfileJson,
+                SourceProfileId = previous.Id,
+                RecommendationId = previous.RecommendationId,
+                CreatedAtUtc = DateTime.UtcNow,
+                Actor = previous.ApprovedBy,
+                Reason = ProfileRevisionReasons.Superseded,
+                IsManuallyEdited = previous.IsManuallyEdited,
+                GainBasis = previous.GainBasis
+            });
+        }
+
         _db.ApprovedProfiles.Add(new ApprovedProfileEntity
         {
             Id = profile.Id,
@@ -967,6 +1016,34 @@ public sealed class TrainingStore : IAsyncDisposable
             .ToListAsync(cancellationToken);
 
         return entities.Select(ToDomain).ToList();
+    }
+
+    public async Task<IReadOnlyList<ProfileRevision>> GetProfileRevisionsAsync(
+        string gameId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(gameId);
+
+        var entities = await _db.ProfileRevisions
+            .AsNoTracking()
+            .Where(x => x.GameId == gameId)
+            .OrderByDescending(x => x.CreatedAtUtc)
+            .ToListAsync(cancellationToken);
+
+        return entities.Select(ToDomain).ToList();
+    }
+
+    public async Task<ProfileRevision?> GetProfileRevisionAsync(
+        string id,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
+        var entity = await _db.ProfileRevisions
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+
+        return entity is null ? null : ToDomain(entity);
     }
 
     public async Task<ApprovedProfile?> GetApprovedProfileAsync(
@@ -1160,6 +1237,23 @@ public sealed class TrainingStore : IAsyncDisposable
             Profile = ProfileJson.Deserialize(entity.ProfileJson),
             ApprovedBy = entity.ApprovedBy,
             ApprovedAtUtc = entity.ApprovedAtUtc,
+            IsManuallyEdited = entity.IsManuallyEdited,
+            GainBasis = entity.GainBasis
+        };
+    }
+
+    private static ProfileRevision ToDomain(ProfileRevisionEntity entity)
+    {
+        return new ProfileRevision
+        {
+            Id = entity.Id,
+            GameId = entity.GameId,
+            Profile = ProfileJson.Deserialize(entity.ProfileJson),
+            SourceProfileId = entity.SourceProfileId,
+            RecommendationId = entity.RecommendationId,
+            CreatedAtUtc = entity.CreatedAtUtc,
+            Actor = entity.Actor,
+            Reason = entity.Reason,
             IsManuallyEdited = entity.IsManuallyEdited,
             GainBasis = entity.GainBasis
         };

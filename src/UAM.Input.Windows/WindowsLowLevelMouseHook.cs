@@ -9,7 +9,11 @@ namespace UAM.Input.Windows;
 /// </summary>
 internal sealed class WindowsLowLevelMouseHook : IDisposable
 {
+    /// <summary>The global keyboard shortcut that restores 1.0x.</summary>
+    public const string PanicHotkeyText = "Ctrl+Shift+X";
+
     private readonly Func<int, int, bool, bool> _onMove;
+    private readonly Action? _onPanic;
     private readonly NativeMethods.LowLevelMouseProc _callback;
     private readonly TaskCompletionSource<Exception?> _ready =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -17,20 +21,32 @@ internal sealed class WindowsLowLevelMouseHook : IDisposable
     private Thread? _thread;
     private nint _hook;
     private uint _threadId;
+    private volatile bool _panicHotkeyRegistered;
     private bool _disposed;
 
     /// <param name="onMove">
     /// Called with the event's screen coordinates and whether the event was
     /// injected. Returns true to swallow the event.
     /// </param>
-    public WindowsLowLevelMouseHook(Func<int, int, bool, bool> onMove)
+    /// <param name="onPanic">
+    /// Called on the hook thread when the global panic hotkey is pressed. A
+    /// hook that cannot register the hotkey stays usable; the caller offers a
+    /// button as well.
+    /// </param>
+    public WindowsLowLevelMouseHook(
+        Func<int, int, bool, bool> onMove,
+        Action? onPanic = null)
     {
         _onMove = onMove ?? throw new ArgumentNullException(nameof(onMove));
+        _onPanic = onPanic;
 
         // Held in a field so the delegate cannot be collected while Windows
         // still calls it.
         _callback = Callback;
     }
+
+    /// <summary>True when the global panic hotkey was accepted by Windows.</summary>
+    public bool PanicHotkeyRegistered => _panicHotkeyRegistered;
 
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {
@@ -73,6 +89,12 @@ internal sealed class WindowsLowLevelMouseHook : IDisposable
         {
             NativeMethods.UnhookWindowsHookEx(_hook);
             _hook = 0;
+        }
+
+        if (_panicHotkeyRegistered)
+        {
+            NativeMethods.UnregisterHotKey(0, NativeMethods.PanicHotkeyId);
+            _panicHotkeyRegistered = false;
         }
 
         if (_threadId != 0)
@@ -119,12 +141,40 @@ internal sealed class WindowsLowLevelMouseHook : IDisposable
                 return;
             }
 
+            // The panic hotkey is registered on this thread so its WM_HOTKEY
+            // arrives in the loop below. A refused registration is not fatal:
+            // the status readout says so and the UI keeps its button.
+            _panicHotkeyRegistered = NativeMethods.RegisterHotKey(
+                0,
+                NativeMethods.PanicHotkeyId,
+                NativeMethods.ModControl |
+                NativeMethods.ModShift |
+                NativeMethods.ModNoRepeat,
+                NativeMethods.VkX);
+
             _ready.TrySetResult(null);
 
             // The hook is delivered through this thread's message queue, so
             // the loop must keep pumping until the session ends.
-            while (NativeMethods.GetMessageW(out var message, 0, 0, 0) > 0)
+            while (true)
             {
+                var result = NativeMethods.GetMessageW(out var message, 0, 0, 0);
+
+                if (result <= 0)
+                {
+                    break;
+                }
+
+                if (message.Message == NativeMethods.WmHotkey)
+                {
+                    if (message.WParam == NativeMethods.PanicHotkeyId)
+                    {
+                        _onPanic?.Invoke();
+                    }
+
+                    continue;
+                }
+
                 NativeMethods.TranslateMessage(ref message);
                 NativeMethods.DispatchMessageW(ref message);
             }

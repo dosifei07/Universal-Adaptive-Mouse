@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using UAM.Application;
 using UAM.Core.Models;
+using UAM.Core.Serialization;
 using UAM.Desktop.Shared.Formatting;
 using UAM.Desktop.Shared.Mvvm;
 using UAM.Desktop.Shared.Navigation;
@@ -26,6 +27,10 @@ public sealed class ProfilesViewModel : PageViewModelBase
     private SpeedBand[] _speedKeys = [];
     private string _exportPath = string.Empty;
     private string? _statusMessage;
+    private IReadOnlyList<ProfileRevisionItemViewModel> _revisions = [];
+    private ProfileRevisionItemViewModel? _selectedRevision;
+    private string _cloneGameId = string.Empty;
+    private ProfileExportFormatOption _selectedExportFormat;
 
     public ProfilesViewModel(IProfileService service, string? exportDirectory = null)
         : base(PageKey.Profiles)
@@ -35,13 +40,20 @@ public sealed class ProfilesViewModel : PageViewModelBase
             ? Path.GetFullPath("exports")
             : exportDirectory;
 
+        _selectedExportFormat = ExportFormats[0];
+
         RefreshCommand = new AsyncRelayCommand(() => RefreshAsync(), () => !IsBusy && !IsEditing);
         BeginEditCommand = new RelayCommand(BeginEdit, () => CanBeginEdit);
         SaveEditCommand = new AsyncRelayCommand(() => SaveEditAsync(), () => CanSaveEdit);
         DiscardEditCommand = new RelayCommand(DiscardEdit, () => IsEditing);
         ExportCommand = new AsyncRelayCommand(() => ExportAsync(), () => CanExport);
+        CloneCommand = new AsyncRelayCommand(() => CloneAsync(), () => CanClone);
+        RevertRevisionCommand = new AsyncRelayCommand(
+            () => RevertRevisionAsync(),
+            () => CanRevertRevision);
         ViewOptimizationCommand = new RelayCommand(
             () => RequestNavigation(PageKey.Optimization));
+
     }
 
     public AsyncRelayCommand RefreshCommand { get; }
@@ -54,7 +66,71 @@ public sealed class ProfilesViewModel : PageViewModelBase
 
     public AsyncRelayCommand ExportCommand { get; }
 
+    /// <summary>Copies the selected profile to a new game id.</summary>
+    public AsyncRelayCommand CloneCommand { get; }
+
+    /// <summary>Restores a saved copy of an earlier approved profile.</summary>
+    public AsyncRelayCommand RevertRevisionCommand { get; }
+
     public RelayCommand ViewOptimizationCommand { get; }
+
+    /// <summary>The readable formats a profile can be exported to.</summary>
+    public IReadOnlyList<ProfileExportFormatOption> ExportFormats { get; } =
+    [
+        new(ProfileExportFormat.Json, "JSON"),
+        new(ProfileExportFormat.Toml, "TOML"),
+        new(ProfileExportFormat.Ini, "INI")
+    ];
+
+    /// <summary>Saved copies of earlier approved profiles, newest first.</summary>
+    public IReadOnlyList<ProfileRevisionItemViewModel> Revisions => _revisions;
+
+    public bool HasRevisions => _revisions.Count > 0;
+
+    public ProfileRevisionItemViewModel? SelectedRevision
+    {
+        get => _selectedRevision;
+        set
+        {
+            if (SetProperty(ref _selectedRevision, value))
+            {
+                OnPropertyChanged(nameof(CanRevertRevision));
+                RevertRevisionCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    /// <summary>The game id a clone will be saved under.</summary>
+    public string CloneGameId
+    {
+        get => _cloneGameId;
+        set
+        {
+            if (SetProperty(ref _cloneGameId, value ?? string.Empty))
+            {
+                OnPropertyChanged(nameof(CanClone));
+                CloneCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public ProfileExportFormatOption SelectedExportFormat
+    {
+        get => _selectedExportFormat;
+        set
+        {
+            var option = value ?? ExportFormats[0];
+
+            if (ReferenceEquals(option, _selectedExportFormat))
+            {
+                return;
+            }
+
+            _selectedExportFormat = option;
+            OnPropertyChanged(nameof(SelectedExportFormat));
+            ResetExportPath();
+        }
+    }
 
     /// <summary>The latest approved profile for each game.</summary>
     public ObservableCollection<ProfileItemViewModel> Profiles { get; } = [];
@@ -83,9 +159,11 @@ public sealed class ProfilesViewModel : PageViewModelBase
 
             _selected = value;
             ResetExportPath();
+            SelectedRevision = null;
             OnPropertyChanged(nameof(SelectedProfile));
             OnPropertyChanged(nameof(HasSelection));
             UpdateCommands();
+            _ = LoadRevisionsAsync();
         }
     }
 
@@ -176,6 +254,111 @@ public sealed class ProfilesViewModel : PageViewModelBase
     public bool CanExport =>
         !IsBusy && !_isEditing && _selected is not null &&
         !string.IsNullOrWhiteSpace(_exportPath);
+
+    public bool CanClone =>
+        !IsBusy && !_isEditing && _selected is not null &&
+        !string.IsNullOrWhiteSpace(_cloneGameId) &&
+        !string.Equals(
+            _cloneGameId.Trim(),
+            _selected.GameId,
+            StringComparison.OrdinalIgnoreCase);
+
+    public bool CanRevertRevision =>
+        !IsBusy && !_isEditing && _selected is not null &&
+        _selectedRevision is not null;
+
+    /// <summary>
+    /// Reads the saved copies for the selected profile. A profile with no
+    /// earlier version simply shows an empty list.
+    /// </summary>
+    public async Task LoadRevisionsAsync(CancellationToken cancellationToken = default)
+    {
+        var gameId = _selected?.GameId;
+
+        if (gameId is null)
+        {
+            SetRevisions([]);
+            return;
+        }
+
+        await RunSafeAsync(async () =>
+        {
+            var revisions = await _service.GetRevisionsAsync(
+                gameId,
+                cancellationToken);
+
+            // A newer selection owns the list now.
+            if (!string.Equals(_selected?.GameId, gameId, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            SetRevisions(
+                revisions.Select(x => new ProfileRevisionItemViewModel(x)).ToList());
+        });
+    }
+
+    /// <summary>
+    /// Restores a saved copy as the newest approved profile. The profile it
+    /// replaces is snapshotted, so this action can itself be undone.
+    /// </summary>
+    public async Task RevertRevisionAsync(CancellationToken cancellationToken = default)
+    {
+        if (!CanRevertRevision || _selected is null || _selectedRevision is null)
+        {
+            return;
+        }
+
+        var gameId = _selected.GameId;
+        var revisionId = _selectedRevision.Id;
+        var restored = false;
+
+        StatusMessage = null;
+
+        await RunSafeAsync(async () =>
+        {
+            await _service.RestoreRevisionAsync(gameId, revisionId, cancellationToken);
+            restored = true;
+            StatusMessage =
+                $"Restored an earlier {gameId} profile. The profile it replaced " +
+                "was saved first, so you can revert back.";
+        });
+
+        if (restored)
+        {
+            _pendingSelectionGameId = gameId;
+            await RefreshAsync(cancellationToken);
+        }
+    }
+
+    /// <summary>Copies the selected profile to a second game id.</summary>
+    public async Task CloneAsync(CancellationToken cancellationToken = default)
+    {
+        if (!CanClone || _selected is null)
+        {
+            return;
+        }
+
+        var source = _selected.GameId;
+        var target = _cloneGameId.Trim();
+        var cloned = false;
+
+        StatusMessage = null;
+
+        await RunSafeAsync(async () =>
+        {
+            await _service.CloneProfileAsync(source, target, cancellationToken);
+            cloned = true;
+            StatusMessage = $"Cloned the {source} profile to {target}.";
+        });
+
+        if (cloned)
+        {
+            CloneGameId = string.Empty;
+            _pendingSelectionGameId = target;
+            await RefreshAsync(cancellationToken);
+        }
+    }
 
     public override Task OnActivatedAsync(CancellationToken cancellationToken = default)
     {
@@ -313,8 +496,15 @@ public sealed class ProfilesViewModel : PageViewModelBase
 
         await RunSafeAsync(async () =>
         {
-            var fullPath = await _service.ExportAsync(gameId, path, cancellationToken);
-            StatusMessage = $"Exported the {gameId} profile to {fullPath}.";
+            var fullPath = await _service.ExportAsync(
+                gameId,
+                path,
+                cancellationToken,
+                _selectedExportFormat.Format);
+
+            StatusMessage =
+                $"Exported the {gameId} profile to {fullPath} " +
+                $"({_selectedExportFormat.Label}).";
         });
     }
 
@@ -352,17 +542,35 @@ public sealed class ProfilesViewModel : PageViewModelBase
             : Profiles.FirstOrDefault(x => x.GameId == keepGameId);
 
         ResetExportPath();
+        SelectedRevision = null;
         OnPropertyChanged(nameof(SelectedProfile));
         OnPropertyChanged(nameof(HasSelection));
         OnPropertyChanged(nameof(IsEmpty));
         UpdateCommands();
+        _ = LoadRevisionsAsync();
+    }
+
+    private void SetRevisions(
+        IReadOnlyList<ProfileRevisionItemViewModel> revisions)
+    {
+        _revisions = revisions;
+        _selectedRevision = null;
+
+        OnPropertyChanged(nameof(Revisions));
+        OnPropertyChanged(nameof(HasRevisions));
+        OnPropertyChanged(nameof(SelectedRevision));
+        OnPropertyChanged(nameof(CanRevertRevision));
+        RevertRevisionCommand.RaiseCanExecuteChanged();
     }
 
     private void ResetExportPath()
     {
         ExportPath = _selected is null
             ? string.Empty
-            : Path.Combine(_exportDirectory, _selected.Profile.ToFileIdentifier() + ".json");
+            : Path.Combine(
+                _exportDirectory,
+                _selected.Profile.ToFileIdentifier() +
+                ProfileExportFormatter.FileExtension(_selectedExportFormat.Format));
     }
 
     private EditableGainViewModel Track(EditableGainViewModel editor)
@@ -387,11 +595,15 @@ public sealed class ProfilesViewModel : PageViewModelBase
         OnPropertyChanged(nameof(CanBeginEdit));
         OnPropertyChanged(nameof(CanSaveEdit));
         OnPropertyChanged(nameof(CanExport));
+        OnPropertyChanged(nameof(CanClone));
+        OnPropertyChanged(nameof(CanRevertRevision));
 
         RefreshCommand.RaiseCanExecuteChanged();
         BeginEditCommand.RaiseCanExecuteChanged();
         SaveEditCommand.RaiseCanExecuteChanged();
         DiscardEditCommand.RaiseCanExecuteChanged();
         ExportCommand.RaiseCanExecuteChanged();
+        CloneCommand.RaiseCanExecuteChanged();
+        RevertRevisionCommand.RaiseCanExecuteChanged();
     }
 }

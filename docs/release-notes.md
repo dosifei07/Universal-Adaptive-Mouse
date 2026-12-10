@@ -28,6 +28,33 @@
   and that injected movement is visible to anti-cheat software.
 - 721 automated tests: 77 engine, 2 CLI, 506 desktop, 120 research, 16 input.
 
+## v1.1.0 — live input state, profile revisions and progress
+
+- Settings now reports every refused start of the Windows transformation in
+  the red text of its own card: Experimental Mode off, no adapter, identity
+  gains, a bad gain, UAM's own process, or a running study session. The text
+  clears when the user corrects the value or stops the run, so no stale
+  message stays on screen.
+- The three Input Operating Modes cards show live state (`Idle`, `Recording`,
+  `Ready in UAM Lab`, `Active on '<app>'`, `Instant restore`) and only offer a
+  real action: `Open UAM Lab` on the Integrations page and `Jump to controls`
+  in the transformation card. Passive monitoring has no switch in the backend,
+  so its card has no button.
+- The transformation card reports the live hook: boundary match, replaced and
+  passed-through events, the panic hotkey and the instant-restore state. It
+  keeps the 8-sector gains, the approved-profile loader and the gain typo
+  guard.
+- Game Profiles gained revisions, JSON and CSV export, clone and revert, and
+  the CLI exposes the same operations.
+- History and `UAM.Cli progress` share one progress model: it shows the trend
+  across sessions, the spread, and the change across sessions. A trend is named
+  improving or getting worse only when the change is larger than the spread;
+  otherwise it reads as flat, and a selection that mixes scenarios says so.
+- Added a diagnostic bundle (version, OS, settings state, trace tail, crash
+  report names) with optional path redaction.
+- This tag also contains the two items recorded under Unreleased below.
+- 892 automated tests: 89 engine, 23 CLI, 589 desktop, 135 research, 56 input.
+
 ## Unreleased — Aimlabs replay training derivation
 
 - Added a removable `UAM.AimlabsExperimental` module behind the existing

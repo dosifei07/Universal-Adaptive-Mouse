@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using UAM.Application;
 using UAM.Core.Models;
 using UAM.Desktop.Shared.Formatting;
@@ -12,11 +13,17 @@ namespace UAM.Desktop.ViewModels;
 /// <see cref="InputModePolicy"/> so the UI cannot claim a mode modifies input
 /// when the policy refuses it.
 /// </summary>
-public sealed record InputModeInfo
+public sealed class InputModeInfo : ObservableObject
 {
+    private string _statusText = string.Empty;
+    private string _statusDetail = string.Empty;
+
     public required string Title { get; init; }
 
     public required string ModeName { get; init; }
+
+    /// <summary>The mode this card describes, for live status lookups.</summary>
+    public required InputOperatingMode Mode { get; init; }
 
     public required string Description { get; init; }
 
@@ -25,6 +32,37 @@ public sealed record InputModeInfo
     public string ModificationText => ModifiesInput
         ? "Modifies input only when explicitly activated"
         : "Never modifies mouse behavior";
+
+    /// <summary>Live state, such as Idle or Active on the boundary.</summary>
+    public string StatusText
+    {
+        get => _statusText;
+        private set => SetProperty(ref _statusText, value);
+    }
+
+    /// <summary>One short line that explains the live state.</summary>
+    public string StatusDetail
+    {
+        get => _statusDetail;
+        private set => SetProperty(ref _statusDetail, value);
+    }
+
+    /// <summary>
+    /// The one action this card offers, when a real action exists. Passive
+    /// monitoring has no on/off switch in the backend, so it has no action and
+    /// never shows a dead button.
+    /// </summary>
+    public string ActionText { get; set; } = string.Empty;
+
+    public RelayCommand? Command { get; set; }
+
+    public bool HasAction => Command is not null;
+
+    public void SetStatus(string status, string detail)
+    {
+        StatusText = status;
+        StatusDetail = detail;
+    }
 }
 
 /// <summary>
@@ -33,6 +71,9 @@ public sealed record InputModeInfo
 /// input operating modes. Counts come from the dashboard service, so the view
 /// model never touches the database itself.
 /// </summary>
+/// <summary>One gain model as shown in the mode picker.</summary>
+public sealed record GainModeOption(InputGainMode Mode, string Label);
+
 public sealed class SettingsViewModel : PageViewModelBase
 {
     private readonly UamApplicationOptions _options;
@@ -41,6 +82,8 @@ public sealed class SettingsViewModel : PageViewModelBase
     private readonly IDatabaseMaintenanceService? _maintenance;
     private readonly ExperimentalInputTransformationService? _transformation;
     private readonly IHostActivityGuard? _activityGuard;
+    private readonly DiagnosticBundleService? _diagnostics;
+    private readonly IProfileService? _profiles;
 
     private DashboardSummary? _summary;
     private bool _acknowledgeAimlabsWarning;
@@ -48,9 +91,18 @@ public sealed class SettingsViewModel : PageViewModelBase
     private IInputTransformationSession? _transformationSession;
     private string _transformationBoundary = string.Empty;
     private string _lastBlockedReason = string.Empty;
+    private string _transformationErrorMessage = string.Empty;
     private string? _transformationLeaseOwner;
     private string _horizontalGainText = "1.10";
     private string _verticalGainText = "1.10";
+    private bool _allowExtremeGains;
+    private bool _redactDiagnosticPaths;
+    private string? _lastDiagnosticBundlePath;
+    private InputGainMode _gainMode = InputGainMode.Simple;
+    private double[] _sectorGains =
+        Enumerable.Repeat(1.0, SectorGainProfile.SectorCount).ToArray();
+    private string? _selectedApprovedProfile;
+    private string _loadedGainProfile = string.Empty;
 
     public SettingsViewModel(
         UamApplicationOptions options,
@@ -58,7 +110,9 @@ public sealed class SettingsViewModel : PageViewModelBase
         IExperimentalModeService? experimentalMode = null,
         IDatabaseMaintenanceService? maintenance = null,
         ExperimentalInputTransformationService? transformation = null,
-        IHostActivityGuard? activityGuard = null)
+        IHostActivityGuard? activityGuard = null,
+        DiagnosticBundleService? diagnostics = null,
+        IProfileService? profiles = null)
         : base(PageKey.Settings)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
@@ -68,6 +122,8 @@ public sealed class SettingsViewModel : PageViewModelBase
         _maintenance = maintenance;
         _transformation = transformation;
         _activityGuard = activityGuard;
+        _diagnostics = diagnostics;
+        _profiles = profiles;
 
         RefreshCommand = new AsyncRelayCommand(() => RefreshAsync(), () => !IsBusy);
         EnableExperimentalModeCommand = new AsyncRelayCommand(
@@ -87,6 +143,53 @@ public sealed class SettingsViewModel : PageViewModelBase
         StopTransformationCommand = new AsyncRelayCommand(
             () => StopTransformationAsync(),
             () => !IsBusy && IsTransforming);
+        PanicTransformationCommand = new AsyncRelayCommand(
+            () => PanicTransformationAsync(),
+            () => !IsBusy && CanPanicTransformation);
+        ResumeTransformationCommand = new AsyncRelayCommand(
+            () => ResumeTransformationAsync(),
+            () => !IsBusy && CanResumeTransformation);
+        LoadApprovedProfileCommand = new AsyncRelayCommand(
+            () => LoadApprovedProfileAsync(),
+            () => !IsBusy && _profiles is not null);
+
+        OpenLabCommand = new RelayCommand(
+            () => RequestNavigation(PageKey.Integrations));
+
+        var skipToControls = new RelayCommand(
+            () => TransformationControlsRequested?.Invoke(this, EventArgs.Empty));
+
+        var passive = DescribeMode(
+            "Passive monitoring",
+            InputOperatingMode.PassiveMonitoring,
+            "Recommended first step. Record movement telemetry without " +
+            "altering mouse behavior. This build has no separate capture " +
+            "switch: rows come from a Lab session or an import.");
+
+        var calibration = DescribeMode(
+            "Controlled calibration",
+            InputOperatingMode.ControlledCalibration,
+            "Run dedicated UAM Lab exercises and compare physical mouse " +
+            "movement with target movement. Produces controlled observations " +
+            "without changing input.");
+
+        calibration.ActionText = "Open UAM Lab";
+        calibration.Command = OpenLabCommand;
+
+        var transformMode = DescribeMode(
+            "Input transformation",
+            InputOperatingMode.InputTransformation,
+            "Optional sensitivity transformation. It is explicitly activated " +
+            "by the user, limited to a named application boundary and only " +
+            "run while Experimental Mode is on. Windows only; the panel below " +
+            "reports whether this host can run it.");
+
+        transformMode.ActionText = "Jump to controls";
+        transformMode.Command = skipToControls;
+
+        InputModes = [passive, calibration, transformMode];
+
+        RefreshInputModeStatus();
     }
 
     public AsyncRelayCommand RefreshCommand { get; }
@@ -158,6 +261,15 @@ public sealed class SettingsViewModel : PageViewModelBase
         ErrorMessage = message;
     }
 
+    /// <summary>
+    /// Why the last start attempt was refused. It sits in the Input
+    /// Transformation card, next to the button that asked for it.
+    /// </summary>
+    public string TransformationErrorMessage => _transformationErrorMessage;
+
+    public bool HasTransformationErrorMessage =>
+        _transformationErrorMessage.Length > 0;
+
     public string PlayerId => _options.PlayerId;
 
     public string ApprovedBy => _options.ApprovedBy;
@@ -224,28 +336,13 @@ public sealed class SettingsViewModel : PageViewModelBase
         }
     }
 
-    public IReadOnlyList<InputModeInfo> InputModes { get; } =
-    [
-        DescribeMode(
-            "Passive monitoring",
-            InputOperatingMode.PassiveMonitoring,
-            "Recommended first step. Record movement telemetry without " +
-            "altering mouse behavior. Collection can be enabled or disabled " +
-            "by the user."),
-        DescribeMode(
-            "Controlled calibration",
-            InputOperatingMode.ControlledCalibration,
-            "Run dedicated UAM Lab exercises and compare physical mouse " +
-            "movement with target movement. Produces controlled observations " +
-            "without changing input."),
-        DescribeMode(
-            "Input transformation",
-            InputOperatingMode.InputTransformation,
-            "Optional sensitivity transformation. It is explicitly activated " +
-            "by the user, limited to a named application boundary and only " +
-            "run while Experimental Mode is on. Windows only; the panel below " +
-            "reports whether this host can run it.")
-    ];
+    public IReadOnlyList<InputModeInfo> InputModes { get; }
+
+    /// <summary>A card asked the page to scroll to the transformation controls.</summary>
+    public event EventHandler? TransformationControlsRequested;
+
+    /// <summary>Shows the Lab grid, which lives on the Integrations page.</summary>
+    public RelayCommand OpenLabCommand { get; }
 
     public override Task OnActivatedAsync(CancellationToken cancellationToken = default)
     {
@@ -289,9 +386,116 @@ public sealed class SettingsViewModel : PageViewModelBase
             ErrorMessage = settingsError;
         }
 
+        await LoadApprovedProfileListAsync(cancellationToken);
+
+        RefreshInputModeStatus();
         OnPropertyChanged(string.Empty);
         RaiseExperimentalCanExecute();
         RaiseTransformationCanExecute();
+    }
+
+    /// <summary>
+    /// Puts the live state in each operating-mode card. Passive monitoring
+    /// and calibration share the Lab session, so the host activity is the
+    /// single source for both.
+    /// </summary>
+    private void RefreshInputModeStatus()
+    {
+        var activity = _activityGuard?.Read();
+        var studyOwner = activity is { Activity: HostInputActivity.StudySession }
+            ? activity.OwnerId
+            : null;
+        var isStudy = studyOwner is not null;
+
+        SetModeStatus(
+            InputOperatingMode.PassiveMonitoring,
+            isStudy ? "Recording" : "Idle",
+            isStudy
+                ? $"The Lab session '{studyOwner}' is recording observations."
+                : "No capture is running.");
+
+        SetModeStatus(
+            InputOperatingMode.ControlledCalibration,
+            IsTransforming
+                ? "Blocked"
+                : isStudy
+                    ? "Recording"
+                    : "Ready in UAM Lab",
+            IsTransforming
+                ? "A transformation owns the input layer, so a grid session cannot start."
+                : isStudy
+                    ? "The grid is busy with a session."
+                    : "The grid is on the Integrations page.");
+
+        var boundary = _transformationSession?.ApplicationBoundary;
+
+        if (IsTransforming)
+        {
+            SetModeStatus(
+                InputOperatingMode.InputTransformation,
+                IsPanicBypassed
+                    ? $"Instant restore on '{boundary}'"
+                    : $"Active on '{boundary}'",
+                IsPanicBypassed
+                    ? "Movement passes through at 1.0x until you resume the gains."
+                    : $"{TransformedEventsText}. The hook runs only while that " +
+                      "process is in front.");
+        }
+        else if (!IsTransformationAvailable)
+        {
+            SetModeStatus(
+                InputOperatingMode.InputTransformation,
+                "Not available in this build",
+                TransformationPlatformDetail);
+        }
+        else
+        {
+            SetModeStatus(
+                InputOperatingMode.InputTransformation,
+                "Idle",
+                "The controls are in the Input transformation card below.");
+        }
+    }
+
+    private void SetModeStatus(
+        InputOperatingMode mode,
+        string status,
+        string detail)
+    {
+        InputModes.FirstOrDefault(x => x.Mode == mode)?.SetStatus(status, detail);
+    }
+
+    /// <summary>
+    /// Refreshes the approved-profile choices. A failure leaves the list as it
+    /// was: the card can still ask the user to approve a recommendation first.
+    /// </summary>
+    private async Task LoadApprovedProfileListAsync(
+        CancellationToken cancellationToken)
+    {
+        if (_profiles is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var profiles = await _profiles.GetProfilesAsync(cancellationToken);
+
+            ApprovedProfiles.Clear();
+
+            foreach (var profile in profiles)
+            {
+                ApprovedProfiles.Add(profile.GameId);
+            }
+
+            SelectedApprovedProfile ??= ApprovedProfiles.FirstOrDefault();
+        }
+        catch (Exception exception) when (
+            exception is IOException or InvalidOperationException or
+            UnauthorizedAccessException or ArgumentException)
+        {
+            // The picker stays empty; starting a session does not need it.
+        }
     }
 
     /// <summary>
@@ -323,6 +527,8 @@ public sealed class SettingsViewModel : PageViewModelBase
                 cancellationToken: cancellationToken);
 
             AcknowledgeAimlabsWarning = false;
+            // Turning Experimental Mode on answers the refusal that named it.
+            ClearTransformationFailure();
             OnPropertyChanged(string.Empty);
             RaiseExperimentalCanExecute();
         });
@@ -380,22 +586,285 @@ public sealed class SettingsViewModel : PageViewModelBase
         {
             if (SetProperty(ref _transformationBoundary, value ?? string.Empty))
             {
+                // A corrected boundary makes the old refusal stale.
+                ClearTransformationFailure();
                 RaiseTransformationCanExecute();
             }
         }
     }
 
+    /// <summary>The largest gain the input layer accepts.</summary>
+    public const double MaximumGain = TransformationGainLimits.Maximum;
+
+    /// <summary>The smallest gain the input layer accepts.</summary>
+    public const double MinimumGain = TransformationGainLimits.Minimum;
+
+    /// <summary>
+    /// A gain above this value, or below <see cref="MinimumPlausibleGain"/>,
+    /// is treated as a possible typo (11.0 for 1.10) and needs confirmation
+    /// before the hook starts. The rule itself lives in the input layer so the
+    /// CLI applies the same one.
+    /// </summary>
+    public const double MaximumPlausibleGain =
+        TransformationGainLimits.MaximumPlausible;
+
+    public const double MinimumPlausibleGain =
+        TransformationGainLimits.MinimumPlausible;
+
     public string HorizontalGainText
     {
         get => _horizontalGainText;
-        set => SetProperty(ref _horizontalGainText, value ?? string.Empty);
+        set
+        {
+            if (SetProperty(ref _horizontalGainText, value ?? string.Empty))
+            {
+                OnGainTextChanged();
+            }
+        }
     }
 
     public string VerticalGainText
     {
         get => _verticalGainText;
-        set => SetProperty(ref _verticalGainText, value ?? string.Empty);
+        set
+        {
+            if (SetProperty(ref _verticalGainText, value ?? string.Empty))
+            {
+                OnGainTextChanged();
+            }
+        }
     }
+
+    /// <summary>
+    /// Explains a clamped or extreme gain before the hook starts. Empty when
+    /// both values are plausible, and empty in 8-sector mode where the two-axis
+    /// boxes are not applied.
+    /// </summary>
+    public string GainNoticeText =>
+        IsSimpleGainMode ? DescribeGains().Notice : string.Empty;
+
+    public bool HasGainNotice => GainNoticeText.Length > 0;
+
+    /// <summary>True when a value is clamped or outside the plausible band.</summary>
+    public bool NeedsExtremeGainConfirmation =>
+        IsSimpleGainMode && DescribeGains().NeedsConfirmation;
+
+    /// <summary>The gain models the card offers.</summary>
+    public IReadOnlyList<GainModeOption> GainModeOptions { get; } =
+    [
+        new(InputGainMode.Simple, "Simple: X/Y (one gain per axis)"),
+        new(InputGainMode.EightSector,
+            "8-Sector: one gain per direction, blended by angle")
+    ];
+
+    /// <summary>The gain model the next session will apply.</summary>
+    public GainModeOption SelectedGainModeOption
+    {
+        get => GainModeOptions.First(x => x.Mode == _gainMode);
+        set
+        {
+            var mode = value?.Mode ?? InputGainMode.Simple;
+
+            if (_gainMode == mode)
+            {
+                return;
+            }
+
+            _gainMode = mode;
+            ClearTransformationFailure();
+
+            OnPropertyChanged(nameof(SelectedGainModeOption));
+            OnPropertyChanged(nameof(IsSimpleGainMode));
+            OnPropertyChanged(nameof(IsEightSectorMode));
+            OnPropertyChanged(nameof(GainNoticeText));
+            OnPropertyChanged(nameof(HasGainNotice));
+            OnPropertyChanged(nameof(NeedsExtremeGainConfirmation));
+            RaiseTransformationCanExecute();
+        }
+    }
+
+    public bool IsSimpleGainMode => _gainMode == InputGainMode.Simple;
+
+    public bool IsEightSectorMode => _gainMode == InputGainMode.EightSector;
+
+    /// <summary>Approved profiles that can supply the eight sector gains.</summary>
+    public ObservableCollection<string> ApprovedProfiles { get; } = [];
+
+    public string? SelectedApprovedProfile
+    {
+        get => _selectedApprovedProfile;
+        set
+        {
+            if (SetProperty(ref _selectedApprovedProfile, value))
+            {
+                LoadApprovedProfileCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public AsyncRelayCommand LoadApprovedProfileCommand { get; }
+
+    /// <summary>The eight gains the 8-sector model will apply.</summary>
+    public string SectorGainSummary
+    {
+        get
+        {
+            var names = new[]
+            {
+                "Right", "Upper right", "Up", "Upper left",
+                "Left", "Lower left", "Down", "Lower right"
+            };
+
+            return string.Join(
+                " · ",
+                _sectorGains.Select((gain, sector) =>
+                    $"{names[sector]} {gain:0.000}x"));
+        }
+    }
+
+    public string LoadedGainProfileText => _loadedGainProfile.Length == 0
+        ? string.Empty
+        : $"Sector gains loaded from the approved profile '{_loadedGainProfile}'.";
+
+    public bool HasLoadedGainProfile => _loadedGainProfile.Length > 0;
+
+    /// <summary>
+    /// Copies the directional gains of an approved profile into the 8-sector
+    /// model, so the user does not retype eight numbers. A missing sector stays
+    /// at 1.0; the approval boundary is not bypassed, because only an approved
+    /// profile is readable here.
+    /// </summary>
+    public async Task LoadApprovedProfileAsync(
+        CancellationToken cancellationToken = default)
+    {
+        if (_profiles is null)
+        {
+            ReportActionFailure(
+                "Approved profiles are not configured in this build.");
+            return;
+        }
+
+        await RunSafeAsync(async () =>
+        {
+            var profiles = await _profiles.GetProfilesAsync(cancellationToken);
+
+            if (profiles.Count == 0)
+            {
+                ReportActionFailure(
+                    "No approved profile exists yet. Approve a recommendation on " +
+                    "the Optimization page first; a pending recommendation has no " +
+                    "route to this card.");
+                return;
+            }
+
+            var chosen = SelectedApprovedProfile is { Length: > 0 } gameId
+                ? profiles.FirstOrDefault(x =>
+                    string.Equals(x.GameId, gameId, StringComparison.Ordinal))
+                : profiles[0];
+
+            if (chosen is null)
+            {
+                ReportActionFailure(
+                    $"The approved profile '{SelectedApprovedProfile}' was not " +
+                    "found any more.");
+                return;
+            }
+
+            var profile = SectorGainProfile.FromSectors(
+                chosen.Profile.DirectionalGains);
+
+            try
+            {
+                profile.Validate();
+            }
+            catch (ArgumentOutOfRangeException exception)
+            {
+                ReportActionFailure(
+                    $"The approved gains for {chosen.GameId} are outside the " +
+                    $"accepted range: {exception.Message}");
+                return;
+            }
+
+            _sectorGains = [.. profile.SectorGains];
+            _loadedGainProfile = chosen.GameId;
+            SelectedApprovedProfile = chosen.GameId;
+
+            _gainMode = InputGainMode.EightSector;
+            ClearTransformationFailure();
+            OnPropertyChanged(nameof(SelectedGainModeOption));
+            OnPropertyChanged(nameof(IsSimpleGainMode));
+            OnPropertyChanged(nameof(IsEightSectorMode));
+            OnPropertyChanged(nameof(GainNoticeText));
+            OnPropertyChanged(nameof(HasGainNotice));
+            OnPropertyChanged(nameof(NeedsExtremeGainConfirmation));
+            OnPropertyChanged(nameof(SectorGainSummary));
+            OnPropertyChanged(nameof(LoadedGainProfileText));
+            OnPropertyChanged(nameof(HasLoadedGainProfile));
+            RaiseTransformationCanExecute();
+
+            StatusMessage =
+                $"Loaded the approved directional gains for {chosen.GameId} " +
+                "into the 8-sector model.";
+        });
+    }
+
+    /// <summary>
+    /// The user accepted a clamped or extreme gain for this run. The choice is
+    /// not stored and does not survive a stop.
+    /// </summary>
+    public bool AllowExtremeGains
+    {
+        get => _allowExtremeGains;
+        set
+        {
+            if (SetProperty(ref _allowExtremeGains, value))
+            {
+                RaiseTransformationCanExecute();
+            }
+        }
+    }
+
+    /// <summary>The gain model the running session applies.</summary>
+    public string TransformationModeText => Live?.GainModeDescription ?? "—";
+
+    /// <summary>
+    /// Whether the named process is in front right now. False also means the
+    /// hook is installed but movement passes through unchanged.
+    /// </summary>
+    public bool IsBoundaryMatchedNow => Live?.BoundaryMatched ?? false;
+
+    public string BoundaryMatchText => Live is null
+        ? "Boundary match: —"
+        : Live.BoundaryMatched
+            ? "Boundary match: yes — the named process is in front, so movement is transformed"
+            : "Boundary match: no — another window is in front, so movement passes through unchanged";
+
+    public bool IsPanicBypassed => Live?.IsBypassed ?? false;
+
+    public string PanicStateText => Live is null
+        ? "Instant restore: —"
+        : Live.IsBypassed
+            ? "Instant restore active — every direction is 1.0x until you resume"
+            : "Instant restore ready — one press passes movement through at 1.0x";
+
+    public string PanicHotkeyText => Live?.PanicHotkey is { } hotkey
+        ? $"Global panic hotkey: {hotkey}"
+        : "Global panic hotkey: not registered on this host — use the button";
+
+    public string TransformedEventsText => Live is null
+        ? "Transformed events: —"
+        : "Transformed events: " +
+          Live.TransformedEvents.ToString(
+              "N0",
+              System.Globalization.CultureInfo.InvariantCulture);
+
+    public bool CanPanicTransformation => IsTransforming && !IsPanicBypassed;
+
+    public bool CanResumeTransformation => IsTransforming && IsPanicBypassed;
+
+    public AsyncRelayCommand PanicTransformationCommand { get; }
+
+    public AsyncRelayCommand ResumeTransformationCommand { get; }
 
     public bool IsTransforming => _transformationSession is { IsActive: true };
 
@@ -421,11 +890,33 @@ public sealed class SettingsViewModel : PageViewModelBase
         !IsTransforming &&
         _transformation is not null &&
         !string.IsNullOrWhiteSpace(TransformationBoundary) &&
-        !HasTransformationBlockedReason;
+        !HasTransformationBlockedReason &&
+        (!NeedsExtremeGainConfirmation || AllowExtremeGains);
 
     public string TransformationStatusText => IsTransforming
         ? $"Running — {TransformationCountersText}"
         : "Not running";
+
+    private void ReportTransformationFailure(string message)
+    {
+        _transformationErrorMessage = message;
+        StatusMessage = string.Empty;
+        ErrorMessage = null;
+        OnPropertyChanged(nameof(TransformationErrorMessage));
+        OnPropertyChanged(nameof(HasTransformationErrorMessage));
+    }
+
+    private void ClearTransformationFailure()
+    {
+        if (_transformationErrorMessage.Length == 0)
+        {
+            return;
+        }
+
+        _transformationErrorMessage = string.Empty;
+        OnPropertyChanged(nameof(TransformationErrorMessage));
+        OnPropertyChanged(nameof(HasTransformationErrorMessage));
+    }
 
     public string TransformationCountersText => _transformationSession is { } session
         ? $"{session.TransformedEvents} movements replaced, " +
@@ -435,36 +926,59 @@ public sealed class SettingsViewModel : PageViewModelBase
     /// <summary>
     /// Starts a transformation through the experimental gate. Every refusal
     /// (experimental mode off, no boundary, no adapter, bad gains) is reported
-    /// on the page and nothing is started.
+    /// in the Input Transformation card and nothing is started.
     /// </summary>
     public async Task StartTransformationAsync(
         CancellationToken cancellationToken = default)
     {
         if (_transformation is null)
         {
-            ReportActionFailure(
+            ReportTransformationFailure(
                 "Input transformation is not configured in this build.");
             return;
         }
 
-        if (!TryParseGain(HorizontalGainText, out var horizontal) ||
-            !TryParseGain(VerticalGainText, out var vertical))
-        {
-            ReportActionFailure(
-                "Enter a gain between 0.1 and 10 for both axes.");
-            return;
-        }
+        var gains = DescribeGains();
 
-        if (horizontal == 1.0 && vertical == 1.0)
+        if (IsEightSectorMode)
         {
-            ReportActionFailure(
-                "Both gains are 1.0, so there is nothing to transform.");
-            return;
+            if (_sectorGains.All(gain => gain == 1.0))
+            {
+                ReportTransformationFailure(
+                    "Every sector gain is 1.0, so there is nothing to " +
+                    "transform. Load an approved profile, or switch to " +
+                    "Simple X/Y.");
+                return;
+            }
+        }
+        else
+        {
+            if (!gains.Ok)
+            {
+                ReportTransformationFailure(
+                    "Enter a gain between 0.1 and 10 for both axes.");
+                return;
+            }
+
+            if (gains.NeedsConfirmation && !AllowExtremeGains)
+            {
+                ReportTransformationFailure(
+                    "The gains are clamped or extreme, so nothing was started. " +
+                    gains.Notice);
+                return;
+            }
+
+            if (gains.Horizontal == 1.0 && gains.Vertical == 1.0)
+            {
+                ReportTransformationFailure(
+                    "Both gains are 1.0, so there is nothing to transform.");
+                return;
+            }
         }
 
         if (TransformationBoundaryPolicy.NamesUamItself(TransformationBoundary))
         {
-            ReportActionFailure(
+            ReportTransformationFailure(
                 "The boundary may not name UAM's own process: the hook would " +
                 "transform UAM's own pointer input and feed the study back " +
                 "into itself.");
@@ -474,8 +988,10 @@ public sealed class SettingsViewModel : PageViewModelBase
         var request = new InputTransformationRequest
         {
             ApplicationBoundary = TransformationBoundary.Trim(),
-            HorizontalGain = horizontal,
-            VerticalGain = vertical,
+            HorizontalGain = gains.Horizontal,
+            VerticalGain = gains.Vertical,
+            GainMode = _gainMode,
+            SectorGains = IsEightSectorMode ? [.. _sectorGains] : null,
             UserActivated = true
         };
 
@@ -488,7 +1004,7 @@ public sealed class SettingsViewModel : PageViewModelBase
             if (!reservation.Acquired)
             {
                 // A study session owns the host: refuse and name it.
-                ReportActionFailure(reservation.Message);
+                ReportTransformationFailure(reservation.Message);
                 OnTransformationChanged();
                 return;
             }
@@ -500,13 +1016,37 @@ public sealed class SettingsViewModel : PageViewModelBase
         {
             await RunSafeAsync(async () =>
             {
-                _transformationSession = await _transformation.StartAsync(
-                    request,
-                    cancellationToken);
+                ClearTransformationFailure();
 
-                StatusMessage =
-                    $"Transforming '{request.ApplicationBoundary}' while it is " +
-                    "the foreground application.";
+                IInputTransformationSession session;
+
+                try
+                {
+                    session = await _transformation.StartAsync(
+                        request,
+                        cancellationToken);
+                }
+                catch (InputModeRefusedException exception)
+                {
+                    // Experimental Mode off or no adapter: the reason belongs
+                    // in the card, next to the button, not in the page bar.
+                    ReportTransformationFailure(exception.Message);
+                    return;
+                }
+                catch (InputTransformationUnavailableException exception)
+                {
+                    ReportTransformationFailure(exception.Message);
+                    return;
+                }
+
+                _transformationSession = session;
+                StatusMessage = IsEightSectorMode
+                    ? $"Transforming '{request.ApplicationBoundary}' while it " +
+                      "is the foreground application (8-sector gains)."
+                    : $"Transforming '{request.ApplicationBoundary}' while it " +
+                      $"is the foreground application (x " +
+                      $"{request.HorizontalGain:0.###} / y " +
+                      $"{request.VerticalGain:0.###}).";
                 OnTransformationChanged();
             });
         }
@@ -534,6 +1074,9 @@ public sealed class SettingsViewModel : PageViewModelBase
     /// <summary>Stops the session and unhooks the adapter.</summary>
     public async Task StopTransformationAsync()
     {
+        // A stop ends the run, so an old refusal no longer applies.
+        ClearTransformationFailure();
+
         var session = _transformationSession;
 
         if (session is null)
@@ -561,8 +1104,48 @@ public sealed class SettingsViewModel : PageViewModelBase
     private void RaiseTransformationCanExecute()
     {
         OnPropertyChanged(nameof(CanStartTransformation));
+        OnPropertyChanged(nameof(CanPanicTransformation));
+        OnPropertyChanged(nameof(CanResumeTransformation));
         StartTransformationCommand.RaiseCanExecuteChanged();
         StopTransformationCommand.RaiseCanExecuteChanged();
+        PanicTransformationCommand.RaiseCanExecuteChanged();
+        ResumeTransformationCommand.RaiseCanExecuteChanged();
+    }
+
+    /// <summary>
+    /// Instant restore. Nothing is unhooked, so the pointer keeps moving at the
+    /// physical rate and the gains can come back with one press.
+    /// </summary>
+    public Task PanicTransformationAsync()
+    {
+        if (_transformationSession is not { } session || !CanPanicTransformation)
+        {
+            return Task.CompletedTask;
+        }
+
+        session.Panic();
+
+        StatusMessage =
+            "Instant restore: movement now passes through at 1.0x in every " +
+            "direction. Resume gains applies the gains again.";
+        OnTransformationChanged();
+
+        return Task.CompletedTask;
+    }
+
+    public Task ResumeTransformationAsync()
+    {
+        if (_transformationSession is not { } session || !CanResumeTransformation)
+        {
+            return Task.CompletedTask;
+        }
+
+        session.Resume();
+
+        StatusMessage = "Instant restore is off; the gains apply again.";
+        OnTransformationChanged();
+
+        return Task.CompletedTask;
     }
 
     /// <summary>
@@ -573,6 +1156,8 @@ public sealed class SettingsViewModel : PageViewModelBase
     /// </summary>
     public void RefreshTransformationState()
     {
+        RefreshInputModeStatus();
+
         var reason = TransformationBlockedReason;
 
         if (!string.Equals(reason, _lastBlockedReason, StringComparison.Ordinal))
@@ -590,30 +1175,180 @@ public sealed class SettingsViewModel : PageViewModelBase
 
         OnPropertyChanged(nameof(TransformationCountersText));
         OnPropertyChanged(nameof(TransformationStatusText));
+        OnPropertyChanged(nameof(TransformationModeText));
+        OnPropertyChanged(nameof(BoundaryMatchText));
+        OnPropertyChanged(nameof(IsBoundaryMatchedNow));
+        OnPropertyChanged(nameof(PanicStateText));
+        OnPropertyChanged(nameof(PanicHotkeyText));
+        OnPropertyChanged(nameof(IsPanicBypassed));
+        OnPropertyChanged(nameof(TransformedEventsText));
+        PanicTransformationCommand.RaiseCanExecuteChanged();
+        ResumeTransformationCommand.RaiseCanExecuteChanged();
     }
 
     private void OnTransformationChanged()
     {
+        RefreshInputModeStatus();
         _lastBlockedReason = TransformationBlockedReason;
         OnPropertyChanged(nameof(IsTransforming));
         OnPropertyChanged(nameof(TransformationStatusText));
         OnPropertyChanged(nameof(TransformationCountersText));
+        OnPropertyChanged(nameof(TransformationModeText));
+        OnPropertyChanged(nameof(BoundaryMatchText));
+        OnPropertyChanged(nameof(IsBoundaryMatchedNow));
+        OnPropertyChanged(nameof(PanicStateText));
+        OnPropertyChanged(nameof(PanicHotkeyText));
+        OnPropertyChanged(nameof(IsPanicBypassed));
+        OnPropertyChanged(nameof(TransformedEventsText));
         OnPropertyChanged(nameof(TransformationBlockedReason));
         OnPropertyChanged(nameof(HasTransformationBlockedReason));
         RaiseTransformationCanExecute();
     }
 
-    private static bool TryParseGain(string? text, out double gain)
-    {
-        gain = 0;
+    private InputTransformationDiagnostics? Live =>
+        _transformationSession?.Diagnostics;
 
-        return double.TryParse(
-                   text,
-                   System.Globalization.NumberStyles.Float,
-                   System.Globalization.CultureInfo.InvariantCulture,
-                   out gain) &&
-               double.IsFinite(gain) &&
-               gain is >= 0.1 and <= 10;
+    private void OnGainTextChanged()
+    {
+        // A corrected gain makes the old refusal stale.
+        ClearTransformationFailure();
+        OnPropertyChanged(nameof(GainNoticeText));
+        OnPropertyChanged(nameof(HasGainNotice));
+        OnPropertyChanged(nameof(NeedsExtremeGainConfirmation));
+        RaiseTransformationCanExecute();
+    }
+
+    /// <summary>
+    /// Reads both gain boxes once and says what will happen: a value above the
+    /// accepted range is clamped, a value far from 1.0 is treated as a possible
+    /// typo, and both need the user's confirmation before the hook starts.
+    /// </summary>
+    private (bool Ok, double Horizontal, double Vertical, string Notice, bool NeedsConfirmation)
+        DescribeGains()
+    {
+        if (!TryParseGainNumber(HorizontalGainText, out var horizontal) ||
+            !TryParseGainNumber(VerticalGainText, out var vertical))
+        {
+            return (false, 0, 0, string.Empty, false);
+        }
+
+        var notes = new List<string>();
+        var needsConfirmation = false;
+
+        (string? Text, string Label)[] values =
+            [(HorizontalGainText, "Horizontal"), (VerticalGainText, "Vertical")];
+
+        foreach (var (text, label) in values)
+        {
+            var evaluation = TransformationGainLimits.Evaluate(text, label);
+
+            if (evaluation.Notice is not null)
+            {
+                notes.Add(evaluation.Notice);
+            }
+
+            needsConfirmation |= evaluation.NeedsConfirmation;
+        }
+
+        if (needsConfirmation)
+        {
+            notes.Add("Tick \"Use these gains anyway\" to start.");
+        }
+
+        return (
+            true,
+            TransformationGainLimits.Clamp(horizontal),
+            TransformationGainLimits.Clamp(vertical),
+            string.Join(" ", notes),
+            needsConfirmation);
+    }
+
+    private static bool TryParseGainNumber(string? text, out double gain)
+    {
+        return TransformationGainLimits.TryParse(text, out gain);
+    }
+
+    // ---- Diagnostics ----
+
+    /// <summary>True when this build can write a diagnostic bundle.</summary>
+    public bool CanExportDiagnostics => _diagnostics is not null;
+
+    /// <summary>
+    /// Off by default: a bundle is for troubleshooting and a full path helps.
+    /// The user can opt to hide the home folder and full paths.
+    /// </summary>
+    public bool RedactDiagnosticPaths
+    {
+        get => _redactDiagnosticPaths;
+        set => SetProperty(ref _redactDiagnosticPaths, value);
+    }
+
+    public string? LastDiagnosticBundlePath
+    {
+        get => _lastDiagnosticBundlePath;
+        private set
+        {
+            if (SetProperty(ref _lastDiagnosticBundlePath, value))
+            {
+                OnPropertyChanged(nameof(HasDiagnosticBundle));
+            }
+        }
+    }
+
+    public bool HasDiagnosticBundle =>
+        !string.IsNullOrWhiteSpace(_lastDiagnosticBundlePath);
+
+    /// <summary>
+    /// Writes a diagnostic bundle beside the database and returns its path, or
+    /// null when it could not be written. The view copies the path for the user.
+    /// </summary>
+    public async Task<string?> ExportDiagnosticBundleAsync(
+        string? themeName = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (_diagnostics is null)
+        {
+            ReportActionFailure(
+                "Diagnostic export is not configured in this build.");
+            return null;
+        }
+
+        string? path = null;
+
+        await RunSafeAsync(async () =>
+        {
+            var transformation = _transformationSession is { } session
+                ? $"running in '{session.ApplicationBoundary}', mode " +
+                  $"{session.Diagnostics.GainModeDescription}, " +
+                  $"{session.TransformedEvents} movements replaced, " +
+                  $"{session.PassedThroughEvents} passed through, " +
+                  $"instant restore {(session.Diagnostics.IsBypassed ? "active" : "ready")}"
+                : "not running";
+
+            var facts = new List<KeyValuePair<string, string>>
+            {
+                new("Version", typeof(SettingsViewModel).Assembly
+                    .GetName().Version?.ToString() ?? "unknown"),
+                new("Theme", themeName ?? "unknown"),
+                new("Player id", PlayerId),
+                new("Database path", DatabasePath),
+                new("Database status", DatabaseStatus),
+                new("Experimental mode", ExperimentalModeStatus),
+                new("Input transformation", transformation)
+            };
+
+            var written = await _diagnostics.ExportAsync(
+                Path.Combine(DatabaseFolder, "diagnostics"),
+                facts,
+                RedactDiagnosticPaths,
+                cancellationToken: cancellationToken);
+
+            path = written;
+            LastDiagnosticBundlePath = written;
+            StatusMessage = $"Wrote a diagnostic bundle to {written}.";
+        });
+
+        return path;
     }
 
     protected override void OnBusyChanged()
@@ -643,6 +1378,7 @@ public sealed class SettingsViewModel : PageViewModelBase
         {
             Title = title,
             ModeName = mode.ToString(),
+            Mode = mode,
             Description = description + " " + evaluation.Detail,
             ModifiesInput = evaluation.ModifiesInput
         };

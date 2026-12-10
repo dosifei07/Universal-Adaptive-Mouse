@@ -19,13 +19,14 @@ internal sealed class WindowsMouseTransformationSession :
     private readonly string _expectedProcessName;
     private readonly double _gainX;
     private readonly double _gainY;
+    private readonly IGainTransform _transform;
 
     private WindowsLowLevelMouseHook? _hook;
     private int _lastX;
     private int _lastY;
     private bool _hasLast;
-    private double _carryX;
-    private double _carryY;
+    private volatile bool _boundaryMatched;
+    private volatile bool _panic;
 
     private nint _cachedWindow;
     private bool _cachedAllowed;
@@ -46,6 +47,9 @@ internal sealed class WindowsMouseTransformationSession :
         _expectedProcessName = request.ApplicationBoundary;
         _gainX = request.HorizontalGain;
         _gainY = request.VerticalGain;
+        _transform = request.GainMode == InputGainMode.EightSector
+            ? new SectorGainTransform(request.SectorGainsAsProfile())
+            : new SimpleGainTransform(request.HorizontalGain, request.VerticalGain);
     }
 
     public string ApplicationBoundary { get; }
@@ -62,8 +66,46 @@ internal sealed class WindowsMouseTransformationSession :
 
     public long PassedThroughEvents => Interlocked.Read(ref _passedThrough);
 
+    public InputTransformationDiagnostics Diagnostics => new()
+    {
+        BoundaryMatched = _boundaryMatched,
+        GainModeDescription = _transform.ModeDescription,
+        IsBypassed = _panic,
+        PanicHotkey = _hook?.PanicHotkeyRegistered == true
+            ? WindowsLowLevelMouseHook.PanicHotkeyText
+            : null,
+        TransformedEvents = TransformedEvents,
+        PassedThroughEvents = PassedThroughEvents
+    };
+
+    /// <summary>
+    /// Instant restore. The hook stays installed and every physical movement
+    /// passes through unscaled until <see cref="Resume"/> is called, so the
+    /// pointer keeps moving at the physical rate.
+    /// </summary>
+    public void Panic()
+    {
+        _panic = true;
+        ClearRemainder();
+    }
+
+    public void Resume()
+    {
+        if (!_panic)
+        {
+            return;
+        }
+
+        _panic = false;
+
+        // The physical position is unknown after a bypass, so the next event
+        // is treated as the first one instead of as one large jump.
+        _hasLast = false;
+        ClearRemainder();
+    }
+
     /// <summary>True when the gains cannot change a physical movement.</summary>
-    public bool IsIdentity => _gainX == 1.0 && _gainY == 1.0;
+    public bool IsIdentity => _transform.IsIdentity;
 
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {
@@ -76,10 +118,10 @@ internal sealed class WindowsMouseTransformationSession :
         if (IsIdentity)
         {
             throw new InputTransformationUnavailableException(
-                "Both gains are 1.0, so there is nothing to transform.");
+                "Every gain is 1.0, so there is nothing to transform.");
         }
 
-        _hook = new WindowsLowLevelMouseHook(OnMove);
+        _hook = new WindowsLowLevelMouseHook(OnMove, OnPanicHotkey);
         await _hook.StartAsync(cancellationToken).ConfigureAwait(false);
         _active = true;
     }
@@ -117,6 +159,18 @@ internal sealed class WindowsMouseTransformationSession :
             return false;
         }
 
+        if (_panic)
+        {
+            // Instant restore: the physical movement is delivered unchanged.
+            // Keeping the last position current means resuming the gains does
+            // not start from a stale coordinate.
+            _lastX = x;
+            _lastY = y;
+            _hasLast = true;
+            Interlocked.Increment(ref _passedThrough);
+            return false;
+        }
+
         if (!IsBoundaryActive())
         {
             // Keep the physical position current so the first event inside the
@@ -148,14 +202,10 @@ internal sealed class WindowsMouseTransformationSession :
             return false;
         }
 
-        // Sub-pixel movement is carried into the next event so a slow drag is
-        // not rounded away.
-        var targetX = _carryX + (deltaX * _gainX);
-        var targetY = _carryY + (deltaY * _gainY);
-        var outputX = (int)Math.Round(targetX, MidpointRounding.AwayFromZero);
-        var outputY = (int)Math.Round(targetY, MidpointRounding.AwayFromZero);
-        _carryX = targetX - outputX;
-        _carryY = targetY - outputY;
+        // The gain model of the session scales the movement. Sub-pixel
+        // movement is carried into the next event so a slow drag is not
+        // rounded away.
+        var (outputX, outputY) = _transform.Apply(deltaX, deltaY);
 
         if (outputX == 0 && outputY == 0)
         {
@@ -193,11 +243,34 @@ internal sealed class WindowsMouseTransformationSession :
             window,
             _expectedProcessName);
 
+        if (window != _cachedWindow)
+        {
+            // A new foreground window is a new input context. The old cursor
+            // position and any sub-pixel remainder no longer apply, so tabbing
+            // back into the boundary never produces a coordinate jump.
+            _hasLast = false;
+            ClearRemainder();
+        }
+
         _cachedWindow = window;
         _cachedAllowed = allowed;
         _cachedAt = now;
+        _boundaryMatched = allowed;
 
         return allowed;
+    }
+
+    private void OnPanicHotkey()
+    {
+        if (_active)
+        {
+            Panic();
+        }
+    }
+
+    private void ClearRemainder()
+    {
+        _transform.Reset();
     }
 
     private static bool TrySendRelativeMove(int deltaX, int deltaY)

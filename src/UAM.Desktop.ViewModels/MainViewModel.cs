@@ -70,11 +70,24 @@ public sealed class MainViewModel : ViewModelBase
                     _ = NavigateAsync(key.Value);
                 }
             });
+
+        RefreshCurrentPageCommand = new RelayCommand(
+            () => _ = RefreshCurrentPageAsync(),
+            () => _currentPage is not null);
+        CancelCurrentActionCommand = new RelayCommand(
+            CancelCurrentAction,
+            () => _currentPage is OptimizationViewModel { IsConfirmingApproval: true });
     }
 
     public IReadOnlyList<NavigationItemViewModel> NavigationItems { get; }
 
     public RelayCommand NavigateCommand { get; }
+
+    /// <summary>Ctrl+R: reloads the page that is open.</summary>
+    public RelayCommand RefreshCurrentPageCommand { get; }
+
+    /// <summary>Escape: cancels the approval prompt when one is open.</summary>
+    public RelayCommand CancelCurrentActionCommand { get; }
 
     public PageViewModelBase? CurrentPage
     {
@@ -170,6 +183,56 @@ public sealed class MainViewModel : ViewModelBase
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Reloads the open page through its activation path, which is the same
+    /// load the app runs on navigation. A page with unsaved input is left
+    /// alone so a shortcut cannot discard an edit.
+    /// </summary>
+    public async Task<bool> RefreshCurrentPageAsync(
+        CancellationToken cancellationToken = default)
+    {
+        if (_currentPage is not { } page)
+        {
+            return false;
+        }
+
+        if (page.HasUnsavedChanges)
+        {
+            ErrorMessage =
+                $"Refresh is paused: {page.Title} has unsaved changes.";
+            return false;
+        }
+
+        ErrorMessage = null;
+
+        try
+        {
+            await page.OnActivatedAsync(cancellationToken);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+        catch (Exception exception)
+        {
+            ErrorMessage = exception.Message;
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Escape cancels a two-step approval before it can create a profile. When
+    /// no prompt is open it does nothing, so the key is never destructive.
+    /// </summary>
+    public void CancelCurrentAction()
+    {
+        if (_currentPage is OptimizationViewModel { IsConfirmingApproval: true } optimization)
+        {
+            optimization.CancelApproval();
+        }
     }
 
     private void OnPageNavigationRequested(object? sender, PageKey key)

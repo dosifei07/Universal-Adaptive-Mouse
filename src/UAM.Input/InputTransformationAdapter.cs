@@ -25,8 +25,40 @@ public sealed record InputTransformationStatus
 /// boundary is required: a transformation that applies everywhere is refused,
 /// and nothing about a request overrides the mode policy.
 /// </summary>
+/// <summary>
+/// A snapshot of a running transformation for a live status readout. The
+/// values change on the hook thread, so a caller that shows them should read a
+/// new snapshot instead of caching one.
+/// </summary>
+public sealed record InputTransformationDiagnostics
+{
+    /// <summary>True when the foreground application is the boundary process.</summary>
+    public required bool BoundaryMatched { get; init; }
+
+    /// <summary>The gain model the session applies, for the status readout.</summary>
+    public required string GainModeDescription { get; init; }
+
+    /// <summary>True while a panic bypass passes physical movement through.</summary>
+    public required bool IsBypassed { get; init; }
+
+    /// <summary>The panic hotkey text, or null when no hotkey is registered.</summary>
+    public string? PanicHotkey { get; init; }
+
+    public required long TransformedEvents { get; init; }
+
+    public required long PassedThroughEvents { get; init; }
+}
+
 public sealed record InputTransformationRequest
 {
+    /// <summary>The display name of the per-axis gain model.</summary>
+    public const string SimpleGainModeDescription =
+        "Simple X/Y (horizontal and vertical gain)";
+
+    /// <summary>The display name of the eight-direction gain model.</summary>
+    public const string EightSectorGainModeDescription =
+        "8-Sector (eight direction gains, blended by movement angle)";
+
     /// <summary>
     /// The only application the transformation may run in, as a process image
     /// name (for example "notepad.exe"). Mode matching is the adapter's job.
@@ -39,8 +71,38 @@ public sealed record InputTransformationRequest
     /// <summary>Vertical gain applied to each physical delta.</summary>
     public double VerticalGain { get; init; } = 1.0;
 
+    /// <summary>Which gain model to apply. The default is the two-axis one.</summary>
+    public InputGainMode GainMode { get; init; } = InputGainMode.Simple;
+
+    /// <summary>
+    /// The eight sector gains for <see cref="InputGainMode.EightSector"/>,
+    /// index 0 right and rising counter-clockwise. Ignored otherwise.
+    /// </summary>
+    public IReadOnlyList<double>? SectorGains { get; init; }
+
     /// <summary>True only when the user switched transformation on.</summary>
     public bool UserActivated { get; init; }
+
+    public string GainModeDescription => GainMode == InputGainMode.EightSector
+        ? EightSectorGainModeDescription
+        : SimpleGainModeDescription;
+
+    /// <summary>True when no gain in this request can change a movement.</summary>
+    public bool IsIdentity => GainMode == InputGainMode.EightSector
+        ? SectorGainsAsProfile().IsIdentity
+        : HorizontalGain == 1.0 && VerticalGain == 1.0;
+
+    /// <summary>The request as a sector profile; throws when the gains are invalid.</summary>
+    public SectorGainProfile SectorGainsAsProfile()
+    {
+        var profile = new SectorGainProfile
+        {
+            SectorGains = SectorGains ?? []
+        };
+
+        profile.Validate();
+        return profile;
+    }
 
     public void Validate()
     {
@@ -54,16 +116,22 @@ public sealed record InputTransformationRequest
 
         ValidateGain(HorizontalGain, nameof(HorizontalGain));
         ValidateGain(VerticalGain, nameof(VerticalGain));
+
+        if (GainMode == InputGainMode.EightSector)
+        {
+            // Throws when a sector is missing or out of range.
+            SectorGainsAsProfile();
+        }
     }
 
     private static void ValidateGain(double gain, string name)
     {
-        if (!double.IsFinite(gain) || gain <= 0 || gain > 10)
+        if (!TransformationGainLimits.IsAccepted(gain))
         {
             throw new ArgumentOutOfRangeException(
                 name,
                 "A transformation gain must be finite, greater than 0 and at " +
-                "most 10.");
+                $"most {TransformationGainLimits.Maximum:0.##}.");
         }
     }
 }
@@ -83,8 +151,21 @@ public interface IInputTransformationSession : IAsyncDisposable
 
     double VerticalGain { get; }
 
+    /// <summary>A snapshot for the live status readout.</summary>
+    InputTransformationDiagnostics Diagnostics { get; }
+
     /// <summary>False once the session stopped applying a transformation.</summary>
     bool IsActive { get; }
+
+    /// <summary>
+    /// Instant restore: physical movement passes through unscaled (1.0x) until
+    /// <see cref="Resume"/> is called. The hook stays installed, so a panic
+    /// needs no restart and the pointer never stops moving.
+    /// </summary>
+    void Panic();
+
+    /// <summary>Ends a panic bypass and applies the gains again.</summary>
+    void Resume();
 
     /// <summary>Physical movements that were replaced by a scaled movement.</summary>
     long TransformedEvents { get; }

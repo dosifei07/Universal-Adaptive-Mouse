@@ -22,10 +22,26 @@ internal static class CliApplication
     private static readonly HashSet<string> AnalyzeValues =
         ["game", "db", "export", "player"];
 
-    private static readonly HashSet<string> TransformFlags = ["help"];
+    private static readonly HashSet<string> TransformFlags =
+        ["help", "allow-extreme-gains"];
 
     private static readonly HashSet<string> TransformValues =
-        ["boundary", "x-gain", "y-gain", "experimental", "db", "seconds"];
+        ["boundary", "x-gain", "y-gain", "experimental", "db", "seconds",
+         "sector-gains"];
+
+    private static readonly HashSet<string> DiagnosticsFlags = ["help", "redact"];
+
+    private static readonly HashSet<string> DiagnosticsValues = ["out", "db"];
+
+    private static readonly HashSet<string> ProfileFlags = ["help"];
+
+    private static readonly HashSet<string> ProfileValues =
+        ["game", "as", "out", "format", "db", "revision"];
+
+    private static readonly HashSet<string> ProgressFlags = ["help", "json"];
+
+    private static readonly HashSet<string> ProgressValues =
+        ["game", "scenario", "db"];
 
     private static readonly HashSet<string> ExcludeFlags = ["help"];
 
@@ -58,7 +74,10 @@ internal static class CliApplication
             !command.Equals("transform", StringComparison.OrdinalIgnoreCase) &&
             !command.Equals(
                 "exclude-session",
-                StringComparison.OrdinalIgnoreCase))
+                StringComparison.OrdinalIgnoreCase) &&
+            !command.Equals("diagnostics", StringComparison.OrdinalIgnoreCase) &&
+            !command.Equals("progress", StringComparison.OrdinalIgnoreCase) &&
+            !command.Equals("profile", StringComparison.OrdinalIgnoreCase))
         {
             command = "analyze";
             rest = args;
@@ -75,6 +94,11 @@ internal static class CliApplication
                 "exclude-session" => await RunExcludeSessionAsync(
                     rest,
                     cancellationToken),
+                "diagnostics" => await RunDiagnosticsAsync(
+                    rest,
+                    cancellationToken),
+                "progress" => await RunProgressAsync(rest, cancellationToken),
+                "profile" => await RunProfileAsync(rest, cancellationToken),
                 _ => 1
             };
         }
@@ -622,18 +646,40 @@ internal static class CliApplication
             return 1;
         }
 
+        var sectorGains = ParseSectorGains(options);
+
         var request = new InputTransformationRequest
         {
             ApplicationBoundary = boundary,
             HorizontalGain = ParseGain(options, "x-gain"),
             VerticalGain = ParseGain(options, "y-gain"),
+            GainMode = sectorGains is null
+                ? InputGainMode.Simple
+                : InputGainMode.EightSector,
+            SectorGains = sectorGains,
             UserActivated = true
         };
 
-        if (request.HorizontalGain == 1.0 && request.VerticalGain == 1.0)
+        if (request.IsIdentity)
+        {
+            throw new CliUsageException(sectorGains is null
+                ? "transform needs --x-gain and/or --y-gain other than 1.0."
+                : "every --sector-gains value is 1.0, so there is nothing to " +
+                  "transform.");
+        }
+
+        // The same guardrail the Settings page applies: a value far from 1.0 is
+        // more often a typo (11.0 for 1.10) than a deliberate gain.
+        var allowExtreme = options.ContainsKey("allow-extreme-gains");
+        var extreme = sectorGains is null &&
+            (IsExtremeGain(request.HorizontalGain) ||
+             IsExtremeGain(request.VerticalGain));
+
+        if (extreme && !allowExtreme)
         {
             throw new CliUsageException(
-                "transform needs --x-gain and/or --y-gain other than 1.0.");
+                "a gain above 2.0 or below 0.5 needs --allow-extreme-gains. " +
+                "Check for a typo such as 11.0 for 1.10.");
         }
 
         var databasePath = options.GetValueOrDefault("db") ?? DefaultDatabasePath;
@@ -660,8 +706,9 @@ internal static class CliApplication
             $"{(service.IsExperimentalModeEnabled ? "on" : "off")})");
         Console.WriteLine($"Boundary: {request.ApplicationBoundary}");
         Console.WriteLine(
-            $"Gains:    x {request.HorizontalGain:0.00} / " +
-            $"y {request.VerticalGain:0.00}");
+            $"Gains:    x {request.HorizontalGain:0.###} / " +
+            $"y {request.VerticalGain:0.###}");
+        Console.WriteLine($"Mode:     {request.GainModeDescription}");
         Console.WriteLine($"Decision: {evaluation.Decision}");
         Console.WriteLine($"Reason:   {evaluation.Detail}");
 
@@ -693,6 +740,12 @@ internal static class CliApplication
         Console.WriteLine(
             $"Transforming '{session.ApplicationBoundary}' only while it is " +
             "the foreground application.");
+        Console.WriteLine(
+            session.Diagnostics.PanicHotkey is { } hotkey
+                ? $"Restore:  press {hotkey} for 1.0x (instant restore), " +
+                  "Ctrl+C to stop."
+                : "Restore:  no panic hotkey is registered on this host; " +
+                  "Ctrl+C to stop.");
 
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(
             cancellationToken);
@@ -735,6 +788,54 @@ internal static class CliApplication
         }
     }
 
+    private static bool IsExtremeGain(double gain) =>
+        TransformationGainLimits.IsExtreme(gain);
+
+    /// <summary>
+    /// Reads the eight sector gains, index 0 right and rising counter-clockwise.
+    /// A missing option returns null, which keeps the two-axis model.
+    /// </summary>
+    private static IReadOnlyList<double>? ParseSectorGains(
+        Dictionary<string, string?> options)
+    {
+        var text = options.GetValueOrDefault("sector-gains");
+
+        if (text is null)
+        {
+            return null;
+        }
+
+        var parts = text.Split(
+            ',',
+            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        if (parts.Length != SectorGainProfile.SectorCount)
+        {
+            throw new CliUsageException(
+                $"--sector-gains needs {SectorGainProfile.SectorCount} " +
+                "comma-separated values: right, upper right, up, upper left, " +
+                "left, lower left, down, lower right.");
+        }
+
+        var gains = new double[parts.Length];
+
+        for (var index = 0; index < parts.Length; index++)
+        {
+            if (!TransformationGainLimits.TryParse(parts[index], out var gain) ||
+                !TransformationGainLimits.IsAccepted(gain))
+            {
+                throw new CliUsageException(
+                    $"--sector-gains value {index} ('{parts[index]}') must be " +
+                    "greater than 0 and at most " +
+                    $"{TransformationGainLimits.Maximum:0.##}.");
+            }
+
+            gains[index] = gain;
+        }
+
+        return gains;
+    }
+
     private static double ParseGain(
         Dictionary<string, string?> options,
         string name)
@@ -746,17 +847,12 @@ internal static class CliApplication
             return 1.0;
         }
 
-        if (!double.TryParse(
-                text,
-                NumberStyles.Float,
-                CultureInfo.InvariantCulture,
-                out var gain) ||
-            !double.IsFinite(gain) ||
-            gain <= 0 ||
-            gain > 10)
+        if (!TransformationGainLimits.TryParse(text, out var gain) ||
+            !TransformationGainLimits.IsAccepted(gain))
         {
             throw new CliUsageException(
-                $"--{name} must be a number greater than 0 and at most 10.");
+                $"--{name} must be a number greater than 0 and at most " +
+                $"{TransformationGainLimits.Maximum:0.##}.");
         }
 
         return gain;
@@ -917,6 +1013,339 @@ internal static class CliApplication
         return 0;
     }
 
+    /// <summary>
+    /// Session-by-session trend for one game or scenario. This is the same
+    /// trend the History page shows, computed by the same service.
+    /// </summary>
+    private static async Task<int> RunProgressAsync(
+        string[] args,
+        CancellationToken cancellationToken)
+    {
+        var options = ParseOptions(args, ProgressFlags, ProgressValues);
+
+        if (options.ContainsKey("help"))
+        {
+            PrintUsage();
+            return 0;
+        }
+
+        var databasePath = options.GetValueOrDefault("db") ?? DefaultDatabasePath;
+        var gameId = options.GetValueOrDefault("game");
+        var scenarioId = options.GetValueOrDefault("scenario");
+
+        var progress = new ProgressService(new TrainingStoreFactory(databasePath));
+        var report = await progress.GetProgressAsync(
+            gameId,
+            scenarioId,
+            cancellationToken);
+
+        if (options.ContainsKey("json"))
+        {
+            Console.WriteLine(JsonSerializer.Serialize(
+                report,
+                new JsonSerializerOptions
+                {
+                    WriteIndented = true,
+                    PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+                }));
+
+            return 0;
+        }
+
+        Console.WriteLine();
+        Console.WriteLine($"=== SESSION PROGRESS ({databasePath}) ===");
+        Console.WriteLine($"Game:     {gameId ?? "all"}");
+        Console.WriteLine($"Scenario: {scenarioId ?? "all"}");
+
+        if (!report.HasData)
+        {
+            Console.WriteLine("No sessions with scored trials are stored.");
+            return 0;
+        }
+
+        var trend = report.Trend;
+
+        Console.WriteLine(
+            $"Sessions: {trend.SessionCount} ({report.ScoredTrialCount} scored trials)");
+        Console.WriteLine();
+
+        foreach (var session in trend.Sessions)
+        {
+            Console.WriteLine(
+                $"  {session.StartedUtc:yyyy-MM-dd} {session.SessionId} | " +
+                $"{session.TrialCount} trials | hits " +
+                $"{(session.HitRate * 100).ToString("0", CultureInfo.InvariantCulture)}% | " +
+                $"error {session.MeanAbsoluteErrorRatio:0.0000} | " +
+                $"{session.MeanAcquisitionTimeMs:0} ms");
+        }
+
+        Console.WriteLine();
+
+        if (!trend.HasTrend)
+        {
+            Console.WriteLine(
+                "Trend: not enough sessions (three are needed). Store more " +
+                "sessions of this game or scenario.");
+            return 0;
+        }
+
+        Console.WriteLine(
+            $"Trend: {trend.Direction switch
+            {
+                TrendDirection.Improving => "improving",
+                TrendDirection.GettingWorse => "getting worse",
+                _ => "flat"
+            }}");
+        // A flat trend reports the move against the spread. A percentage from
+        // the first to the last session would contradict the slope here.
+        if (trend.IsFlat)
+        {
+            Console.WriteLine(
+                $"  Change: {Math.Abs(trend.ChangeAcrossSessions):0.0000} from the first to the last session, " +
+                "smaller than the spread, so it is noise.");
+        }
+        else
+        {
+            Console.WriteLine(
+                $"  Error: {trend.FirstError:0.0000} -> {trend.LastError:0.0000} " +
+                $"({trend.ChangeRatio.ToString("+0.0%;-0.0%;0.0%", CultureInfo.InvariantCulture)}).");
+        }
+
+        Console.WriteLine(
+            $"  Average change: {trend.SlopePerSession:+0.0000;-0.0000;0.0000} error per session.");
+
+        if (trend.BestSession is { } best)
+        {
+            Console.WriteLine(
+                $"  Best: {best.SessionId} ({best.MeanAbsoluteErrorRatio:0.0000} mean error).");
+        }
+
+        Console.WriteLine(
+            $"  Spread: {trend.Consistency:0.0000} standard deviation.");
+
+        if (trend.IsPlateau)
+        {
+            Console.WriteLine(
+                "  Plateau: the last three sessions are within 0.0100 of each other.");
+        }
+
+        return 0;
+    }
+
+    /// <summary>
+    /// The profile commands the Game Profiles page also offers: export in a
+    /// readable format, clone to a second game id, list saved copies, and
+    /// restore one. Only approved profiles are reachable here.
+    /// </summary>
+    private static async Task<int> RunProfileAsync(
+        string[] args,
+        CancellationToken cancellationToken)
+    {
+        if (args.Length == 0)
+        {
+            PrintUsage();
+            return 1;
+        }
+
+        var subcommand = args[0].ToLowerInvariant();
+        var options = ParseOptions(args.Skip(1), ProfileFlags, ProfileValues);
+
+        if (options.ContainsKey("help"))
+        {
+            PrintUsage();
+            return 0;
+        }
+
+        var databasePath = options.GetValueOrDefault("db") ?? DefaultDatabasePath;
+        var profiles = new ProfileService(
+            new TrainingStoreFactory(databasePath),
+            new UamApplicationOptions { DatabasePath = databasePath });
+        var game = options.GetValueOrDefault("game");
+
+        switch (subcommand)
+        {
+            case "export":
+            {
+                if (string.IsNullOrWhiteSpace(game))
+                {
+                    throw new CliUsageException(
+                        "profile export requires --game <id>.");
+                }
+
+                var formatText = options.GetValueOrDefault("format") ?? "json";
+
+                if (!ProfileExportFormatter.TryParse(formatText, out var format))
+                {
+                    throw new CliUsageException(
+                        "--format must be json, toml or ini.");
+                }
+
+                var path = options.GetValueOrDefault("out")
+                    ?? Path.Combine(
+                        "exports",
+                        $"uam-profile-{game}" +
+                        ProfileExportFormatter.FileExtension(format));
+
+                var written = await profiles.ExportAsync(
+                    game,
+                    path,
+                    cancellationToken,
+                    format);
+
+                Console.WriteLine(
+                    $"Exported the {game} profile to {written} ({formatText}).");
+
+                return 0;
+            }
+
+            case "clone":
+            {
+                var target = options.GetValueOrDefault("as");
+
+                if (string.IsNullOrWhiteSpace(game) ||
+                    string.IsNullOrWhiteSpace(target))
+                {
+                    throw new CliUsageException(
+                        "profile clone requires --game <id> and --as <new id>.");
+                }
+
+                var cloned = await profiles.CloneProfileAsync(
+                    game,
+                    target,
+                    cancellationToken);
+
+                Console.WriteLine(
+                    $"Cloned the {game} profile to {cloned.GameId}.");
+
+                return 0;
+            }
+
+            case "revisions":
+            {
+                if (string.IsNullOrWhiteSpace(game))
+                {
+                    throw new CliUsageException(
+                        "profile revisions requires --game <id>.");
+                }
+
+                var revisions = await profiles.GetRevisionsAsync(
+                    game,
+                    cancellationToken);
+
+                if (revisions.Count == 0)
+                {
+                    Console.WriteLine($"No saved copies exist for {game}.");
+                    return 0;
+                }
+
+                Console.WriteLine($"Saved copies of the {game} profile, newest first:");
+
+                foreach (var revision in revisions)
+                {
+                    Console.WriteLine(
+                        $"  {revision.CreatedAtUtc:yyyy-MM-dd HH:mm:ss}Z " +
+                        $"{revision.Id} " +
+                        $"({(revision.GainBasis == ApprovedGainBasis.Custom ? "custom" : "recommended")})");
+                }
+
+                return 0;
+            }
+
+            case "revert":
+            {
+                var revisionId = options.GetValueOrDefault("revision");
+
+                if (string.IsNullOrWhiteSpace(game) ||
+                    string.IsNullOrWhiteSpace(revisionId))
+                {
+                    throw new CliUsageException(
+                        "profile revert requires --game <id> and --revision <id>.");
+                }
+
+                await profiles.RestoreRevisionAsync(game, revisionId, cancellationToken);
+
+                Console.WriteLine(
+                    $"Restored {revisionId} as the newest {game} profile. " +
+                    "The profile it replaced was saved first.");
+
+                return 0;
+            }
+
+            default:
+                throw new CliUsageException(
+                    $"unknown profile command '{subcommand}'. Use export, clone, " +
+                    "revisions or revert.");
+        }
+    }
+
+    /// <summary>
+    /// Writes the same diagnostic bundle the Settings page offers, so a
+    /// terminal user can attach it to a report without opening the app.
+    /// </summary>
+    private static async Task<int> RunDiagnosticsAsync(
+        string[] args,
+        CancellationToken cancellationToken)
+    {
+        var options = ParseOptions(args, DiagnosticsFlags, DiagnosticsValues);
+
+        if (options.ContainsKey("help"))
+        {
+            PrintUsage();
+            return 0;
+        }
+
+        var databasePath = options.GetValueOrDefault("db") ?? DefaultDatabasePath;
+        var fullDatabasePath = Path.GetFullPath(databasePath);
+        var directory = options.GetValueOrDefault("out")
+            ?? Path.GetDirectoryName(fullDatabasePath)
+            ?? ".";
+
+        var experimental = new FileExperimentalModeService(
+            ExperimentalModePaths.ForDatabase(databasePath));
+
+        try
+        {
+            experimental.Load();
+        }
+        catch (Exception exception) when (
+            exception is IOException or InvalidOperationException or
+            UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine(
+                $"warning: the experimental settings file could not be read: " +
+                exception.Message);
+        }
+
+        var databaseExists = File.Exists(fullDatabasePath);
+        var bytes = databaseExists
+            ? new FileInfo(fullDatabasePath).Length
+            : 0;
+
+        var facts = new List<KeyValuePair<string, string>>
+        {
+            new("Version", typeof(CliApplication).Assembly
+                .GetName().Version?.ToString() ?? "unknown"),
+            new("Source", "UAM.Cli diagnostics"),
+            new("Database path", fullDatabasePath),
+            new("Database present", databaseExists ? "yes" : "no"),
+            new("Database bytes", bytes.ToString(CultureInfo.InvariantCulture)),
+            new("Experimental mode",
+                experimental.Current.Enabled ? "on" : "off"),
+            new("Input transformation",
+                "not running (a diagnostics command never starts a hook)")
+        };
+
+        var path = await new DiagnosticBundleService().ExportAsync(
+            directory,
+            facts,
+            redact: options.ContainsKey("redact"),
+            cancellationToken: cancellationToken);
+
+        Console.WriteLine($"Wrote a diagnostic bundle to {path}.");
+
+        return 0;
+    }
+
     private static void PrintUsage()
     {
         Console.WriteLine(
@@ -931,6 +1360,14 @@ internal static class CliApplication
               UAM.Cli transform --boundary <process> [options]
               UAM.Cli exclude-session <sessionId> --reason <reason>
                   [--note <text>] [--actor <name>] [--db <path>]
+              UAM.Cli diagnostics [--out <dir>] [--db <path>] [--redact]
+              UAM.Cli progress [--game <id>] [--scenario <id>] [--db <path>]
+                  [--json]
+              UAM.Cli profile export --game <id> [--format json|toml|ini]
+                  [--out <path>] [--db <path>]
+              UAM.Cli profile clone --game <id> --as <newId> [--db <path>]
+              UAM.Cli profile revisions --game <id> [--db <path>]
+              UAM.Cli profile revert --game <id> --revision <id> [--db <path>]
 
             Analyze options:
               --game <id>       Game to profile (default: first observation's game)
@@ -952,10 +1389,35 @@ internal static class CliApplication
               --boundary <name>  Only transform while this process is in front
               --x-gain <factor>  Horizontal gain, greater than 0 (default 1.0)
               --y-gain <factor>  Vertical gain, greater than 0 (default 1.0)
+              --sector-gains <g0,g1,...,g7>
+                                 Eight direction gains instead of the two axes:
+                                 right, upper right, up, upper left, left,
+                                 lower left, down, lower right
               --seconds <n>      Stop automatically after n seconds
               --experimental <path>  Experimental settings file
                                  (default: beside --db, uam-experimental.json)
+              --allow-extreme-gains  Accept a gain above 2.0 or below 0.5
+                                 (a typo such as 11.0 for 1.10 is refused)
               --db <path>        SQLite database path (default: uam.db)
+
+            Progress options:
+              --game <id>       Only sessions of this game
+              --scenario <id>   Only sessions of this scenario
+              --json            Print the trend as JSON instead of a table
+              --db <path>       SQLite database path (default: uam.db)
+
+            Profile options:
+              --game <id>       Approved profile to read
+              --format <name>   json, toml or ini (default: json)
+              --out <path>      Export file (default: exports/uam-profile-<id>)
+              --as <newId>      Game id for the clone
+              --revision <id>   Saved copy to restore
+              --db <path>       SQLite database path (default: uam.db)
+
+            Diagnostics options:
+              --out <dir>       Folder for the bundle (default: beside --db)
+              --redact          Reduce the home folder and full paths to names
+              --db <path>       SQLite database path (default: uam.db)
             Exclude-session options:
               --reason <reason> Required: one of
                                 pointer-confinement-unavailable,
@@ -974,8 +1436,15 @@ internal static class CliApplication
               UAM.Cli import --folder imports
               UAM.Cli sessions
               UAM.Cli transform --boundary notepad.exe --x-gain 1.2 --seconds 10
+              UAM.Cli transform --boundary notepad.exe \
+                --sector-gains 1,1.02,1,1.03,1,0.98,1,0.99 --seconds 10
               UAM.Cli exclude-session 1-calibration-1 \
                 --reason participant-withdrew --note "asked to stop after block 2"
+              UAM.Cli diagnostics --out out --redact
+              UAM.Cli progress --game valorant
+              UAM.Cli progress --json
+              UAM.Cli profile export --game valorant --format toml
+              UAM.Cli profile clone --game valorant --as valorant-ranked
 
             If a *-report.json already exists beside the database, the command
             warns that the report is now stale and records it in the audit log.

@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using UAM.Desktop.Theming;
 using UAM.Desktop.ViewModels;
 
 namespace UAM.Desktop.Views.Pages;
@@ -18,6 +19,8 @@ public partial class SettingsView : UserControl
         Interval = TimeSpan.FromMilliseconds(750)
     };
 
+    private SettingsViewModel? _scrollingViewModel;
+
     public SettingsView()
     {
         InitializeComponent();
@@ -29,6 +32,21 @@ public partial class SettingsView : UserControl
     {
         base.OnAttachedToVisualTree(e);
 
+        // A mode card can ask the page to scroll to the transformation card.
+        // The scroll lives in the view, so the card raises an event.
+        if (_scrollingViewModel is { } previous)
+        {
+            previous.TransformationControlsRequested -= OnTransformationControlsRequested;
+        }
+
+        _scrollingViewModel = ViewModel;
+
+        if (_scrollingViewModel is not null)
+        {
+            _scrollingViewModel.TransformationControlsRequested +=
+                OnTransformationControlsRequested;
+        }
+
         // Show the current refusal immediately, not after the first tick.
         ViewModel?.RefreshTransformationState();
         _stateTimer.Start();
@@ -39,6 +57,17 @@ public partial class SettingsView : UserControl
     {
         base.OnDetachedFromVisualTree(e);
         _stateTimer.Stop();
+
+        if (_scrollingViewModel is { } viewModel)
+        {
+            viewModel.TransformationControlsRequested -= OnTransformationControlsRequested;
+            _scrollingViewModel = null;
+        }
+    }
+
+    private void OnTransformationControlsRequested(object? sender, EventArgs e)
+    {
+        TransformationCard.BringIntoView();
     }
 
     private SettingsViewModel? ViewModel => DataContext as SettingsViewModel;
@@ -106,5 +135,46 @@ public partial class SettingsView : UserControl
 
         // The view model reports both the path and any failure itself.
         await viewModel.BackupDatabaseAsync();
+    }
+
+    /// <summary>
+    /// Writes the bundle and copies its path, so a bug report can carry both.
+    /// The clipboard lives in the view because the view models project has no
+    /// Avalonia reference.
+    /// </summary>
+    private async void OnExportDiagnosticBundle(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel is not { } viewModel)
+        {
+            return;
+        }
+
+        var path = await viewModel.ExportDiagnosticBundleAsync(
+            ThemeService.Instance.Current.Id);
+
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        try
+        {
+            if (TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard)
+            {
+                viewModel.ReportStatus(
+                    $"Wrote the diagnostic bundle to {path}. The clipboard is " +
+                    "not available, so copy the path by hand.");
+                return;
+            }
+
+            await clipboard.SetTextAsync(path);
+            viewModel.ReportStatus(
+                $"Wrote the diagnostic bundle and copied its path: {path}");
+        }
+        catch (Exception exception)
+        {
+            viewModel.ReportActionFailure(
+                $"Wrote the bundle, but could not copy its path: {exception.Message}");
+        }
     }
 }

@@ -1,4 +1,6 @@
 using UAM.Application;
+using UAM.Core.Models;
+using UAM.Desktop.Shared.Navigation;
 using UAM.Desktop.ViewModels;
 using UAM.Input;
 
@@ -55,9 +57,18 @@ public sealed class SettingsTransformationTests : IDisposable
         await viewModel.StartTransformationAsync();
 
         Assert.False(viewModel.IsTransforming);
-        Assert.True(viewModel.HasError);
-        Assert.Contains("Experimental Mode", viewModel.ErrorMessage);
+        Assert.False(viewModel.HasError);
+        Assert.True(viewModel.HasTransformationErrorMessage);
+        Assert.Contains(
+            "Experimental Mode",
+            viewModel.TransformationErrorMessage);
         Assert.Null(adapter.Started);
+
+        // Turning Experimental Mode on clears the refusal.
+        viewModel.AcknowledgeAimlabsWarning = true;
+        await viewModel.EnableExperimentalModeAsync();
+
+        Assert.False(viewModel.HasTransformationErrorMessage);
     }
 
     [Fact]
@@ -86,6 +97,186 @@ public sealed class SettingsTransformationTests : IDisposable
     }
 
     [Fact]
+    public async Task AStopClearsAStageRefusal()
+    {
+        var adapter = new FakeAdapter(available: true);
+        var viewModel = await CreateAsync(adapter);
+        viewModel.TransformationBoundary = "UAM.Desktop.exe";
+
+        await viewModel.StartTransformationAsync();
+        Assert.True(viewModel.HasTransformationErrorMessage);
+
+        await viewModel.StopTransformationAsync();
+
+        Assert.False(viewModel.HasTransformationErrorMessage);
+    }
+
+    [Fact]
+    public async Task ExtremeGainsNeedConfirmationAndAreClamped()
+    {
+        var adapter = new FakeAdapter(available: true);
+        var viewModel = await CreateAsync(adapter);
+        viewModel.TransformationBoundary = "notepad.exe";
+        viewModel.HorizontalGainText = "11.0";
+
+        // A typo such as 11.0 for 1.10 must not start a run silently.
+        Assert.True(viewModel.HasGainNotice);
+        Assert.True(viewModel.NeedsExtremeGainConfirmation);
+        Assert.False(viewModel.CanStartTransformation);
+        Assert.Contains("clamped", viewModel.GainNoticeText);
+
+        await viewModel.StartTransformationAsync();
+
+        Assert.True(viewModel.HasTransformationErrorMessage);
+        Assert.False(viewModel.IsTransforming);
+        Assert.Null(adapter.Started);
+
+        viewModel.AllowExtremeGains = true;
+        Assert.True(viewModel.CanStartTransformation);
+
+        await viewModel.StartTransformationAsync();
+
+        Assert.True(viewModel.IsTransforming);
+        Assert.Equal(SettingsViewModel.MaximumGain, adapter.Started!.HorizontalGain);
+    }
+
+    [Fact]
+    public async Task PanicAndResumeDriveTheSession()
+    {
+        var adapter = new FakeAdapter(available: true);
+        var viewModel = await CreateAsync(adapter);
+        viewModel.TransformationBoundary = "notepad.exe";
+
+        await viewModel.StartTransformationAsync();
+
+        Assert.True(viewModel.CanPanicTransformation);
+        Assert.False(viewModel.CanResumeTransformation);
+
+        await viewModel.PanicTransformationAsync();
+
+        Assert.True(adapter.Session!.IsBypassed);
+        Assert.True(viewModel.IsPanicBypassed);
+        Assert.Contains("1.0x", viewModel.PanicStateText);
+        Assert.True(viewModel.CanResumeTransformation);
+
+        await viewModel.ResumeTransformationAsync();
+
+        Assert.False(adapter.Session.IsBypassed);
+        Assert.False(viewModel.IsPanicBypassed);
+    }
+
+    [Fact]
+    public async Task LiveStatusNamesTheModeAndTheBoundaryMatch()
+    {
+        var adapter = new FakeAdapter(available: true);
+        var viewModel = await CreateAsync(adapter);
+        viewModel.TransformationBoundary = "notepad.exe";
+
+        await viewModel.StartTransformationAsync();
+        adapter.Session!.BoundaryMatched = true;
+        viewModel.RefreshTransformationState();
+
+        Assert.Equal(
+            InputTransformationRequest.SimpleGainModeDescription,
+            viewModel.TransformationModeText);
+        Assert.Contains("Boundary match: yes", viewModel.BoundaryMatchText);
+        Assert.Contains("42", viewModel.TransformedEventsText);
+        Assert.True(viewModel.CanPanicTransformation);
+
+        adapter.Session.BoundaryMatched = false;
+        viewModel.RefreshTransformationState();
+
+        Assert.Contains("Boundary match: no", viewModel.BoundaryMatchText);
+    }
+
+    [Fact]
+    public async Task AnApprovedProfileFillsTheEightSectorGains()
+    {
+        var adapter = new FakeAdapter(available: true);
+        var viewModel = await CreateAsync(
+            adapter,
+            profiles: new FakeProfileService([ApprovedProfile()]));
+        viewModel.TransformationBoundary = "notepad.exe";
+
+        await viewModel.LoadApprovedProfileAsync();
+
+        Assert.True(viewModel.IsEightSectorMode);
+        Assert.Equal(InputGainMode.EightSector, viewModel.SelectedGainModeOption.Mode);
+        Assert.Contains("Upper right 1.020x", viewModel.SectorGainSummary);
+        Assert.Contains("Lower left 0.980x", viewModel.SectorGainSummary);
+        Assert.True(viewModel.HasLoadedGainProfile);
+        Assert.Contains("valorant", viewModel.LoadedGainProfileText);
+
+        await viewModel.StartTransformationAsync();
+
+        Assert.True(viewModel.IsTransforming);
+        Assert.Equal(InputGainMode.EightSector, adapter.Started!.GainMode);
+        Assert.NotNull(adapter.Started.SectorGains);
+        Assert.Equal(8, adapter.Started.SectorGains!.Count);
+        Assert.Equal(1.02, adapter.Started.SectorGains[1]);
+        Assert.Equal(0.98, adapter.Started.SectorGains[5]);
+    }
+
+    [Fact]
+    public async Task EightSectorModeWithNeutralGainsIsRefused()
+    {
+        var adapter = new FakeAdapter(available: true);
+        var viewModel = await CreateAsync(adapter);
+        viewModel.TransformationBoundary = "notepad.exe";
+        viewModel.SelectedGainModeOption =
+            viewModel.GainModeOptions.Single(x => x.Mode == InputGainMode.EightSector);
+
+        Assert.True(viewModel.IsEightSectorMode);
+        Assert.False(viewModel.HasGainNotice);
+
+        await viewModel.StartTransformationAsync();
+
+        // The refusal sits in the Input Transformation card, not the page bar.
+        Assert.False(viewModel.HasError);
+        Assert.True(viewModel.HasTransformationErrorMessage);
+        Assert.Contains("Every sector gain is 1.0", viewModel.TransformationErrorMessage);
+        Assert.Null(adapter.Started);
+    }
+
+    [Fact]
+    public async Task TheSimpleModeIgnoresASectorSummary()
+    {
+        var adapter = new FakeAdapter(available: true);
+        var viewModel = await CreateAsync(adapter);
+        viewModel.TransformationBoundary = "notepad.exe";
+
+        Assert.True(viewModel.IsSimpleGainMode);
+
+        await viewModel.StartTransformationAsync();
+
+        Assert.Equal(InputGainMode.Simple, adapter.Started!.GainMode);
+        Assert.Null(adapter.Started.SectorGains);
+    }
+
+    [Fact]
+    public async Task ADiagnosticBundleIsWrittenAndReported()
+    {
+        var adapter = new FakeAdapter(available: true);
+        var viewModel = await CreateAsync(
+            adapter,
+            diagnostics: new DiagnosticBundleService());
+
+        var path = await viewModel.ExportDiagnosticBundleAsync("test-theme");
+
+        Assert.NotNull(path);
+        Assert.True(File.Exists(path));
+        Assert.Contains("diagnostics", path, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(path, viewModel.LastDiagnosticBundlePath);
+        Assert.True(viewModel.HasDiagnosticBundle);
+
+        var text = await File.ReadAllTextAsync(path!);
+
+        Assert.Contains("UAM diagnostic bundle", text);
+        Assert.Contains("Theme: test-theme", text);
+        Assert.Contains("Input transformation: not running", text);
+    }
+
+    [Fact]
     public async Task InvalidGainsAreReportedAndNothingStarts()
     {
         var adapter = new FakeAdapter(available: true);
@@ -95,9 +286,14 @@ public sealed class SettingsTransformationTests : IDisposable
 
         await viewModel.StartTransformationAsync();
 
-        Assert.True(viewModel.HasError);
+        Assert.False(viewModel.HasError);
+        Assert.True(viewModel.HasTransformationErrorMessage);
         Assert.False(viewModel.IsTransforming);
         Assert.Null(adapter.Started);
+
+        // A corrected value clears the stale refusal.
+        viewModel.HorizontalGainText = "1.10";
+        Assert.False(viewModel.HasTransformationErrorMessage);
     }
 
     [Fact]
@@ -111,8 +307,8 @@ public sealed class SettingsTransformationTests : IDisposable
 
         await viewModel.StartTransformationAsync();
 
-        Assert.True(viewModel.HasError);
-        Assert.Contains("nothing to transform", viewModel.ErrorMessage);
+        Assert.True(viewModel.HasTransformationErrorMessage);
+        Assert.Contains("nothing to transform", viewModel.TransformationErrorMessage);
         Assert.Null(adapter.Started);
     }
 
@@ -144,9 +340,16 @@ public sealed class SettingsTransformationTests : IDisposable
 
         await viewModel.StartTransformationAsync();
 
-        Assert.True(viewModel.HasError);
+        // No adapter is a refusal in the card, not on the page bar.
+        Assert.False(viewModel.HasError);
+        Assert.True(viewModel.HasTransformationErrorMessage);
+        Assert.Contains("adapter", viewModel.TransformationErrorMessage);
         Assert.False(viewModel.IsTransforming);
         Assert.Null(adapter.Started);
+
+        // A corrected boundary clears the refusal.
+        viewModel.TransformationBoundary = "mspaint.exe";
+        Assert.False(viewModel.HasTransformationErrorMessage);
     }
 
     [Fact]
@@ -168,12 +371,15 @@ public sealed class SettingsTransformationTests : IDisposable
 
         await viewModel.StartTransformationAsync();
 
-        Assert.True(viewModel.HasError);
+        Assert.True(viewModel.HasTransformationErrorMessage);
         Assert.Contains(
             "study session",
-            viewModel.ErrorMessage,
+            viewModel.TransformationErrorMessage,
             StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("calibration-1", viewModel.ErrorMessage, StringComparison.Ordinal);
+        Assert.Contains(
+            "calibration-1",
+            viewModel.TransformationErrorMessage,
+            StringComparison.Ordinal);
         Assert.False(viewModel.IsTransforming);
         Assert.Null(adapter.Started);
     }
@@ -210,8 +416,11 @@ public sealed class SettingsTransformationTests : IDisposable
 
         await viewModel.StartTransformationAsync();
 
-        Assert.True(viewModel.HasError);
-        Assert.Contains("UAM", viewModel.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+        Assert.True(viewModel.HasTransformationErrorMessage);
+        Assert.Contains(
+            "UAM",
+            viewModel.TransformationErrorMessage,
+            StringComparison.OrdinalIgnoreCase);
         Assert.False(viewModel.IsTransforming);
         Assert.Null(adapter.Started);
     }
@@ -274,10 +483,103 @@ public sealed class SettingsTransformationTests : IDisposable
         Assert.True(viewModel.CanStartTransformation);
     }
 
+    [Fact]
+    public async Task ModeCardsShowLiveStateAndOnlyRealActions()
+    {
+        var adapter = new FakeAdapter(available: true);
+        var viewModel = await CreateAsync(adapter);
+
+        var passive = ModeCard(viewModel, InputOperatingMode.PassiveMonitoring);
+        var calibration = ModeCard(viewModel, InputOperatingMode.ControlledCalibration);
+        var transformation = ModeCard(viewModel, InputOperatingMode.InputTransformation);
+
+        Assert.Equal("Idle", passive.StatusText);
+        // Passive monitoring has no on/off switch in the backend, so it must
+        // not show a button that does nothing.
+        Assert.False(passive.HasAction);
+
+        Assert.Equal("Ready in UAM Lab", calibration.StatusText);
+        Assert.True(calibration.HasAction);
+        Assert.Equal("Open UAM Lab", calibration.ActionText);
+
+        PageKey? requested = null;
+        viewModel.NavigationRequested += (_, key) => requested = key;
+        calibration.Command!.Execute(null);
+
+        Assert.Equal(PageKey.Integrations, requested);
+
+        Assert.Equal("Idle", transformation.StatusText);
+        Assert.Equal("Jump to controls", transformation.ActionText);
+
+        var jumped = 0;
+        viewModel.TransformationControlsRequested += (_, _) => jumped++;
+        transformation.Command!.Execute(null);
+
+        Assert.Equal(1, jumped);
+    }
+
+    [Fact]
+    public async Task TheTransformationCardFollowsTheRunningBoundary()
+    {
+        var adapter = new FakeAdapter(available: true);
+        var viewModel = await CreateAsync(adapter);
+        var card = ModeCard(viewModel, InputOperatingMode.InputTransformation);
+        viewModel.TransformationBoundary = "notepad.exe";
+
+        await viewModel.StartTransformationAsync();
+
+        Assert.Equal("Active on 'notepad.exe'", card.StatusText);
+        Assert.Contains("Transformed events: 42", card.StatusDetail);
+
+        await viewModel.PanicTransformationAsync();
+
+        Assert.Contains("Instant restore", card.StatusText);
+
+        await viewModel.StopTransformationAsync();
+
+        Assert.Equal("Idle", card.StatusText);
+    }
+
+    [Fact]
+    public async Task ARecordingSessionShowsOnThePassiveAndCalibrationCards()
+    {
+        var adapter = new FakeAdapter(available: true);
+        var guard = new FileHostActivityGuard(
+            Path.Combine(_directory, FileHostActivityGuard.FileName));
+        var viewModel = await CreateAsync(adapter, activityGuard: guard);
+
+        Assert.True(
+            guard.Acquire(
+                HostInputActivity.StudySession,
+                "calibration-1").Acquired);
+
+        viewModel.RefreshTransformationState();
+
+        var passive = ModeCard(viewModel, InputOperatingMode.PassiveMonitoring);
+        var calibration = ModeCard(viewModel, InputOperatingMode.ControlledCalibration);
+
+        Assert.Equal("Recording", passive.StatusText);
+        Assert.Contains("calibration-1", passive.StatusDetail);
+        Assert.Equal("Recording", calibration.StatusText);
+
+        guard.Release(HostInputActivity.StudySession, "calibration-1");
+        viewModel.RefreshTransformationState();
+
+        Assert.Equal("Idle", passive.StatusText);
+        Assert.Equal("Ready in UAM Lab", calibration.StatusText);
+    }
+
+    private static InputModeInfo ModeCard(
+        SettingsViewModel viewModel,
+        InputOperatingMode mode) =>
+        viewModel.InputModes.Single(x => x.Mode == mode);
+
     private async Task<SettingsViewModel> CreateAsync(
         FakeAdapter adapter,
         bool experimentalEnabled = true,
-        IHostActivityGuard? activityGuard = null)
+        IHostActivityGuard? activityGuard = null,
+        DiagnosticBundleService? diagnostics = null,
+        IProfileService? profiles = null)
     {
         var mode = new FileExperimentalModeService(
             Path.Combine(_directory, "uam-experimental.json"));
@@ -293,18 +595,99 @@ public sealed class SettingsTransformationTests : IDisposable
         }
 
         var viewModel = new SettingsViewModel(
-            new UamApplicationOptions(),
+            new UamApplicationOptions
+            {
+                DatabasePath = Path.Combine(_directory, "uam.db")
+            },
             new FakeDashboardService(),
             mode,
             maintenance: null,
             transformation: new ExperimentalInputTransformationService(
                 mode,
                 adapter),
-            activityGuard: activityGuard);
+            activityGuard: activityGuard,
+            diagnostics: diagnostics,
+            profiles: profiles);
 
         await viewModel.RefreshAsync();
 
         return viewModel;
+    }
+
+    private static ApprovedProfile ApprovedProfile()
+    {
+        return new ApprovedProfile
+        {
+            Id = "prf_test",
+            GameId = "valorant",
+            RecommendationId = "rec-1",
+            Profile = new GameProfile
+            {
+                GameId = "valorant",
+                DirectionalGains = new Dictionary<int, double>
+                {
+                    [0] = 1.0,
+                    [1] = 1.02,
+                    [2] = 1.0,
+                    [3] = 1.03,
+                    [4] = 1.0,
+                    [5] = 0.98,
+                    [6] = 1.0,
+                    [7] = 0.99
+                },
+                SpeedGains = new Dictionary<SpeedBand, double>
+                {
+                    [SpeedBand.Slow] = 1.0,
+                    [SpeedBand.Medium] = 1.0,
+                    [SpeedBand.Fast] = 1.0
+                }
+            },
+            ApprovedAtUtc = DateTime.UtcNow
+        };
+    }
+
+    private sealed class FakeProfileService(IReadOnlyList<ApprovedProfile> profiles)
+        : IProfileService
+    {
+        public Task<IReadOnlyList<ApprovedProfile>> GetProfilesAsync(
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(profiles);
+
+        public Task<ApprovedProfile?> GetProfileAsync(
+            string gameId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(profiles.FirstOrDefault(x => x.GameId == gameId));
+
+        public Task<ApprovedProfile> SaveEditedProfileAsync(
+            string gameId,
+            GameProfile editedProfile,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<string> ExportAsync(
+            string gameId,
+            string destinationPath,
+            CancellationToken cancellationToken = default,
+            UAM.Core.Serialization.ProfileExportFormat format =
+                UAM.Core.Serialization.ProfileExportFormat.Json) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<ProfileRevision>> GetRevisionsAsync(
+            string gameId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<ProfileRevision>>([]);
+
+        public Task<ApprovedProfile> RestoreRevisionAsync(
+            string gameId,
+            string revisionId,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<ApprovedProfile> CloneProfileAsync(
+            string sourceGameId,
+            string newGameId,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
     }
 
     private sealed class FakeAdapter(bool available) : IInputTransformationAdapter
@@ -347,6 +730,24 @@ public sealed class SettingsTransformationTests : IDisposable
         public long TransformedEvents { get; set; } = 42;
 
         public long PassedThroughEvents { get; set; } = 7;
+
+        public bool BoundaryMatched { get; set; } = true;
+
+        public bool IsBypassed { get; private set; }
+
+        public InputTransformationDiagnostics Diagnostics => new()
+        {
+            BoundaryMatched = BoundaryMatched,
+            GainModeDescription = InputTransformationRequest.SimpleGainModeDescription,
+            IsBypassed = IsBypassed,
+            PanicHotkey = null,
+            TransformedEvents = TransformedEvents,
+            PassedThroughEvents = PassedThroughEvents
+        };
+
+        public void Panic() => IsBypassed = true;
+
+        public void Resume() => IsBypassed = false;
 
         public bool Disposed { get; private set; }
 

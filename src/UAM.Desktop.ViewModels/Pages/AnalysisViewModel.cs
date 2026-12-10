@@ -26,6 +26,13 @@ public sealed class AnalysisViewModel : PageViewModelBase
     private IReadOnlyList<SpeedEstimateViewModel> _gameSpeeds = SpeedEstimateViewModel.BuildAll(null);
     private IReadOnlyList<string> _rejectionSummaries = [];
     private string _gameContextNote = string.Empty;
+    private string _confidenceGuidance = string.Empty;
+
+    /// <summary>
+    /// The analyzer's minimum samples for a confident bucket. It mirrors
+    /// AnalyticsOptions.MinimumSamples; this page only explains the gate.
+    /// </summary>
+    private const int MinimumSamplesForConfidence = 10;
 
     public AnalysisViewModel(IAnalysisService service)
         : base(PageKey.Analysis)
@@ -86,6 +93,15 @@ public sealed class AnalysisViewModel : PageViewModelBase
     public IReadOnlyList<SpeedEstimateViewModel> GlobalSpeeds => _globalSpeeds;
 
     public IReadOnlyList<SpeedEstimateViewModel> GameSpeeds => _gameSpeeds;
+
+    /// <summary>
+    /// Says which directions and speed bands are still below the confidence
+    /// gate and how many more samples each one needs. Empty when every bucket
+    /// has enough data.
+    /// </summary>
+    public string ConfidenceGuidance => _confidenceGuidance;
+
+    public bool HasConfidenceGuidance => _confidenceGuidance.Length > 0;
 
     public string TotalObservationsText => _result is null
         ? "—"
@@ -161,6 +177,7 @@ public sealed class AnalysisViewModel : PageViewModelBase
         _globalSpeeds = SpeedEstimateViewModel.BuildAll(result.GlobalModel.SpeedEstimates);
         _gameSpeeds = SpeedEstimateViewModel.BuildAll(result.GameModel.SpeedEstimates);
         _rejectionSummaries = SummarizeRejections(result.Rejections);
+        _confidenceGuidance = DescribeSampleGaps(result);
 
         _suppressSelection = true;
         try
@@ -181,6 +198,80 @@ public sealed class AnalysisViewModel : PageViewModelBase
         OnPropertyChanged(string.Empty);
         GenerateRecommendationCommand.RaiseCanExecuteChanged();
     }
+
+    /// <summary>
+    /// Turns the empty and low-count buckets into one sentence: which
+    /// directions need more samples, and which speed bands have none yet.
+    /// </summary>
+    private static string DescribeSampleGaps(AnalysisResult result)
+    {
+        var model = result.GameModel.DirectionalEstimates.Count > 0
+            ? result.GameModel
+            : result.GlobalModel;
+
+        if (model.DirectionalEstimates.Count == 0 &&
+            model.SpeedEstimates.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var parts = new List<string>();
+        var lowSectors = new List<string>();
+
+        for (var sector = 0; sector < 8; sector++)
+        {
+            var estimate = model.DirectionalEstimates
+                .FirstOrDefault(x => x.Sector == sector);
+            var count = estimate?.SampleCount ?? 0;
+
+            if (count >= MinimumSamplesForConfidence)
+            {
+                continue;
+            }
+
+            lowSectors.Add(
+                $"{DirectionName(sector)} {count} of " +
+                $"{MinimumSamplesForConfidence} " +
+                $"({MinimumSamplesForConfidence - count} more needed)");
+        }
+
+        if (lowSectors.Count > 0)
+        {
+            parts.Add(
+                "Directions below the confidence gate: " +
+                string.Join(", ", lowSectors) + ".");
+        }
+
+        var emptyBands = Enum.GetValues<SpeedBand>()
+            .Where(band => model.SpeedEstimates
+                .FirstOrDefault(x => x.Band == band)?.SampleCount is null or 0)
+            .Select(UamFormat.Band)
+            .ToList();
+
+        if (emptyBands.Count > 0)
+        {
+            parts.Add(
+                "No movement is recorded for the " +
+                string.Join(" and ", emptyBands) + " speed band. " +
+                MinimumSamplesForConfidence +
+                " or more trials at that speed give it an estimate.");
+        }
+
+        return string.Join(" ", parts);
+    }
+
+    private static string DirectionName(int sector) => sector switch
+    {
+        0 => "Right",
+        1 => "Upper right",
+        2 => "Up",
+        3 => "Upper left",
+        4 => "Left",
+        5 => "Lower left",
+        6 => "Down",
+        7 => "Lower right",
+        _ => $"Sector {sector}"
+    };
 
     private static string DescribeGameContext(AnalysisResult result, bool hasBaseline)
     {

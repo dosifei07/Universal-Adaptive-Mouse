@@ -13,6 +13,18 @@
         Background="{DynamicResource AppBackgroundBrush}"
         Title="Universal Adaptive Mouse">
 
+    <!--
+        Two shortcuts only, both safe: Ctrl+R reloads the page that is open
+        (and refuses when it has unsaved input), Escape cancels an approval
+        prompt before it creates a profile.
+    -->
+    <Window.KeyBindings>
+        <KeyBinding Gesture="Ctrl+R"
+                    Command="{Binding RefreshCurrentPageCommand}" />
+        <KeyBinding Gesture="Escape"
+                    Command="{Binding CancelCurrentActionCommand}" />
+    </Window.KeyBindings>
+
     <Grid ColumnDefinitions="276,*">
         <!-- Sidebar -->
         <Border Grid.Column="0"

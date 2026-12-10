@@ -135,11 +135,57 @@
                         </StackPanel>
 
                         <TextBlock Classes="section" Text="EXPORT" />
-                        <Grid ColumnDefinitions="*,120">
-                            <TextBox Text="{Binding ExportPath, Mode=TwoWay}" />
-                            <Button Grid.Column="1" Content="Export JSON" Classes="ghost" Margin="8,0,0,0"
+                        <Grid ColumnDefinitions="120,*,120" ColumnSpacing="8">
+                            <ComboBox ItemsSource="{Binding ExportFormats}"
+                                      SelectedItem="{Binding SelectedExportFormat, Mode=TwoWay}">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding Label}" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <TextBox Grid.Column="1" Text="{Binding ExportPath, Mode=TwoWay}" />
+                            <Button Grid.Column="2" Content="Export" Classes="ghost"
                                     Command="{Binding ExportCommand}" IsEnabled="{Binding CanExport}" />
                         </Grid>
+                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                   Text="JSON is the canonical file. TOML and INI carry the same values in a format a game config can read." />
+
+                        <TextBlock Classes="section" Text="CLONE" />
+                        <Grid ColumnDefinitions="*,120" ColumnSpacing="8">
+                            <TextBox Text="{Binding CloneGameId, Mode=TwoWay}"
+                                     PlaceholderText="New game id, for example valorant-ranked" />
+                            <Button Grid.Column="1" Content="Clone profile" Classes="ghost"
+                                    Command="{Binding CloneCommand}"
+                                    IsEnabled="{Binding CanClone}" />
+                        </Grid>
+                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                   Text="A clone is a separate approved profile with the same gains, so a ranked and a casual variant can live side by side." />
+
+                        <TextBlock Classes="section" Text="REVISION HISTORY" />
+                        <Border Classes="card" Padding="8" IsVisible="{Binding HasRevisions}">
+                            <ListBox ItemsSource="{Binding Revisions}"
+                                     SelectedItem="{Binding SelectedRevision, Mode=TwoWay}"
+                                     MaxHeight="160">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Spacing="2" Margin="2,3">
+                                            <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" />
+                                            <TextBlock Classes="caption" Text="{Binding DetailText}" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Border>
+                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                   IsVisible="{Binding !HasRevisions}"
+                                   Text="No earlier version is saved yet. A copy is kept automatically before an approval, an edit, a clone or a revert replaces this profile." />
+                        <Button Content="Restore selected version" Classes="ghost"
+                                HorizontalAlignment="Left"
+                                Command="{Binding RevertRevisionCommand}"
+                                IsEnabled="{Binding CanRevertRevision}" />
+                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                   Text="A restore saves the current profile first, so it can be undone." />
 
                         <TextBlock Text="{Binding StatusMessage}" IsVisible="{Binding HasStatusMessage}"
                                    Classes="success" TextWrapping="Wrap" />

@@ -1,4 +1,5 @@
 using UAM.Core.Models;
+using UAM.Core.Serialization;
 using UAM.Desktop.Shared.Navigation;
 using UAM.Desktop.ViewModels;
 
@@ -307,5 +308,139 @@ public sealed class ProfilesViewModelTests
 
         Assert.False(allowed);
         Assert.Equal(PageKey.Profiles, main.CurrentKey);
+    }
+
+    // ---- Export formats ---------------------------------------------
+
+    [Fact]
+    public async Task ChoosingAFormat_ChangesTheSuggestedExtension()
+    {
+        var (vm, _) = Create(Samples.Approved("p1", "valorant"));
+        await vm.RefreshAsync();
+        vm.SelectedProfile = vm.Profiles[0];
+        Assert.EndsWith(".json", vm.ExportPath);
+
+        vm.SelectedExportFormat = vm.ExportFormats
+            .Single(x => x.Format == ProfileExportFormat.Toml);
+
+        Assert.EndsWith(".toml", vm.ExportPath);
+    }
+
+    [Fact]
+    public async Task Export_SendsTheChosenFormat()
+    {
+        var (vm, service) = Create(Samples.Approved("p1", "valorant"));
+        await vm.RefreshAsync();
+        vm.SelectedProfile = vm.Profiles[0];
+        vm.SelectedExportFormat = vm.ExportFormats
+            .Single(x => x.Format == ProfileExportFormat.Ini);
+        vm.ExportPath = Path.Combine(Path.GetTempPath(), "x", "profile.ini");
+
+        await vm.ExportAsync();
+
+        Assert.Equal(ProfileExportFormat.Ini, Assert.Single(service.ExportFormats));
+        Assert.Contains("INI", vm.StatusMessage);
+    }
+
+    // ---- Clone --------------------------------------------------------
+
+    [Fact]
+    public async Task Clone_IsUnavailableUntilANewGameIdIsTyped()
+    {
+        var (vm, _) = Create(Samples.Approved("p1", "valorant"));
+        await vm.RefreshAsync();
+        vm.SelectedProfile = vm.Profiles[0];
+
+        Assert.False(vm.CanClone);
+
+        vm.CloneGameId = "valorant-casual";
+        Assert.True(vm.CanClone);
+
+        vm.CloneGameId = "VALORANT";
+        Assert.False(vm.CanClone);
+    }
+
+    [Fact]
+    public async Task Clone_CallsTheServiceAndSelectsTheNewProfile()
+    {
+        var (vm, service) = Create(Samples.Approved("p1", "valorant"));
+        await vm.RefreshAsync();
+        vm.SelectedProfile = vm.Profiles[0];
+        vm.CloneGameId = "valorant-casual";
+
+        await vm.CloneAsync();
+
+        var call = Assert.Single(service.CloneCalls);
+        Assert.Equal(("valorant", "valorant-casual"), call);
+        Assert.Equal("valorant-casual", vm.SelectedProfile?.GameId);
+        Assert.Equal(string.Empty, vm.CloneGameId);
+        Assert.Contains("Cloned", vm.StatusMessage);
+    }
+
+    // ---- Revisions ----------------------------------------------------
+
+    private static ProfileRevision Revision(string id, double sector0)
+    {
+        return new ProfileRevision
+        {
+            Id = id,
+            GameId = "valorant",
+            Profile = Samples.Profile(sector0Gain: sector0),
+            SourceProfileId = "prf_old",
+            RecommendationId = "rec_old",
+            CreatedAtUtc = Samples.Now.AddMinutes(-30)
+        };
+    }
+
+    [Fact]
+    public async Task SelectingAProfile_LoadsItsSavedCopies()
+    {
+        var (vm, service) = Create(
+            Samples.Approved("p1", "valorant"),
+            Samples.Approved("p2", "cs2", minutesAgo: 10));
+        service.Revisions.Add(Revision("rev_1", 0.95));
+        await vm.RefreshAsync();
+
+        vm.SelectedProfile = vm.Profiles.Single(x => x.GameId == "valorant");
+        await vm.LoadRevisionsAsync();
+
+        Assert.True(vm.HasRevisions);
+        Assert.Equal("rev_1", Assert.Single(vm.Revisions).Id);
+        Assert.False(vm.CanRevertRevision);
+    }
+
+    [Fact]
+    public async Task Revert_RestoresTheChosenCopy()
+    {
+        var (vm, service) = Create(Samples.Approved("p1", "valorant", sector0Gain: 1.0));
+        service.Revisions.Add(Revision("rev_1", 0.95));
+        await vm.RefreshAsync();
+        vm.SelectedProfile = vm.Profiles[0];
+        await vm.LoadRevisionsAsync();
+
+        vm.SelectedRevision = vm.Revisions[0];
+        Assert.True(vm.CanRevertRevision);
+
+        await vm.RevertRevisionAsync();
+
+        var call = Assert.Single(service.RestoreCalls);
+        Assert.Equal(("valorant", "rev_1"), call);
+        Assert.Equal(0.95, vm.SelectedProfile?.Profile.DirectionalGains[0]);
+        Assert.Contains("Restored", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task Revert_IsUnavailableWithoutAChosenCopy()
+    {
+        var (vm, service) = Create(Samples.Approved("p1", "valorant"));
+        service.Revisions.Add(Revision("rev_1", 0.95));
+        await vm.RefreshAsync();
+        vm.SelectedProfile = vm.Profiles[0];
+        await vm.LoadRevisionsAsync();
+
+        await vm.RevertRevisionAsync();
+
+        Assert.Empty(service.RestoreCalls);
+        Assert.False(vm.RevertRevisionCommand.CanExecute(null));
     }
 }

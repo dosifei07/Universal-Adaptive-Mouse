@@ -79,11 +79,39 @@ WindowsMouseTransformationSession
   `DisposeAsync` unhooks it and stops the thread.
 - Movement outside the boundary is never suppressed, and the last physical
   position is refreshed there so re-entering the boundary does not produce a
-  jump.
+  jump. The cursor position and the sub-pixel remainder also reset whenever the
+  foreground window changes.
+- **Instant restore (panic).** `Panic()` passes physical movement through at
+  1.0x in every direction without unhooking, so the pointer keeps moving and one
+  press of `Resume()` brings the gains back. The Windows session also registers a
+  global hotkey, `Ctrl+Shift+X`, on the hook thread; the session reports whether
+  Windows accepted it, and the Settings button works either way. The Settings
+  page shows the boundary match (yes/no), the gain model, the replaced count and
+  the panic state while a session runs.
+- **Gain guardrail.** The Settings page and `UAM.Cli transform` treat a gain
+  above 2.0 or below 0.5 as a possible typo (11.0 for 1.10). The desktop page
+  needs the "Use these gains anyway" tick; the CLI needs
+  `--allow-extreme-gains`. A value above 10 or below 0.1 is clamped and said so
+  before the hook starts.
+- **Two gain models.** `Simple X/Y` applies one gain to the horizontal axis and
+  one to the vertical axis. `8-Sector` applies one gain per 45° direction
+  (0° right, counter-clockwise) and blends the two nearest sectors with a cosine
+  curve, so the gain has no corner at a sector boundary and left can differ from
+  right, or upper left from lower right. Both parts of a movement are scaled by
+  the same gain, so the movement angle is unchanged.
+- The sub-pixel remainder is kept per axis in both models: 1 px at 1.006x
+  becomes 1 px and carries 0.006, so a small gain is not rounded to zero.
+- The Settings page offers the mode switch and `Load approved profile`, which
+  copies the directional gains of an approved profile into the 8-sector model.
+  Only an approved profile is readable there; a pending recommendation has no
+  route to it. A sector the profile does not carry stays at 1.0.
+- `UAM.Cli transform --sector-gains g0,g1,...,g7` runs the 8-sector model from
+  a terminal, in the order right, upper right, up, upper left, left, lower
+  left, down, lower right.
 - If `SendInput` fails the physical event is passed through unscaled: the
   pointer still moves, and nothing is lost.
-- Gains are per axis, validated to `0 < gain <= 10`, and both `1.0` is refused
-  because there is nothing to transform.
+- Gains are validated to `0 < gain <= 10` in both models; a request whose
+  every gain is `1.0` is refused because there is nothing to transform.
 - The foreground process name is cached for 250 ms to keep the hook cheap at
   high polling rates.
 
@@ -95,7 +123,15 @@ WindowsMouseTransformationSession
   reloads, and stopping unhooks immediately. Disabling Experimental Mode stops
   a running session in the same action.
 - `UAM.Cli transform --boundary <process> [--x-gain n] [--y-gain n]` runs the
-  same session from a terminal, with `--seconds` for a bounded test.
+  same session from a terminal, with `--seconds` for a bounded test. It prints
+  the gain model and the panic hotkey, and `--allow-extreme-gains` is required
+  for a value above 2.0 or below 0.5.
+- **Diagnostic bundle.** Settings offers "Copy / export diagnostic bundle" and
+  `UAM.Cli diagnostics [--out dir] [--redact]` writes the same text file. It
+  holds the version, the OS and runtime, the settings state, the names of recent
+  crash reports and the tail of the trace log. It never holds pointer samples,
+  training rows or gains history. `--redact` (or the Settings tick) reduces the
+  home folder and full paths to file names.
 - [`windows-smoke-test.md`](windows-smoke-test.md) is the manual checklist for
   the hook, boundary matching and clean unhooking.
 

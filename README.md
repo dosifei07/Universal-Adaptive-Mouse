@@ -30,7 +30,12 @@ Implemented through v0.3:
 - Explicit approval boundary between a recommendation and an approved profile.
 - Game-specific profiles with a shared global player model as the prior.
 - Local SQLite session storage (EF Core).
-- Profile export to JSON.
+- A before/after gain diff on the Optimization page, with a ±5% sanity check
+  and a live preview while the user edits the gains.
+- Saved copies of earlier approved profiles. Every overwrite keeps the replaced
+  profile, and a revert can itself be undone. A clone copies one profile to a
+  second game id.
+- Profile export to JSON, TOML or INI. JSON is the canonical round-trip format.
 - CLI for the full pipeline: load → analyze → recommend → store → approve → export.
 - Avalonia desktop app with seven pages: Dashboard, Analysis, Optimization,
   Profiles, Integrations, History, Settings.
@@ -54,7 +59,9 @@ Implemented through v0.3:
   observations through an explicit sink and never references the adaptive
   engine. See [`docs/input-layer.md`](docs/input-layer.md).
 - Experimental input transformation on Windows: an opt-in low-level mouse hook
-  that scales movement only while one named application is in the foreground.
+  that scales movement only while one named application is in the foreground,
+  with a Simple X/Y gain model and an 8-sector model that blends one gain per
+  direction.
   It is off by default, requires Experimental Mode and an explicit activation,
   and starts from Settings or `UAM.Cli transform`. It may not name UAM's own
   process as the boundary, and it cannot run while a study session or Lab block
@@ -63,7 +70,15 @@ Implemented through v0.3:
   [`docs/windows-smoke-test.md`](docs/windows-smoke-test.md).
 - A directional bias map on the Dashboard that projects the eight ring
   estimates into one confidence-weighted vector.
-- 787 automated tests across five test projects, covering the engine,
+- Session progress on the History page: mean absolute error and hit rate per
+  session, the change against the previous session of the same scenario, the
+  trend slope, the best session, the session spread and a plateau note. A list
+  that mixes scenarios says so, because different tasks do not share a scale. A
+  trend only counts as improving or getting worse when the change across the
+  sessions is larger than the session spread. Otherwise it shows as flat.
+  `UAM.Cli progress` prints the same trend from the same database, as text or
+  JSON.
+- 892 automated tests across five test projects, covering the engine,
 
 Deliberately not included yet:
 
@@ -355,9 +370,9 @@ dotnet build
 dotnet test
 ```
 
-`dotnet test UAM.slnx` currently passes 787 tests: 77 in
-`UAM.AdaptiveEngine.Tests`, 8 in `UAM.Cli.Tests`, 534 in
-`UAM.Desktop.Tests`, 135 in `UAM.Research.Tests`, and 33 in
+`dotnet test UAM.slnx` currently passes 892 tests: 89 in
+`UAM.AdaptiveEngine.Tests`, 23 in `UAM.Cli.Tests`, 589 in
+`UAM.Desktop.Tests`, 135 in `UAM.Research.Tests`, and 56 in
 `UAM.Input.Tests`. See [`docs/release-readiness.md`](docs/release-readiness.md)
 for the release review and its remaining open gates.
 
@@ -390,6 +405,10 @@ Store and inspect sessions:
 
 ```bash
 dotnet run --project src/UAM.Cli -- sessions --db uam.db
+
+# Session-by-session trend, as a table or as JSON.
+dotnet run --project src/UAM.Cli -- progress --db uam.db
+dotnet run --project src/UAM.Cli -- progress --game valorant --json --db uam.db
 ```
 
 ### Import canonical documents
@@ -433,9 +452,18 @@ UAM.Cli import <training-document.json> [--db <path>]
 UAM.Cli import --folder <path> [--db <path>]
 UAM.Cli sessions [--db <path>]
 UAM.Cli transform --boundary <process> [--x-gain <n>] [--y-gain <n>]
+    [--sector-gains g0,g1,g2,g3,g4,g5,g6,g7]
     [--seconds <n>] [--db <path>] [--experimental <path>]
+    [--allow-extreme-gains]
 UAM.Cli exclude-session <sessionId> --reason <reason>
     [--note <text>] [--actor <name>] [--db <path>]
+UAM.Cli diagnostics [--out <dir>] [--db <path>] [--redact]
+UAM.Cli progress [--game <id>] [--scenario <id>] [--json] [--db <path>]
+UAM.Cli profile export --game <id> [--format json|toml|ini]
+    [--out <path>] [--db <path>]
+UAM.Cli profile clone --game <id> --as <newId> [--db <path>]
+UAM.Cli profile revisions --game <id> [--db <path>]
+UAM.Cli profile revert --game <id> --revision <id> [--db <path>]
 
 Analyze options:
   --game <id>       Game to profile (default: first observation's game)
@@ -449,6 +477,25 @@ Analyze options:
 Import options:
   --db <path>       SQLite database path (default: uam.db)
   --folder <path>   Import every *.json document in a folder
+
+Diagnostics options:
+  --out <dir>       Bundle folder (default: beside the database)
+  --redact          Reduce the home folder and full paths to file names
+  --db <path>       SQLite database path (default: uam.db)
+
+Progress options:
+  --game <id>       Only sessions of this game
+  --scenario <id>   Only sessions of this scenario
+  --json            Print the trend as JSON instead of a table
+  --db <path>       SQLite database path (default: uam.db)
+
+Profile options:
+  --game <id>       Approved profile to read or copy (required)
+  --format <f>      json, toml or ini (default: json)
+  --out <path>      Export file (default: exports/uam-profile-<game>.<f>)
+  --as <newId>      Game id for the clone (required by clone)
+  --revision <id>   Saved copy to restore (required by revert)
+  --db <path>       SQLite database path (default: uam.db)
 
 Exclude-session options:
   --reason <reason> Required: pointer-confinement-unavailable,

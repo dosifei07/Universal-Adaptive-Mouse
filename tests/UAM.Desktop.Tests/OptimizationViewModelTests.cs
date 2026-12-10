@@ -549,4 +549,100 @@ public sealed class OptimizationViewModelTests
         Assert.Equal(PageKey.Profiles, requested);
         Assert.Empty(service.ApproveCalls);
     }
+
+    // ---- Diff against the approved profile ----------------------------
+
+    private static (OptimizationViewModel Vm, FakeOptimizationService Service)
+        CreateWithProfiles(params ApprovedProfile[] profiles)
+    {
+        var service = new FakeOptimizationService();
+        service.Items.Add(Samples.Stored("rec_1"));
+
+        var profileService = new FakeProfileService();
+        profileService.Items.AddRange(profiles);
+
+        return (
+            new OptimizationViewModel(service, new FakeAnalysisService(), profileService),
+            service);
+    }
+
+    [Fact]
+    public async Task DiffWithoutAnApprovedProfile_ComparesWithNeutral()
+    {
+        var (vm, _) = CreateWithProfiles();
+        await vm.RefreshAsync();
+
+        vm.SelectedRecommendation = Item(vm, "rec_1");
+
+        Assert.True(vm.HasDiff);
+        Assert.Equal(8, vm.DirectionalDiffs.Count);
+        Assert.Equal(3, vm.SpeedDiffs.Count);
+
+        var right = vm.DirectionalDiffs[0];
+        Assert.Equal("1.000x", right.BeforeText);
+        Assert.Equal("0.980x", right.AfterText);
+        Assert.Equal("-2.0%", right.ChangeText);
+        Assert.True(right.IsChanged);
+
+        Assert.Contains("neutral", vm.DiffBaselineText);
+        Assert.StartsWith("2 of 11", vm.DiffSummary);
+        Assert.False(vm.HasSanityWarning);
+    }
+
+    [Fact]
+    public async Task DiffWithAnApprovedProfile_UsesItsGainsAsTheBeforeColumn()
+    {
+        var (vm, _) = CreateWithProfiles(
+            Samples.Approved("p1", "valorant", sector0Gain: 1.0));
+        await vm.RefreshAsync();
+
+        vm.SelectedRecommendation = Item(vm, "rec_1");
+
+        var right = vm.DirectionalDiffs[0];
+        Assert.Equal("1.000x", right.BeforeText);
+        Assert.Equal("0.980x", right.AfterText);
+        Assert.Contains("approved profile for valorant", vm.DiffBaselineText);
+        Assert.StartsWith("1 of 11", vm.DiffSummary);
+    }
+
+    [Fact]
+    public async Task AnUnusualGain_RaisesTheSanityWarning()
+    {
+        var service = new FakeOptimizationService();
+        service.Items.Add(
+            Samples.Stored("rec_1") with
+            {
+                Recommendation = Samples.Recommendation() with
+                {
+                    ProposedProfile = Samples.Profile(sector0Gain: 0.90)
+                }
+            });
+
+        var vm = new OptimizationViewModel(
+            service,
+            new FakeAnalysisService(),
+            new FakeProfileService());
+        await vm.RefreshAsync();
+
+        vm.SelectedRecommendation = Item(vm, "rec_1");
+
+        Assert.True(vm.HasSanityWarning);
+        Assert.Contains("Right 0.900x", vm.SanityWarning);
+        Assert.Contains("5%", vm.SanityWarning);
+    }
+
+    [Fact]
+    public async Task CustomGains_LiveUpdateTheDiffPreview()
+    {
+        var (vm, _) = CreateWithProfiles();
+        await vm.RefreshAsync();
+        vm.SelectedRecommendation = Item(vm, "rec_1");
+        vm.IsCustomizingGains = true;
+
+        vm.CustomDirectionalGains[0].Editor.Gain = 1.10;
+
+        Assert.Equal("1.100x", vm.DirectionalDiffs[0].AfterText);
+        Assert.Equal("+10.0%", vm.DirectionalDiffs[0].ChangeText);
+        Assert.True(vm.DirectionalDiffs[0].IsOutsidePlausibleBand);
+    }
 }

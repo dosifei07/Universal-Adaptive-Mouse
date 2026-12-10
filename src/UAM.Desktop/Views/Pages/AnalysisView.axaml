@@ -50,6 +50,14 @@
                 </Border>
             </WrapPanel>
 
+            <Border Classes="card" IsVisible="{Binding HasConfidenceGuidance}">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="What would raise confidence" FontWeight="SemiBold" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="{Binding ConfidenceGuidance}" />
+                </StackPanel>
+            </Border>
+
             <Border Classes="card" IsVisible="{Binding HasRejections}">
                 <StackPanel Spacing="6">
                     <TextBlock Text="Rejected observations" FontWeight="SemiBold" />

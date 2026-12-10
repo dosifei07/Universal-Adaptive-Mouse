@@ -26,10 +26,21 @@ public sealed class OptimizationViewModel : PageViewModelBase
 {
     private sealed record OptimizationData(
         IReadOnlyList<StoredRecommendation> Recommendations,
-        IReadOnlyList<string> Games);
+        IReadOnlyList<string> Games,
+        IReadOnlyList<ApprovedProfile> ApprovedProfiles);
 
     private readonly IOptimizationService _service;
     private readonly IAnalysisService _analysisService;
+    private readonly IProfileService? _profiles;
+
+    private Dictionary<string, ApprovedProfile> _approvedProfiles =
+        new(StringComparer.Ordinal);
+    private IReadOnlyList<GainDiffRowViewModel> _directionalDiffs = [];
+    private IReadOnlyList<GainDiffRowViewModel> _speedDiffs = [];
+    private string _diffSummary = string.Empty;
+    private string _diffBaselineText = string.Empty;
+    private string _sanityWarning = string.Empty;
+    private bool _hasDiff;
 
     private IReadOnlyList<RecommendationItemViewModel> _all = [];
     private RecommendationItemViewModel? _selected;
@@ -46,12 +57,14 @@ public sealed class OptimizationViewModel : PageViewModelBase
 
     public OptimizationViewModel(
         IOptimizationService service,
-        IAnalysisService analysisService)
+        IAnalysisService analysisService,
+        IProfileService? profiles = null)
         : base(PageKey.Optimization)
     {
         _service = service ?? throw new ArgumentNullException(nameof(service));
         _analysisService = analysisService
             ?? throw new ArgumentNullException(nameof(analysisService));
+        _profiles = profiles;
 
         RefreshCommand = new AsyncRelayCommand(() => RefreshAsync(), () => !IsBusy);
         GenerateCommand = new AsyncRelayCommand(() => GenerateAsync(), () => CanGenerate);
@@ -104,6 +117,7 @@ public sealed class OptimizationViewModel : PageViewModelBase
             // recommendation only.
             CancelApproval();
             ResetCustomization();
+            RefreshDiffs();
             OnPropertyChanged(nameof(HasSelection));
             OnPropertyChanged(nameof(CanCustomizeGains));
             UpdateCommands();
@@ -148,6 +162,26 @@ public sealed class OptimizationViewModel : PageViewModelBase
             }
         }
     }
+
+    // ---- Diff against the approved profile ----
+
+    /// <summary>One row per direction, before and after.</summary>
+    public IReadOnlyList<GainDiffRowViewModel> DirectionalDiffs => _directionalDiffs;
+
+    /// <summary>One row per speed band, before and after.</summary>
+    public IReadOnlyList<GainDiffRowViewModel> SpeedDiffs => _speedDiffs;
+
+    public bool HasDiff => _hasDiff;
+
+    /// <summary>How many gains change and which moves most.</summary>
+    public string DiffSummary => _diffSummary;
+
+    /// <summary>What the before column is: the approved profile or 1.000x.</summary>
+    public string DiffBaselineText => _diffBaselineText;
+
+    public string SanityWarning => _sanityWarning;
+
+    public bool HasSanityWarning => _sanityWarning.Length > 0;
 
     public string ApprovalPrompt => _isConfirmingApproval && _selected is not null
         ? $"Approve the {(_isCustomizingGains && HasCustomOverrides ? "custom" : "proposed")} " +
@@ -279,7 +313,10 @@ public sealed class OptimizationViewModel : PageViewModelBase
         return LoadLatestAsync(
             async token => new OptimizationData(
                 await _service.GetRecommendationsAsync(null, token),
-                await _analysisService.GetGamesAsync(token)),
+                await _analysisService.GetGamesAsync(token),
+                _profiles is null
+                    ? []
+                    : await _profiles.GetProfilesAsync(token)),
             Apply,
             cancellationToken);
     }
@@ -427,6 +464,13 @@ public sealed class OptimizationViewModel : PageViewModelBase
             .Select(x => new RecommendationItemViewModel(x))
             .ToList();
 
+        _approvedProfiles = data.ApprovedProfiles
+            .GroupBy(x => x.GameId, StringComparer.Ordinal)
+            .ToDictionary(
+                group => group.Key,
+                group => group.OrderByDescending(x => x.ApprovedAtUtc).First(),
+                StringComparer.Ordinal);
+
         Games.Clear();
         foreach (var game in data.Games)
         {
@@ -440,6 +484,7 @@ public sealed class OptimizationViewModel : PageViewModelBase
         }
 
         ApplyFilter();
+        RefreshDiffs();
         OnPropertyChanged(nameof(NeedsTrainingData));
         UpdateCommands();
     }
@@ -568,7 +613,139 @@ public sealed class OptimizationViewModel : PageViewModelBase
         OnPropertyChanged(nameof(CustomGainHint));
         OnPropertyChanged(nameof(ApprovalPrompt));
         OnPropertyChanged(nameof(CanCustomizeGains));
+        RefreshDiffs();
         UpdateCommands();
+    }
+
+    /// <summary>
+    /// Builds the before/after rows. The before value is the approved gain when
+    /// the game has an approved profile, and 1.000x otherwise. When the user is
+    /// customising, the after value is the value they typed, so the diff is a
+    /// live preview of the profile they are about to approve.
+    /// </summary>
+    private void RefreshDiffs()
+    {
+        _directionalDiffs = [];
+        _speedDiffs = [];
+        _diffSummary = string.Empty;
+        _diffBaselineText = string.Empty;
+        _sanityWarning = string.Empty;
+        _hasDiff = false;
+
+        if (_selected is null)
+        {
+            NotifyDiffs();
+            return;
+        }
+
+        var proposed = _selected.Stored.Recommendation.ProposedProfile;
+        _approvedProfiles.TryGetValue(_selected.GameId, out var approved);
+
+        var customDirectional = CustomDirectionalValues();
+        var customSpeed = CustomSpeedValues();
+
+        var directional = proposed.DirectionalGains
+            .OrderBy(x => x.Key)
+            .Select(pair => new GainDiffRowViewModel(
+                UamFormat.Direction(pair.Key),
+                ApprovedGain(approved, pair.Key, pair.Value),
+                customDirectional.TryGetValue(pair.Key, out var custom)
+                    ? custom
+                    : pair.Value))
+            .ToList();
+
+        var speed = proposed.SpeedGains
+            .OrderBy(x => (int)x.Key)
+            .Select(pair => new GainDiffRowViewModel(
+                UamFormat.Band(pair.Key),
+                approved is not null &&
+                approved.Profile.SpeedGains.TryGetValue(pair.Key, out var before)
+                    ? before
+                    : 1.0,
+                customSpeed.TryGetValue(pair.Key, out var custom)
+                    ? custom
+                    : pair.Value))
+            .ToList();
+
+        _directionalDiffs = directional;
+        _speedDiffs = speed;
+
+        _diffBaselineText = approved is null
+            ? $"No approved profile exists for {_selected.GameId} yet, so every " +
+              "value is compared with the neutral 1.000x."
+            : $"Compared with the approved profile for {_selected.GameId} " +
+              $"({UamFormat.Date(approved.ApprovedAtUtc)}).";
+
+        var all = directional.Concat(speed).ToList();
+        var changed = all.Where(x => x.IsChanged).ToList();
+
+        _diffSummary = changed.Count == 0
+            ? "No gain differs from the approved profile."
+            : $"{changed.Count} of {all.Count} gains change; the largest is " +
+              $"{changed.OrderByDescending(x => Math.Abs(x.ChangePercent)).First().Label} " +
+              $"{changed.OrderByDescending(x => Math.Abs(x.ChangePercent)).First().ChangeText}.";
+
+        var outside = all.Where(x => x.IsOutsidePlausibleBand).ToList();
+
+        _sanityWarning = outside.Count == 0
+            ? string.Empty
+            : "Sanity check: " +
+              string.Join(
+                  ", ",
+                  outside.Take(4).Select(x => $"{x.Label} {x.AfterText}")) +
+              (outside.Count > 4 ? $" and {outside.Count - 4} more" : string.Empty) +
+              $" sit more than " +
+              $"{GainDiffRowViewModel.PlausibleBand * 100:0}% from 1.000x. That is " +
+              "unusual for this engine; check the data before approving.";
+
+        _hasDiff = all.Count > 0;
+        NotifyDiffs();
+    }
+
+    private Dictionary<int, double> CustomDirectionalValues()
+    {
+        if (!_isCustomizingGains)
+        {
+            return [];
+        }
+
+        return _directionalKeys
+            .Zip(CustomDirectionalGains, (key, row) => (key, Gain: row.Editor.Gain))
+            .ToDictionary(x => x.key, x => x.Gain);
+    }
+
+    private Dictionary<SpeedBand, double> CustomSpeedValues()
+    {
+        if (!_isCustomizingGains)
+        {
+            return [];
+        }
+
+        return _speedKeys
+            .Zip(CustomSpeedGains, (key, row) => (key, Gain: row.Editor.Gain))
+            .ToDictionary(x => x.key, x => x.Gain);
+    }
+
+    private static double ApprovedGain(
+        ApprovedProfile? approved,
+        int sector,
+        double fallback)
+    {
+        return approved is not null &&
+            approved.Profile.DirectionalGains.TryGetValue(sector, out var before)
+                ? before
+                : approved is null ? 1.0 : fallback;
+    }
+
+    private void NotifyDiffs()
+    {
+        OnPropertyChanged(nameof(DirectionalDiffs));
+        OnPropertyChanged(nameof(SpeedDiffs));
+        OnPropertyChanged(nameof(HasDiff));
+        OnPropertyChanged(nameof(DiffSummary));
+        OnPropertyChanged(nameof(DiffBaselineText));
+        OnPropertyChanged(nameof(SanityWarning));
+        OnPropertyChanged(nameof(HasSanityWarning));
     }
 
     private void UpdateCommands()

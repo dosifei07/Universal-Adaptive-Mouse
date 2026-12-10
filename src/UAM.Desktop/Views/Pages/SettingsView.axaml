@@ -56,12 +56,26 @@
                             <DataTemplate>
                                 <Border Classes="card" Margin="0,6,0,0">
                                     <StackPanel Spacing="4">
-                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <Ellipse Width="7" Height="7"
+                                                     VerticalAlignment="Center"
+                                                     Fill="{DynamicResource AccentBrush}" />
+                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                                            <TextBlock Classes="caption" FontWeight="SemiBold"
+                                                       VerticalAlignment="Center"
+                                                       Text="{Binding StatusText}" />
+                                        </StackPanel>
                                         <TextBlock Classes="caption" Text="{Binding ModeName}" />
+                                        <TextBlock Classes="muted" TextWrapping="Wrap"
+                                                   Text="{Binding StatusDetail}" />
                                         <TextBlock Classes="muted" TextWrapping="Wrap"
                                                    Text="{Binding Description}" />
                                         <TextBlock Classes="muted" TextWrapping="Wrap"
                                                    Text="{Binding ModificationText}" />
+                                        <Button Content="{Binding ActionText}" Classes="ghost"
+                                                HorizontalAlignment="Left"
+                                                Command="{Binding Command}"
+                                                IsVisible="{Binding HasAction}" />
                                     </StackPanel>
                                 </Border>
                             </DataTemplate>
@@ -70,7 +84,7 @@
                 </StackPanel>
             </Border>
 
-            <Border Classes="card">
+            <Border Classes="card" x:Name="TransformationCard">
                 <StackPanel Spacing="10">
                     <TextBlock Text="Input transformation" FontSize="17" FontWeight="SemiBold" />
                     <TextBlock Classes="muted" TextWrapping="Wrap"
@@ -80,7 +94,7 @@
                     <TextBlock Classes="warning" TextWrapping="Wrap"
                                Text="Only cursor-based input is affected: applications that read raw device input bypass the hook. Injected movement is visible to anti-cheat software." />
 
-                    <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto"
+                    <Grid ColumnDefinitions="160,*" RowDefinitions="Auto,Auto,Auto,Auto"
                           RowSpacing="8" ColumnSpacing="10">
                         <TextBlock Grid.Row="0" Grid.Column="0" Classes="muted"
                                    VerticalAlignment="Center" Text="Boundary" />
@@ -95,23 +109,117 @@
                                    VerticalAlignment="Center" Text="Vertical gain" />
                         <TextBox Grid.Row="2" Grid.Column="1"
                                  Text="{Binding VerticalGainText, Mode=TwoWay}" />
+                        <TextBlock Grid.Row="3" Grid.Column="0" Classes="muted"
+                                   VerticalAlignment="Center" Text="Mode" />
+                        <TextBlock Grid.Row="3" Grid.Column="1" VerticalAlignment="Center"
+                                   Text="{Binding TransformationModeText}" />
                     </Grid>
+
+                    <StackPanel Spacing="4">
+                        <TextBlock Classes="muted" Text="Gain mode" />
+                        <ComboBox Width="380" HorizontalAlignment="Left"
+                                  ItemsSource="{Binding GainModeOptions}"
+                                  SelectedItem="{Binding SelectedGainModeOption, Mode=TwoWay}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Label}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
+
+                    <StackPanel Spacing="6" IsVisible="{Binding IsEightSectorMode}">
+                        <TextBlock Classes="muted" TextWrapping="Wrap"
+                                   Text="8-Sector blends the two nearest direction gains with a cosine curve. Both parts of a movement are scaled by one gain, so its angle stays the same and each diagonal can differ." />
+                        <ComboBox Width="280" HorizontalAlignment="Left"
+                                  PlaceholderText="Approved profile"
+                                  ItemsSource="{Binding ApprovedProfiles}"
+                                  SelectedItem="{Binding SelectedApprovedProfile, Mode=TwoWay}" />
+                        <Button Content="Load approved profile" Classes="ghost"
+                                HorizontalAlignment="Left"
+                                Command="{Binding LoadApprovedProfileCommand}" />
+                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                   Text="{Binding SectorGainSummary}" />
+                        <TextBlock Classes="muted" TextWrapping="Wrap"
+                                   IsVisible="{Binding HasLoadedGainProfile}"
+                                   Text="{Binding LoadedGainProfileText}" />
+                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                   Text="Only an approved profile can be loaded. A pending recommendation has no route here." />
+                    </StackPanel>
+
+                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                               IsVisible="{Binding IsSimpleGainMode}"
+                               Text="The horizontal and vertical boxes apply in Simple mode only." />
+
+                    <TextBlock Classes="warning" TextWrapping="Wrap"
+                               IsVisible="{Binding HasGainNotice}"
+                               Text="{Binding GainNoticeText}" />
+                    <CheckBox Content="Use these gains anyway"
+                              IsChecked="{Binding AllowExtremeGains}"
+                              IsVisible="{Binding NeedsExtremeGainConfirmation}" />
 
                     <WrapPanel>
                         <Button Content="Start transformation" Classes="primary"
+                                Margin="0,0,8,0"
                                 Command="{Binding StartTransformationCommand}" />
                         <Button Content="Stop transformation" Classes="ghost"
+                                Margin="0,0,8,0"
                                 Command="{Binding StopTransformationCommand}" />
+                        <Button Content="Instant restore (1.0x)" Classes="ghost"
+                                Margin="0,0,8,0"
+                                Command="{Binding PanicTransformationCommand}" />
+                        <Button Content="Resume gains" Classes="ghost"
+                                Command="{Binding ResumeTransformationCommand}" />
                     </WrapPanel>
+
+                    <TextBlock Classes="error" TextWrapping="Wrap"
+                               IsVisible="{Binding HasTransformationErrorMessage}"
+                               Text="{Binding TransformationErrorMessage}" />
 
                     <TextBlock Classes="warning" TextWrapping="Wrap"
                                IsVisible="{Binding HasTransformationBlockedReason}"
                                Text="{Binding TransformationBlockedReason}" />
 
+                    <Border Background="{DynamicResource AppBackgroundBrush}"
+                            CornerRadius="10" Padding="12,10"
+                            IsVisible="{Binding IsTransforming}">
+                        <StackPanel Spacing="3">
+                            <TextBlock Text="LIVE HOOK STATUS"
+                                       FontSize="10" FontWeight="SemiBold" LetterSpacing="0.9"
+                                       Foreground="{DynamicResource TextMutedBrush}" />
+                            <TextBlock Classes="caption" TextWrapping="Wrap"
+                                       Text="{Binding BoundaryMatchText}" />
+                            <TextBlock Classes="caption" TextWrapping="Wrap"
+                                       Text="{Binding TransformedEventsText}" />
+                            <TextBlock Classes="caption" TextWrapping="Wrap"
+                                       Text="{Binding PanicStateText}" />
+                            <TextBlock Classes="caption" TextWrapping="Wrap"
+                                       Text="{Binding PanicHotkeyText}" />
+                        </StackPanel>
+                    </Border>
+
                     <TextBlock Text="{Binding TransformationStatusText}" FontWeight="SemiBold"
                                TextWrapping="Wrap" />
                     <TextBlock Classes="muted" TextWrapping="Wrap"
                                Text="Stopping unhooks immediately. Turning Experimental Mode off also stops a running transformation. A study session and a transformation cannot run at the same time. The counters refresh while this page is open." />
+                </StackPanel>
+            </Border>
+
+            <Border Classes="card">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Diagnostics" FontSize="17" FontWeight="SemiBold" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="A diagnostic bundle holds the version, the OS and runtime, the current settings state, the tail of the trace log and the names of recent crash reports. It never holds pointer samples, training rows or gains history." />
+                    <CheckBox Content="Redact file paths (the home folder and full paths become file names)"
+                              IsChecked="{Binding RedactDiagnosticPaths}" />
+                    <WrapPanel>
+                        <Button Content="Copy / export diagnostic bundle" Classes="ghost"
+                                Click="OnExportDiagnosticBundle"
+                                IsEnabled="{Binding CanExportDiagnostics}" />
+                    </WrapPanel>
+                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                               IsVisible="{Binding HasDiagnosticBundle}"
+                               Text="{Binding LastDiagnosticBundlePath}" />
                 </StackPanel>
             </Border>
 

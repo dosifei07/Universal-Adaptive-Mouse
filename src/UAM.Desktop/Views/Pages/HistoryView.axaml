@@ -34,6 +34,25 @@
                 </Border>
             </WrapPanel>
 
+            <Border Classes="card" IsVisible="{Binding HasProgress}">
+                <StackPanel Spacing="4">
+                    <TextBlock Classes="caption" Text="PROGRESS" LetterSpacing="0.7" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               IsVisible="{Binding HasMixedScenarios}"
+                               Text="{Binding MixedScenarioText}" />
+                    <TextBlock FontSize="18" FontWeight="SemiBold" Text="{Binding TrendHeadline}" />
+                    <TextBlock TextWrapping="Wrap" Text="{Binding TrendText}" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               IsVisible="{Binding HasTrend}" Text="{Binding SlopeText}" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               IsVisible="{Binding HasBestSession}" Text="{Binding BestSessionText}" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               IsVisible="{Binding HasTrend}" Text="{Binding ConsistencyText}" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               IsVisible="{Binding HasPlateau}" Text="{Binding PlateauText}" />
+                </StackPanel>
+            </Border>
+
             <Border Classes="card" IsVisible="{Binding IsEmpty}">
                 <StackPanel Spacing="4">
                     <TextBlock Text="No stored sessions" FontWeight="SemiBold" />
@@ -48,7 +67,7 @@
 
             <Border Classes="card flush">
                 <StackPanel>
-                    <Grid ColumnDefinitions="2*,1.4*,1.4*,1.2*,1*,1.2*,1.2*" Margin="18,12"
+                    <Grid ColumnDefinitions="2*,1.4*,1.4*,1.2*,1*,1.2*,1.1*,1.2*" Margin="18,12"
                           Background="{DynamicResource TableHeaderBrush}">
                         <TextBlock Classes="caption" Text="SESSION" FontWeight="SemiBold" />
                         <TextBlock Grid.Column="1" Classes="caption" Text="GAME" FontWeight="SemiBold" />
@@ -56,20 +75,22 @@
                         <TextBlock Grid.Column="3" Classes="caption" Text="STARTED" FontWeight="SemiBold" />
                         <TextBlock Grid.Column="4" Classes="caption" Text="DURATION" FontWeight="SemiBold" />
                         <TextBlock Grid.Column="5" Classes="caption" Text="OBSERVATIONS" FontWeight="SemiBold" />
-                        <TextBlock Grid.Column="6" Classes="caption" Text="EXCLUSION" FontWeight="SemiBold" />
+                        <TextBlock Grid.Column="6" Classes="caption" Text="CHANGE IN ERROR" FontWeight="SemiBold" />
+                        <TextBlock Grid.Column="7" Classes="caption" Text="EXCLUSION" FontWeight="SemiBold" />
                     </Grid>
 
                     <ItemsControl ItemsSource="{Binding Sessions}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Grid ColumnDefinitions="2*,1.4*,1.4*,1.2*,1*,1.2*,1.2*" Margin="18,10">
+                                <Grid ColumnDefinitions="2*,1.4*,1.4*,1.2*,1*,1.2*,1.1*,1.2*" Margin="18,10">
                                     <TextBlock Text="{Binding SessionId}" TextTrimming="CharacterEllipsis" />
                                     <TextBlock Grid.Column="1" Text="{Binding GameId}" />
                                     <TextBlock Grid.Column="2" Text="{Binding ScenarioId}" />
                                     <TextBlock Grid.Column="3" Text="{Binding StartedText}" />
                                     <TextBlock Grid.Column="4" Text="{Binding DurationText}" />
                                     <TextBlock Grid.Column="5" Text="{Binding ObservationCountText}" />
-                                    <TextBlock Grid.Column="6" Text="{Binding ExclusionStatusText}" />
+                                    <TextBlock Grid.Column="6" Text="{Binding ErrorChangeText}" />
+                                    <TextBlock Grid.Column="7" Text="{Binding ExclusionStatusText}" />
                                 </Grid>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
