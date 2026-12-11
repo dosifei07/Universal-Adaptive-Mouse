@@ -1,4 +1,4 @@
-﻿using Avalonia;
+using Avalonia;
 using System;
 using UAM.Desktop.Shared.Diagnostics;
 
@@ -12,6 +12,15 @@ sealed class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        // A second copy would fight over the database file, the imports folder
+        // and the global hotkey. It signals the first copy and exits.
+        using var instance = SingleInstanceGuard.Acquire();
+
+        if (instance is null)
+        {
+            return;
+        }
+
         // A crash before the window exists must still leave a report, so the
         // handlers are attached before Avalonia starts.
         CrashReporter.Install();

@@ -57,7 +57,12 @@ public sealed class TransformPathGainFileIsolationTests
             yield return Path.Combine(root, relative);
         }
 
-        foreach (var project in new[] { "UAM.Input", "UAM.Input.Windows" })
+        foreach (var project in new[]
+                 {
+                     "UAM.Input",
+                     "UAM.Input.Windows",
+                     "UAM.Input.Linux"
+                 })
         {
             foreach (var file in Directory.EnumerateFiles(
                          Path.Combine(root, "src", project),

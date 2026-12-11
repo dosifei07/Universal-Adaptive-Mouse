@@ -1,5 +1,62 @@
 # Release notes
 
+## v1.2.0 — Linux input transformation, tray, cm/360 and replay derivation
+
+- Input transformation now works on Linux as well as Windows. `UAM.Input.Linux`
+  reads the mouse through evdev and writes the transformed movement to a uinput
+  virtual device, reusing the same sector gains, boundary match and panic
+  hotkey as the Windows low-level hook. The desktop app and `UAM.Cli transform`
+  pick the adapter for the host; any other host gets an adapter that reports
+  why it cannot transform instead of pretending to be ready. The `uam` package
+  installs `99-uam-input.rules` under `/usr/lib/udev/rules.d` and tells the user
+  to join the `input` group.
+- Closing the window can now hide UAM to the system tray instead of quitting.
+  The choice is off by default and persisted in `uam.tray.json` beside the
+  database, so a desktop without a visible tray icon still quits normally. The
+  tray menu restores the window, toggles the setting and quits.
+- A second copy of the app now signals the first copy to come to the front and
+  exits, instead of fighting over the database file, the imports folder and the
+  global hotkey. The lock is a named mutex; the activation signal is a file in
+  the temporary folder, because .NET named events are Windows-only.
+- UAM Lab can match the game's cm/360: enter mouse DPI, in-game cm/360 and the
+  OS pointer multiplier, and the simple grid spawns targets at the distance the
+  flick needs on the mouse pad. The session shows the physical distance of the
+  current target, clamps a radius that would leave the canvas and says so, and
+  never changes the fixed distances of a scored study protocol.
+- Added a removable `UAM.AimlabsExperimental` module behind the existing
+  Experimental Mode + Aimlabs acknowledgement gate. It turns a local replay into
+  a canonical `TrainingDocument` and imports it through the normal
+  `ImportService` validation, provenance and idempotency path.
+- Added schema-aware decoding for the raw Avro gameplay record (client schemas
+  2.0 and 2.1); the structural packed-array scan remains as a warned fallback.
+  Trials come from the recorded `TARGET_HIT` / `TARGET_MISS` outcomes rather
+  than `PLAYER_SHOT`, because real replays often omit per-shot events while the
+  outcomes are complete. Miss outcomes carry no target id, so they are
+  attributed to the nearest live target, falling back to the nearest
+  already-spawned target; that rule is written into each trial's source and is
+  never presented as a decoded id. Target centres and angular radii are
+  reconstructed with the capsule/sphere rule used by Aimlabs' own replay viewer.
+  On 50 real replays recorded hits had a median endpoint error of about 0.6° and
+  a maximum of about 6.4°; misses remain unbounded by design. Tracking modes
+  (roughly 100 Hz outcome samples) are documented separately from discrete click
+  shots. The stable app only sees `IAimlabsExperimentalModule`; replacing
+  `AimlabsExperimentalComposition.Create` with the disabled module removes the
+  whole path.
+- Added a directional bias map to the Dashboard: the eight directional
+  estimates the ring heatmap shows are projected into one confidence-weighted
+  two-dimensional vector, so both views read from the same estimates and cannot
+  disagree about which sectors carry data. A sector with no samples contributes
+  nothing, and the readout never implies more confidence than the analyzer
+  reports.
+- Settings reports the Linux adapter state and the tray preference, and the
+  transformation card and fallback message no longer describe transformation as
+  Windows-only. The docs (`input-layer.md`, `experimental-mode.md`,
+  `architecture.md`, `windows-smoke-test.md`) now cover both adapters.
+- Fixed tests that had gone stale against the current Lab layout and cm/360
+  calibration, and extended the research transform-path isolation check to
+  `UAM.Input.Linux`.
+- 917 automated tests: 89 engine, 24 CLI, 599 desktop, 135 research, 70 input.
+
 ## v1.0.2 — the approval and profile buttons re-enable themselves
 
 - Confirm approval no longer stays unclickable after Begin approval. The
@@ -59,45 +116,11 @@
   changes came from the isolated [`v1.1` audit](v1.1-isolated-audit.md).
 - Added a diagnostic bundle (version, OS, settings state, trace tail, crash
   report names) with optional path redaction.
-- This tag also contains the two items recorded under Unreleased below.
+- The Aimlabs replay derivation and the dashboard bias map landed after this
+  tag; they are recorded in v1.2.0 above.
 - The CLI and research banners print the assembly version, so the version has
   one source: `Directory.Build.props`.
 - 894 automated tests: 89 engine, 24 CLI, 590 desktop, 135 research, 56 input.
-
-## Unreleased — Aimlabs replay training derivation
-
-- Added a removable `UAM.AimlabsExperimental` module behind the existing
-  Experimental Mode + Aimlabs acknowledgement gate. It turns a local replay into
-  a canonical `TrainingDocument` and imports it through the normal
-  `ImportService` validation, provenance and idempotency path.
-- Added schema-aware decoding for the raw Avro gameplay record (client schemas
-  2.0 and 2.1). The structural packed-array scan remains as a warned fallback.
-- Trials now come from the replay's recorded `TARGET_HIT` / `TARGET_MISS`
-  outcome events rather than `PLAYER_SHOT`, because real replays often omit
-  per-shot events while the outcomes are complete.
-- Miss outcomes carry no target id, so they are attributed to the nearest live
-  target, falling back to the nearest already-spawned target. The rule is
-  written into each trial's source and never presented as a decoded id.
-- Target centres and angular radii are reconstructed with the capsule/sphere
-  rule used by Aimlabs' own replay viewer. On 50 real replays recorded hits had
-  a median endpoint error of about 0.6° and a maximum of about 6.4°; misses
-  remain unbounded by design.
-- Tracking modes (roughly 100 Hz outcome samples) are documented separately from
-  discrete click shots.
-- The stable app only sees `IAimlabsExperimentalModule`; replacing
-  `AimlabsExperimentalComposition.Create` with the disabled module removes the
-  whole path.
-- 665 automated tests: 77 engine, 2 CLI, 450 desktop, 120 research and 16 input.
-
-## Unreleased — dashboard directional bias map
-
-- Added a directional bias map to the Dashboard: the eight directional
-  estimates the ring heatmap shows are projected into one confidence-weighted
-  two-dimensional vector, so both views read from the same estimates and cannot
-  disagree about which sectors carry data.
-- Derived entirely from the existing `HeatmapCellViewModel` values. A sector
-  with no samples contributes nothing, and the readout never implies more
-  confidence than the analyzer reports.
 
 ## v1.0 — stable release
 

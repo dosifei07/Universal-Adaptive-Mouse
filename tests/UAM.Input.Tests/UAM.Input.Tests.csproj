@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\UAM.Input\UAM.Input.csproj" />
+    <ProjectReference Include="..\..\src\UAM.Input.Linux\UAM.Input.Linux.csproj" />
   </ItemGroup>
 
 </Project>

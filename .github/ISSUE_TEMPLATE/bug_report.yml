@@ -1,0 +1,79 @@
+name: Bug report
+description: Report a problem with UAM.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please attach a **redacted** diagnostic bundle:
+        Settings → Diagnostics → Copy / export diagnostic bundle.
+        The bundle holds the version, OS, settings state and log tail. It does
+        not hold pointer samples, training rows or gains history.
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      description: Include the session type on Linux.
+      options:
+        - Windows 10
+        - Windows 11
+        - Linux (X11)
+        - Linux (Wayland)
+        - Linux (Flatpak application, for example Sober)
+        - macOS
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: UAM version
+      description: The version shown in Settings, or the file name of the release.
+      placeholder: "1.2.0"
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Settings
+        2. Start a transformation with boundary ...
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual result
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Redacted diagnostic bundle
+      description: Paste the bundle text or attach the file.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I removed personal data from the bundle and any logs.
+          required: true
+        - label: I tested with an offline or single-player application, not a live match.
+          required: false

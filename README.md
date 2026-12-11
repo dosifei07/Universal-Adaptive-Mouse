@@ -1,6 +1,6 @@
 # Universal Adaptive Mouse (UAM)
 
-**UAM v1.1 (stable)** — a provider-independent engine for learning a player's
+**UAM v1.2 (stable)** — a provider-independent engine for learning a player's
 aiming bias and generating conservative, game-specific optimization profiles,
 with an Avalonia desktop app and a versioned, provenance-carrying import
 pipeline.
@@ -8,14 +8,30 @@ pipeline.
 The stable release adds two explicit, off-by-default surfaces: **Experimental
 Mode**, a local opt-in that can enable Aimlabs canonical imports, and a
 platform-neutral **input layer** with passive monitoring, controlled
-calibration and future transformation modes. A Windows-only mouse hook can
-scale movement inside one named application, but only behind Experimental Mode
-and an explicit activation; no driver or virtual HID device ships, and nothing
-is transformed automatically.
+calibration and future transformation modes. A Windows low-level mouse hook and
+a Linux evdev/uinput adapter can scale movement inside one named application,
+but only behind Experimental Mode and an explicit activation; no kernel driver
+ships, and nothing is transformed automatically.
 
 The v0.4 study protocol is a **draft** (revision 3) and is **not registered**.
 No v0.4 study data has been collected. The v0.3 feature set and v0.4 research
 tooling are implemented; the study itself has not started.
+
+---
+
+## Try UAM in five minutes
+
+1. Open **Integrations** and run a UAM Lab grid session. The completed trial
+   is imported automatically.
+2. Open **Aim Analysis**. The directional map shows overshoot and undershoot
+   per sector, with the confidence of each estimate.
+3. Open **Optimization** and read the proposed gains. Approve only when the
+   data is above the confidence gate.
+4. Open **Game Profiles** to export the approved profile as JSON, TOML or INI,
+   or to clone it for a second game.
+
+The same loop works from a terminal: `UAM.Cli analyze`, then `import`, then
+`profile export`. See [Run the pipeline](#run-the-pipeline).
 
 ---
 
@@ -58,15 +74,20 @@ Implemented through v0.3:
   calibration and future transformation modes. It exposes normalized
   observations through an explicit sink and never references the adaptive
   engine. See [`docs/input-layer.md`](docs/input-layer.md).
-- Experimental input transformation on Windows: an opt-in low-level mouse hook
-  that scales movement only while one named application is in the foreground,
-  with a Simple X/Y gain model and an 8-sector model that blends one gain per
-  direction.
+- Experimental input transformation on Windows and Linux: an opt-in adapter
+  that scales movement inside one named application, with a Simple X/Y gain
+  model and an 8-sector model that blends one gain per direction. Windows uses
+  a low-level mouse hook and transforms only while the named process is in the
+  foreground. Linux reads physical mice through evdev and emits the scaled
+  movement through a uinput virtual mouse, so raw-input and Flatpak
+  applications see it too; when the compositor cannot report the front window,
+  the boundary falls back to all applications. Linux needs the bundled
+  `99-uam-input.rules` and membership of the `input` group.
   It is off by default, requires Experimental Mode and an explicit activation,
   and starts from Settings or `UAM.Cli transform`. It may not name UAM's own
   process as the boundary, and it cannot run while a study session or Lab block
   is running (nor the reverse): a lease file beside the database keeps the two
-  activities exclusive across processes. The manual check list is
+  activities exclusive across processes. The Windows manual check list is
   [`docs/windows-smoke-test.md`](docs/windows-smoke-test.md).
 - A directional bias map on the Dashboard that projects the eight ring
   estimates into one confidence-weighted vector.
@@ -78,46 +99,47 @@ Implemented through v0.3:
   sessions is larger than the session spread. Otherwise it shows as flat.
   `UAM.Cli progress` prints the same trend from the same database, as text or
   JSON.
-- 894 automated tests across five test projects, covering the engine,
+- 917 automated tests across five test projects, covering the engine,
 
 Deliberately not included yet:
 
-- A virtual HID driver, and any input transformation outside the Windows
-  Experimental Mode opt-in.
+- A kernel virtual HID driver, a macOS transformation adapter, and any input
+  transformation outside the Experimental Mode opt-in. A Linux session creates
+  a temporary uinput virtual mouse, not a driver.
 - Automatic Aimlabs service integration (replay research and an explicit
   experimental import gate only).
 - Anti-cheat-sensitive game integrations.
-- Code signing (the v1.1.0 binaries are unsigned), auto-update, and macOS packages.
+- Code signing (the v1.2.0 binaries are unsigned), auto-update, and macOS packages.
 
 ---
 
-## Download and install (v1.1.0)
+## Download and install (v1.2.0)
 
-The v1.1.0 desktop binaries are published at
-**[github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.1.0](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.1.0)**:
+The v1.2.0 desktop binaries are published at
+**[github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.0](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.0)**:
 
 | Platform | Asset | Size |
 | --- | --- | --- |
-| Windows 10/11 x64 | `UAM-1.1.0-win-x64.exe` | 51 MB |
-| Linux x64 (Debian/Ubuntu/Kali) | `uam_1.1.0_amd64.deb` | 34 MB |
+| Windows 10/11 x64 | `UAM-1.2.0-win-x64.exe` | 51 MB |
+| Linux x64 (Debian/Ubuntu/Kali) | `uam_1.2.0_amd64.deb` | 34 MB |
 
-v1.1.0 adds live input state, profile revisions and one shared progress model
-for History and the CLI, and it includes everything from v1.0.2 (the approval
-and profile buttons re-enable when their state changes) and v1.0.1 (crash
-reporting, where the next launch shows the path of the report a crash left
-behind). See [`docs/release-notes.md`](docs/release-notes.md).
+v1.2.0 adds Linux input transformation, single-instance startup, an optional
+system-tray mode and cm/360-matched UAM Lab distances. It also includes the
+Aimlabs replay derivation, the dashboard directional bias map, and everything
+from v1.1.0 (live input state, profile revisions and one shared progress model).
+See [`docs/release-notes.md`](docs/release-notes.md).
 
 Both are self-contained: the .NET 10 runtime is bundled, so no SDK is needed to
 run them. `SHA256SUMS.txt` ships beside them and checks out on the published
 files:
 
 ```bash
-sha256sum -c SHA256SUMS.txt   # 34c82b8b… UAM-1.1.0-win-x64.exe, e847e6bd… uam_1.1.0_amd64.deb
+sha256sum -c SHA256SUMS.txt   # fbabf042… UAM-1.2.0-win-x64.exe, 6780e97e… uam_1.2.0_amd64.deb
 ```
 
 ### Windows
 
-Download `UAM-1.1.0-win-x64.exe` and run it. It is an unsigned single-file
+Download `UAM-1.2.0-win-x64.exe` and run it. It is an unsigned single-file
 build, so SmartScreen shows a warning; there is no signing certificate to
 verify. The app uses relative paths for local state, so start it from a folder
 you can write to: `uam.db`, `uam-experimental.json` and `imports/` are created
@@ -127,8 +149,8 @@ in the working directory (for a shortcut, its *Start in* folder), not in
 ### Linux (Debian/Ubuntu/Kali)
 
 ```bash
-sudo apt install ./uam_1.1.0_amd64.deb
-# or: sudo dpkg -i ./uam_1.1.0_amd64.deb
+sudo apt install ./uam_1.2.0_amd64.deb
+# or: sudo dpkg -i ./uam_1.2.0_amd64.deb
 
 uam                # or launch "Universal Adaptive Mouse" from the menu
 ```
@@ -148,7 +170,7 @@ it up first if you want to keep your sessions.
 No macOS build is published. The binaries are **unsigned** and have no
 auto-update. The CLI (`UAM.Cli`) and the research tools (`UAM.Research`) are not
 packaged; build them from source as described below. Both artifacts were built
-from the `v1.1.0` tag (`7e1e085`); see
+from the `v1.2.0` tag; see
 [`docs/release-readiness.md`](docs/release-readiness.md) for what was verified
 and which release gates (licence, CI) are still open.
 
@@ -319,10 +341,10 @@ The input layer has three modes:
    mouse behavior. Recommended first.
 2. **Controlled calibration** — run UAM Lab exercises and compare physical
    movement with target movement; never alter mouse behavior.
-3. **Input transformation** — Windows only in this build. It requires explicit
-   user activation, Experimental Mode, a named application boundary and a
-   loaded platform adapter; on any other platform, or without those, the mode
-   is refused with the reason.
+3. **Input transformation** — available on Windows and Linux in this build. It
+   requires explicit user activation, Experimental Mode, a named application
+   boundary and a loaded platform adapter; on any other platform, or without
+   those, the mode is refused with the reason.
 
 `InputModePolicy` is the single decision point; `InputSessionRunner` cannot run
 a mode the policy refuses, and the experimental gate
@@ -371,9 +393,9 @@ dotnet build
 dotnet test
 ```
 
-`dotnet test UAM.slnx` currently passes 894 tests: 89 in
-`UAM.AdaptiveEngine.Tests`, 24 in `UAM.Cli.Tests`, 590 in
-`UAM.Desktop.Tests`, 135 in `UAM.Research.Tests`, and 56 in
+`dotnet test UAM.slnx` currently passes 917 tests: 89 in
+`UAM.AdaptiveEngine.Tests`, 24 in `UAM.Cli.Tests`, 599 in
+`UAM.Desktop.Tests`, 135 in `UAM.Research.Tests`, and 70 in
 `UAM.Input.Tests`. See [`docs/release-readiness.md`](docs/release-readiness.md)
 for the release review and its remaining open gates.
 
@@ -626,7 +648,9 @@ src/
   UAM.Data/            EF Core + SQLite storage, import records
   UAM.Input/           normalized input observations, telemetry, three modes
   UAM.Input.Windows/   low-level mouse hook and cursor transformation adapter
-                       (Windows only, Experimental Mode)
+                       (Windows, Experimental Mode)
+  UAM.Input.Linux/     evdev/uinput device transformation adapter
+                       (Linux, Experimental Mode)
   UAM.Application/     import, provider health, experimental opt-in, watched
                        folder, UAM Lab engine, study freezer and gain gate
   UAM.Cli/             end-to-end test interface
@@ -692,19 +716,25 @@ docs/
   research output remains non-canonical because outcomes are undecoded.
 - The platform-neutral input layer ships no OS hook, driver or virtual device,
   and no passive platform source: passive monitoring records only what a
-  supplied adapter reports, and none ships. The Windows transformation hook is
-  a separate, Experimental-Mode-only path.
+  supplied adapter reports, and none ships. The Windows hook and Linux
+  evdev/uinput adapter are separate, Experimental-Mode-only paths.
 - The Windows transformation is cursor-level. It replaces physical movement
   with a scaled `SendInput` movement while the named process is in the
   foreground, so it affects applications that read the cursor position or
   `WM_MOUSEMOVE`. A game that reads raw device input (Raw Input, DirectInput)
-  keeps seeing the physical movement and is **not** transformed. Injected
-  movement can also be detected by anti-cheat software, and a game's own
-  pointer acceleration changes the result, so gains are approximate rather than
-  a calibrated sensitivity. Use it in an offline or single-player application
-  first. A session that nonetheless ran during a transformation (a bypass, or
-  an older build) keeps its rows and is tagged `input-transformation-active`
-  for exclusion.
+  keeps seeing the physical movement and is **not** transformed.
+- The Linux transformation is device-level. It grabs physical mice with evdev
+  and emits movement through a temporary uinput virtual mouse, so applications
+  that read the device or use raw input are affected too. Access needs the
+  bundled udev rule and the `input` group; a compositor with no foreground
+  query (for example GNOME Shell) makes the boundary apply to all
+  applications. Other tools cannot read a mouse while the session holds it.
+- On both platforms, injected movement can be detected by anti-cheat software,
+  and a game's own pointer acceleration changes the result, so gains are
+  approximate rather than a calibrated sensitivity. Use it in an offline or
+  single-player application first. A session that nonetheless ran during a
+  transformation (a bypass, or an older build) keeps its rows and is tagged
+  `input-transformation-active` for exclusion.
 - Evaluation is offline. The v0.4 protocol exists as a draft (revision 3) but is
   not registered, no study data has been collected, and there is no completed
   controlled experiment showing that the proposed gains improve aim.

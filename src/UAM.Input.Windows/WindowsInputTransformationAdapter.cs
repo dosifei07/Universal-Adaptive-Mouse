@@ -27,8 +27,8 @@ public sealed class WindowsInputTransformationAdapter :
                 Platform = "other",
                 IsAvailable = false,
                 Detail =
-                    "Input transformation is implemented for Windows only in " +
-                    "this build. No adapter exists for this platform."
+                    "The Windows transformation adapter is available only on " +
+                    "Windows. This host is not Windows."
             };
     }
 

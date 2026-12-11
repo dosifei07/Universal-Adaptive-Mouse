@@ -7,6 +7,7 @@ using UAM.Core.Models;
 using UAM.Core.Serialization;
 using UAM.Data;
 using UAM.Input;
+using UAM.Input.Linux;
 using UAM.Input.Windows;
 
 namespace UAM.Cli;
@@ -689,7 +690,7 @@ internal static class CliApplication
         var experimentalMode = new FileExperimentalModeService(experimentalPath);
         experimentalMode.Load();
 
-        var adapter = new WindowsInputTransformationAdapter();
+        var adapter = CreateInputTransformationAdapter();
         var service = new ExperimentalInputTransformationService(
             experimentalMode,
             adapter);
@@ -790,6 +791,28 @@ internal static class CliApplication
 
     private static bool IsExtremeGain(double gain) =>
         TransformationGainLimits.IsExtreme(gain);
+
+    /// <summary>
+    /// The adapter for this host, the same choice the desktop app makes.
+    /// Linux uses evdev and uinput; Windows uses a low-level hook.
+    /// </summary>
+    private static IInputTransformationAdapter CreateInputTransformationAdapter()
+    {
+        if (OperatingSystem.IsLinux())
+        {
+            return new LinuxInputTransformationAdapter();
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            return new WindowsInputTransformationAdapter();
+        }
+
+        return new UnavailableInputTransformationAdapter(
+            "other",
+            "Input transformation is implemented for Windows and Linux only " +
+            "in this build.");
+    }
 
     /// <summary>
     /// Reads the eight sector gains, index 0 right and rising counter-clockwise.

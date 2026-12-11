@@ -6,8 +6,12 @@
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>
-    <Version>1.1.0</Version>
-    <AssemblyVersion>1.1.0.0</AssemblyVersion>
-    <FileVersion>1.1.0.0</FileVersion>
+    <Version>1.2.0</Version>
+    <AssemblyVersion>1.2.0.0</AssemblyVersion>
+    <FileVersion>1.2.0.0</FileVersion>
+    <Product>Universal Adaptive Mouse</Product>
+    <Company>UAM contributors</Company>
+    <Description>Evidence-first aim analysis and game profile optimization.</Description>
+    <Copyright>Copyright © 2026 UAM contributors</Copyright>
   </PropertyGroup>
 </Project>

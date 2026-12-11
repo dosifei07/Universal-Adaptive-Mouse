@@ -12,9 +12,11 @@ Experimental Mode has two narrowly scoped effects in this release.
 explicitly acknowledged the Aimlabs warning. That includes importing an Aimlabs
 document the user already has and, through the removable experimental module,
 turning a local replay into training rows.
-2. On Windows, it is the gate for real input transformation: an explicitly
-started low-level mouse hook that scales movement inside one named foreground
-application. See [Input transformation](#input-transformation-windows-only).
+2. On Windows and Linux, it is the gate for real input transformation: an
+explicitly started OS adapter that scales movement inside one named
+application. Windows uses a low-level mouse hook; Linux uses evdev and a uinput
+virtual mouse. See
+[Input transformation](#input-transformation-windows-and-linux).
 
 It does **not**:
 
@@ -28,7 +30,7 @@ It does **not**:
 Aimlabs remains `Research` / `PermissionRequested` in the registry. The
 experimental opt-in is a user-owned local decision, not a third-party grant.
 
-## Input transformation (Windows only)
+## Input transformation (Windows and Linux)
 
 ```text
 Experimental Mode on (uam-experimental.json)
@@ -42,25 +44,30 @@ ExperimentalInputTransformationService
                 ▼
 InputModePolicy                     (the single decision point)
                 ▼
-WindowsInputTransformationAdapter   → WH_MOUSE_LL session
-                ▼
-SendInput                          only while the named process is in front
+WindowsInputTransformationAdapter   → WH_MOUSE_LL session → SendInput
+LinuxInputTransformationAdapter     → evdev grab → uinput virtual mouse
 ```
 
 - The service adds the opt-in on top of `InputModePolicy`; it cannot allow a
   mode the policy refuses, and the policy cannot be satisfied by a flag alone.
 - A session runs only while it is started: `UAM.Cli transform --boundary <name>`
-  (Windows). Closing the process, `--seconds`, or Ctrl+C stops it, and
-  `DisposeAsync` unhooks the hook.
+  (Windows or Linux). Closing the process, `--seconds`, or Ctrl+C stops it, and
+  `DisposeAsync` unhooks the hook or releases the Linux devices.
 - The boundary is required. A transformation that applies everywhere is
-  refused, which is why the command has no option for one.
-- The hook is cursor-level: applications that read the cursor or `WM_MOUSEMOVE`
-  are transformed, while games reading raw device input are not. It also runs
-  in the user's own process, so anti-cheat software may detect injected
-  movement. That is a user decision, not a provider permission, and it is why
-  the path stays experimental.
-- No Linux or macOS adapter exists; there the adapter reports itself
-  unavailable and the command refuses with that reason.
+  refused, which is why the command has no option for one. On Linux, a
+  compositor that cannot report the front window makes the boundary global;
+  the adapter's status line says so before the session starts.
+- The Windows hook is cursor-level: applications that read the cursor or
+  `WM_MOUSEMOVE` are transformed, while games reading raw device input are not.
+  The Linux adapter is device-level: it grabs the physical mice and emits
+  through a uinput virtual mouse, so raw-input and Flatpak applications see the
+  change. On Linux, install `99-uam-input.rules` and add the user to the
+  `input` group before starting.
+- Both paths run in the user's own process, so anti-cheat software may detect
+  injected or virtual movement. That is a user decision, not a provider
+  permission, and it is why the path stays experimental.
+- No macOS adapter exists; there the adapter reports itself unavailable and
+  the command refuses with that reason.
 
 ## Aimlabs local data (experimental)
 

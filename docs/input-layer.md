@@ -2,10 +2,10 @@
 
 The input layer (`src/UAM.Input`) is a small, platform-neutral boundary between
 a physical mouse adapter and UAM's research/adaptive consumers. The
-platform-neutral project holds no OS hook, driver or virtual HID device. A
-separate Windows project (`src/UAM.Input.Windows`) provides one opt-in
-low-level mouse hook for input transformation, and only behind Experimental
-Mode.
+platform-neutral project holds no OS hook, driver or virtual HID device.
+Separate platform projects provide opt-in transformation adapters: a low-level
+mouse hook on Windows (`src/UAM.Input.Windows`) and an evdev/uinput device
+adapter on Linux (`src/UAM.Input.Linux`), both only behind Experimental Mode.
 
 ## Flow
 
@@ -47,7 +47,7 @@ approved profile directly.
 - Produce controlled experimental observations.
 - Never alter mouse behavior.
 
-### 3. Input transformation (Windows only)
+### 3. Input transformation (Windows and Linux)
 
 - Investigate optional sensitivity transformations.
 - Requires an explicit user activation, recorded in the request.
@@ -57,7 +57,13 @@ approved profile directly.
   platform the mode is refused rather than simulated.
 - No silent or automatic input modification exists.
 
-## Windows transformation adapter
+## Transformation adapters
+
+`UAM.Desktop` and `UAM.Cli` choose the adapter for the host: the Windows hook
+on Windows, the evdev/uinput adapter on Linux, and an unavailable adapter with
+an explicit reason everywhere else.
+
+### Windows adapter
 
 `UAM.Input.Windows` implements `IInputTransformationAdapter` with a low-level
 mouse hook (`WH_MOUSE_LL`) on its own message-loop thread.
@@ -115,13 +121,57 @@ WindowsMouseTransformationSession
 - The foreground process name is cached for 250 ms to keep the hook cheap at
   high polling rates.
 
+### Linux adapter
+
+`UAM.Input.Linux` implements `IInputTransformationAdapter` with evdev and
+uinput. It opens each physical mouse under `/dev/input/event*`, grabs it with
+`EVIOCGRAB`, and writes the scaled movement to a temporary virtual mouse named
+`UAM Virtual Mouse`.
+
+```text
+physical evdev frame (REL_X/REL_Y + SYN_REPORT)
+        │
+        ▼
+EvdevFrameBatcher
+        ├── non-movement events (buttons, wheel) → passed through untouched
+        └── movement → Δ × gain, fractional remainder carried to the next
+                       frame, written to the uinput virtual mouse
+```
+
+- Because the virtual mouse is read through the same kernel interface as a
+  physical device, libinput, X11, Wayland and Flatpak applications all see the
+  transformed movement, including games that read raw device input. This is the
+  main behavioural difference from the Windows cursor-level hook.
+- Starting a session needs permission to read `/dev/input/event*` and write
+  `/dev/uinput`. The project ships `99-uam-input.rules`; install it in
+  `/etc/udev/rules.d/`, add the user to the `input` group, reload udev, then log
+  out and back in. The adapter reports the exact missing step when either
+  permission is absent.
+- The boundary matches a process name, a full desktop app id (for example
+  `org.vinegarhq.Sober`) or a process id. X11 reads `WM_CLASS` and the process
+  id. Hyprland (`hyprctl`), Sway (`swaymsg`) and KDE Plasma (`kdotool`) expose
+  the active window on Wayland.
+- GNOME Shell and compositors with no foreground query cannot report the active
+  window. In that case the adapter says so and treats the boundary as matched
+  for every application; the status line calls this global mode.
+- **Instant restore (panic).** `Panic()` keeps the grabs in place and passes
+  physical movement through at 1.0x until `Resume()`. A session also watches
+  physical keyboards for `Ctrl+Shift+X` without grabbing them, and registers
+  SIGINT, SIGTERM and SIGHUP so a terminal stop releases the devices.
+- `DisposeAsync` ends the reader thread, releases every grabbed device, removes
+  the virtual mouse and unregisters the signal handlers. A crash or an
+  unplugged device must not leave a grabbed mouse behind.
+- Gains, gain models, the sub-pixel remainder, extreme-gain confirmation and
+  the study/Lab lease are shared with the Windows path; only the OS boundary
+  differs.
+
 ## Starting a session
 
 - **Settings → Input transformation** is the in-app start and stop. It takes
   the boundary, both gains, and reports the adapter's own detail text; the
   status line shows the replaced and passed-through counts when the page
-  reloads, and stopping unhooks immediately. Disabling Experimental Mode stops
-  a running session in the same action.
+  reloads, and stopping unhooks or releases the devices immediately.
+  Disabling Experimental Mode stops a running session in the same action.
 - `UAM.Cli transform --boundary <process> [--x-gain n] [--y-gain n]` runs the
   same session from a terminal, with `--seconds` for a bounded test. It prints
   the gain model and the panic hotkey, and `--allow-extreme-gains` is required
@@ -133,22 +183,31 @@ WindowsMouseTransformationSession
   training rows or gains history. `--redact` (or the Settings tick) reduces the
   home folder and full paths to file names.
 - [`windows-smoke-test.md`](windows-smoke-test.md) is the manual checklist for
-  the hook, boundary matching and clean unhooking.
+  the Windows hook, boundary matching and clean unhooking. On Linux, check the
+  same start/stop and boundary behaviour after installing the udev rule; the
+  adapter's status line reports missing device permissions before a session can
+  start.
 
-### Honest limits of the Windows adapter
+### Honest limits of the adapters
 
-- It is a **cursor-level** transformation. Games and applications that read the
-  cursor or `WM_MOUSEMOVE` are transformed; a game reading raw device input
-  through Raw Input or DirectInput keeps seeing the physical movement and is
-  not transformed. UAM does not ship a virtual HID driver.
-- It adds one hook round trip of latency, and the game's own pointer
-  acceleration applies to the injected movement, so a gain is approximate, not
-  a calibrated sensitivity.
-- Anti-cheat software may detect injected movement. Test in an offline or
-  single-player application first, and check the application's terms.
-- The platform-neutral code has no test coverage of the hook itself; the hook
-  runs only on Windows, and the decisions below it (policy, request validation,
-  gains) are covered by the desktop and input test projects.
+- The Windows adapter is a **cursor-level** transformation. Games and
+  applications that read the cursor or `WM_MOUSEMOVE` are transformed; a game
+  reading raw device input through Raw Input or DirectInput keeps seeing the
+  physical movement and is not transformed.
+- The Linux adapter is a **device-level** transformation, but it needs access
+  to `/dev/input` and `/dev/uinput` and grabs the physical mice for the life of
+  the session. Another tool cannot read those devices at the same time, and a
+  compositor that hides the active window makes the boundary global.
+- Both adapters add latency, and the game's own pointer acceleration applies to
+  the injected or virtual movement, so a gain is approximate, not a calibrated
+  sensitivity.
+- Anti-cheat software may detect injected or virtual movement. Test in an
+  offline or single-player application first, and check the application's
+  terms.
+- The platform-neutral code has no test coverage of either OS adapter itself;
+  the hooks and device plumbing run only on their own host, while the decisions
+  below them (policy, request validation, gains) are covered by the desktop and
+  input test projects.
 
 `InputModePolicy` is the only decision point. It returns an explicit
 `InputModeEvaluation` with the reason for refusal. A caller that ignores it still
@@ -168,8 +227,9 @@ before running.
 
 ## What is deliberately absent
 
-- A Linux or macOS low-level hook; only Windows has an adapter.
-- A virtual mouse or HID driver.
+- A macOS adapter; only Windows and Linux have one.
+- A kernel driver or an always-on virtual device. A Linux session creates a
+  uinput virtual mouse only while it runs and removes it on stop.
 - Any automatic activation of transformation.
 - Any game-specific compatibility list beyond the declared application
   boundary.

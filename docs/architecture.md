@@ -283,10 +283,12 @@ See [`experimental-mode.md`](experimental-mode.md).
 only conceptually; it uses no Core types at runtime). It has no reference to
 `UAM.Analytics`, `UAM.AdaptiveEngine`, `UAM.Data`, `UAM.Application` or any UI.
 
-`UAM.Input.Windows` references `UAM.Input` only and holds the Windows
-`IInputTransformationAdapter`: a `WH_MOUSE_LL` hook that replaces physical
-movement with a scaled `SendInput` movement while one named process is in the
-foreground. It is hosted by `UAM.Application`'s
+`UAM.Input.Windows` and `UAM.Input.Linux` reference `UAM.Input` only and hold
+the platform `IInputTransformationAdapter` implementations. Windows uses a
+`WH_MOUSE_LL` hook that replaces physical movement with a scaled `SendInput`
+movement while one named process is in the foreground. Linux grabs physical
+mice through evdev and emits a scaled movement through a temporary uinput
+virtual mouse. Both are hosted by `UAM.Application`'s
 `ExperimentalInputTransformationService`, which is why `UAM.Application` now
 references `UAM.Input`. The dependency still points one way: the input layer
 never reaches the engine, the data layer or a profile.
@@ -309,7 +311,8 @@ IInputObservationSink  ──►  future research/adaptive consumer
   unconditionally but always returns `ModifiesInput = false` for them.
 - Input transformation is refused unless the user explicitly activated it, a
   non-empty application boundary is named, and a transformation adapter is
-  loaded. None ships in this release.
+  loaded. Windows and Linux ship adapters; every other host reports that no
+  adapter exists.
 - `InputSessionRunner` asks the policy before reading samples, so a caller
   cannot bypass the refusal by constructing its own pipeline.
 - Normalized observations are the only output. The adaptive engine is never

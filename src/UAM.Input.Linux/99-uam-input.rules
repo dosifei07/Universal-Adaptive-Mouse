@@ -1,0 +1,13 @@
+# UAM input transformation on Linux.
+#
+# UAM reads physical mice from /dev/input/event* and writes scaled movement to
+# /dev/uinput. Install this file, then add your user to the input group once:
+#
+#   sudo cp 99-uam-input.rules /etc/udev/rules.d/
+#   sudo usermod -aG input "$USER"
+#   sudo udevadm control --reload-rules && sudo udevadm trigger
+#
+# Log out and back in so the new group membership applies.
+
+KERNEL=="uinput", MODE="0660", GROUP="input", OPTIONS+="static_node=uinput"
+SUBSYSTEM=="input", KERNEL=="event*", GROUP="input", MODE="0660"

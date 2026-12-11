@@ -84,6 +84,8 @@ public sealed class SettingsViewModel : PageViewModelBase
     private readonly IHostActivityGuard? _activityGuard;
     private readonly DiagnosticBundleService? _diagnostics;
     private readonly IProfileService? _profiles;
+    private readonly TrayPreferences _tray;
+    private bool _isTrayAvailable;
 
     private DashboardSummary? _summary;
     private bool _acknowledgeAimlabsWarning;
@@ -112,7 +114,8 @@ public sealed class SettingsViewModel : PageViewModelBase
         ExperimentalInputTransformationService? transformation = null,
         IHostActivityGuard? activityGuard = null,
         DiagnosticBundleService? diagnostics = null,
-        IProfileService? profiles = null)
+        IProfileService? profiles = null,
+        TrayPreferences? tray = null)
         : base(PageKey.Settings)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
@@ -124,6 +127,7 @@ public sealed class SettingsViewModel : PageViewModelBase
         _activityGuard = activityGuard;
         _diagnostics = diagnostics;
         _profiles = profiles;
+        _tray = tray ?? TrayPreferences.CreateInMemory();
 
         RefreshCommand = new AsyncRelayCommand(() => RefreshAsync(), () => !IsBusy);
         EnableExperimentalModeCommand = new AsyncRelayCommand(
@@ -156,6 +160,9 @@ public sealed class SettingsViewModel : PageViewModelBase
         OpenLabCommand = new RelayCommand(
             () => RequestNavigation(PageKey.Integrations));
 
+        QuitCommand = new RelayCommand(
+            () => QuitRequested?.Invoke(this, EventArgs.Empty));
+
         var skipToControls = new RelayCommand(
             () => TransformationControlsRequested?.Invoke(this, EventArgs.Empty));
 
@@ -181,8 +188,8 @@ public sealed class SettingsViewModel : PageViewModelBase
             InputOperatingMode.InputTransformation,
             "Optional sensitivity transformation. It is explicitly activated " +
             "by the user, limited to a named application boundary and only " +
-            "run while Experimental Mode is on. Windows only; the panel below " +
-            "reports whether this host can run it.");
+            "run while Experimental Mode is on. Available on Windows and " +
+            "Linux; the panel below reports whether this host can run it.");
 
         transformMode.ActionText = "Jump to controls";
         transformMode.Command = skipToControls;
@@ -343,6 +350,58 @@ public sealed class SettingsViewModel : PageViewModelBase
 
     /// <summary>Shows the Lab grid, which lives on the Integrations page.</summary>
     public RelayCommand OpenLabCommand { get; }
+
+    /// <summary>
+    /// Asks the host to quit. The window may be hidden in the tray, so the
+    /// shell owns the shutdown and stops a running transformation first.
+    /// </summary>
+    public RelayCommand QuitCommand { get; }
+
+    /// <summary>Raised when the user asks to quit from this page.</summary>
+    public event EventHandler? QuitRequested;
+
+    /// <summary>
+    /// True when this desktop showed a tray icon. A desktop with no tray
+    /// cannot hide the window, so the option stays off and disabled.
+    /// </summary>
+    public bool IsTrayAvailable
+    {
+        get => _isTrayAvailable;
+        set
+        {
+            if (SetProperty(ref _isTrayAvailable, value))
+            {
+                OnPropertyChanged(nameof(IsTrayUnavailable));
+                OnPropertyChanged(nameof(KeepRunningInTray));
+            }
+        }
+    }
+
+    public bool IsTrayUnavailable => !_isTrayAvailable;
+
+    /// <summary>
+    /// The user's choice to keep UAM in the tray on close. Off by default and
+    /// ignored on a desktop without a tray.
+    /// </summary>
+    public bool KeepRunningInTray
+    {
+        get => _isTrayAvailable && _tray.KeepRunningInTray;
+        set
+        {
+            if (!_isTrayAvailable || value == _tray.KeepRunningInTray)
+            {
+                return;
+            }
+
+            _tray.SetKeepRunningInTray(value);
+            OnPropertyChanged();
+        }
+    }
+
+    public string TrayOptionText =>
+        "Closing the window quits UAM and releases the input hook. Turn " +
+        "this on to keep UAM in the system tray instead, for example to keep " +
+        "the imports folder watched.";
 
     public override Task OnActivatedAsync(CancellationToken cancellationToken = default)
     {
@@ -558,7 +617,7 @@ public sealed class SettingsViewModel : PageViewModelBase
         });
     }
 
-    // ---- Input transformation (Experimental Mode, Windows only) ----
+    // ---- Input transformation (Experimental Mode, Windows and Linux) ----
 
     public AsyncRelayCommand StartTransformationCommand { get; }
 
@@ -574,9 +633,11 @@ public sealed class SettingsViewModel : PageViewModelBase
         ?? "Input transformation is not configured in this build.";
 
     public string TransformationRequirementText =>
-        "Windows only. Experimental Mode must be on, the boundary is " +
-        "required, and the gains must not both be 1.0. The hook only runs " +
-        "while the named process is in the foreground.";
+        "Experimental Mode must be on, the boundary is required, and the " +
+        "gains must not both be 1.0. On Windows the hook only runs while the " +
+        "named process is in front. On Linux every application is " +
+        "transformed, and the boundary only narrows which window gets the " +
+        "gains when the compositor reports the front window.";
 
     /// <summary>The only process the transformation may run in.</summary>
     public string TransformationBoundary

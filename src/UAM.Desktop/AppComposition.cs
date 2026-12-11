@@ -1,6 +1,7 @@
 using UAM.Application;
 using UAM.Desktop.ViewModels;
 using UAM.Input;
+using UAM.Input.Linux;
 using UAM.Input.Windows;
 
 namespace UAM.Desktop;
@@ -108,10 +109,11 @@ internal static class AppComposition
                 maintenanceService,
                 new ExperimentalInputTransformationService(
                     experimentalMode,
-                    new WindowsInputTransformationAdapter()),
+                    CreateInputTransformationAdapter()),
                 activityGuard: activityGuard,
                 diagnostics: new DiagnosticBundleService(),
-                profiles: profileService)
+                profiles: profileService,
+                tray: TrayPreferences.ForDatabase(options.DatabasePath))
         ]);
 
         return new DesktopComposition(main, watcher);
@@ -121,6 +123,29 @@ internal static class AppComposition
         UamApplicationOptions? options = null)
     {
         return Create(options).Main;
+    }
+
+    /// <summary>
+    /// The adapter for this host. Linux uses evdev and uinput; Windows uses a
+    /// low-level hook. Any other host gets an adapter that reports why it
+    /// cannot transform instead of pretending to be ready.
+    /// </summary>
+    private static IInputTransformationAdapter CreateInputTransformationAdapter()
+    {
+        if (OperatingSystem.IsLinux())
+        {
+            return new LinuxInputTransformationAdapter();
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            return new WindowsInputTransformationAdapter();
+        }
+
+        return new UnavailableInputTransformationAdapter(
+            "other",
+            "Input transformation is implemented for Windows and Linux only " +
+            "in this build.");
     }
 }
 

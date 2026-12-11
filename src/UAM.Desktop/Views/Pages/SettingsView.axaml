@@ -23,6 +23,26 @@
 
             <Border Classes="card">
                 <StackPanel Spacing="10">
+                    <TextBlock Text="Window and system tray" FontSize="17" FontWeight="SemiBold" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="{Binding TrayOptionText}" />
+                    <CheckBox Content="Keep running in the system tray when I close the window"
+                              IsChecked="{Binding KeepRunningInTray, Mode=TwoWay}"
+                              IsEnabled="{Binding IsTrayAvailable}" />
+                    <TextBlock Classes="warning" TextWrapping="Wrap"
+                               IsVisible="{Binding IsTrayUnavailable}"
+                               Text="This desktop shows no system tray, so UAM cannot hide the window. Closing it quits the app." />
+                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                               Text="When a transformation runs and a tray is visible, closing or minimizing the window hides it to the tray so the hook stays active. Start UAM again to bring the window back." />
+                    <Button Content="Quit UAM" Classes="ghost" HorizontalAlignment="Left"
+                            Command="{Binding QuitCommand}" />
+                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                               Text="Quit stops a running transformation, releases the hook, removes the tray icon and closes the local database." />
+                </StackPanel>
+            </Border>
+
+            <Border Classes="card">
+                <StackPanel Spacing="10">
                     <TextBlock Text="Experimental Mode" FontSize="17" FontWeight="SemiBold" />
                     <TextBlock Classes="muted" TextWrapping="Wrap"
                                Text="{Binding ExperimentalModeWarning}" />
@@ -91,8 +111,10 @@
                                Text="{Binding TransformationPlatformDetail}" />
                     <TextBlock Classes="caption" TextWrapping="Wrap"
                                Text="{Binding TransformationRequirementText}" />
+                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                               Text="Matches a process name (sober, notepad.exe) or a desktop app id (org.vinegarhq.Sober). Type one name per session; use the same name the game runs under." />
                     <TextBlock Classes="warning" TextWrapping="Wrap"
-                               Text="Only cursor-based input is affected: applications that read raw device input bypass the hook. Injected movement is visible to anti-cheat software." />
+                               Text="On Windows only cursor-based input is affected: games that read raw device input bypass the hook. On Linux every application is affected because UAM reads the device and sends a virtual mouse. Injected movement is visible to anti-cheat software." />
 
                     <Grid ColumnDefinitions="160,*" RowDefinitions="Auto,Auto,Auto,Auto"
                           RowSpacing="8" ColumnSpacing="10">
@@ -100,7 +122,7 @@
                                    VerticalAlignment="Center" Text="Boundary" />
                         <TextBox Grid.Row="0" Grid.Column="1"
                                  Text="{Binding TransformationBoundary, Mode=TwoWay}"
-                                 PlaceholderText="Process image name, for example notepad.exe" />
+                                 PlaceholderText="Process or app name, for example notepad.exe or sober" />
                         <TextBlock Grid.Row="1" Grid.Column="0" Classes="muted"
                                    VerticalAlignment="Center" Text="Horizontal gain" />
                         <TextBox Grid.Row="1" Grid.Column="1"

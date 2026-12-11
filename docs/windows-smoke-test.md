@@ -15,7 +15,7 @@ dotnet build UAM.slnx
 
 Expect 0 warnings and 0 errors. `UAM.Input.Windows` is plain `net10.0` with no
 Windows-specific targeting, so the same build works everywhere; only the
-behaviour is Windows-only.
+behaviour in this checklist is Windows-specific.
 
 ## 1. Gates refuse before anything is hooked
 
@@ -98,8 +98,9 @@ Settings → **Input transformation**:
 - [ ] Set both gains to `1.0`: an error is shown and no session starts.
 - [ ] Delete `uam-experimental.json`, reopen Settings, and start: the error says
       Experimental Mode must be enabled.
-- [ ] On a non-Windows machine, the same page shows the "Windows only" detail
-      and no session can start.
+- [ ] On macOS, the same page reports that transformation is implemented for
+      Windows and Linux only, and no session can start. On Linux, the card
+      reports the evdev/uinput status instead of the Windows hook detail.
 - [ ] `exclude-session <id> --reason input-transformation-active` is accepted;
       any text outside the enumerated reasons is still refused with the allowed
       list.

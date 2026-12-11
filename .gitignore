@@ -30,6 +30,7 @@ docs/research/*-pilot-gains.json
 .DS_Store
 Thumbs.db
 uam-experimental.json
+uam.tray.json
 *.db
 uam-exclusions.log
 uam-input-activity.json

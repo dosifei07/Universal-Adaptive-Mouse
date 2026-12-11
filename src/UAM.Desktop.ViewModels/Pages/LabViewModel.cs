@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Globalization;
 using UAM.Application;
 using UAM.Core.Models;
 using UAM.Desktop.Shared.Diagnostics;
@@ -21,6 +22,9 @@ public sealed class LabViewModel : ObservableObject
     public const double CanvasHeight = LabCanvasMapping.DefaultCanvasHeight;
     public const double TargetRadius = 26;
     public const int DefaultTargetCount = 12;
+
+    /// <summary>Space left between a matched target's edge and the canvas edge.</summary>
+    private const double MatchedEdgeMargin = 6;
 
     private readonly ILabSessionService? _service;
     private readonly IPointerAccelerationProbe _accelerationProbe;
@@ -50,6 +54,11 @@ public sealed class LabViewModel : ObservableObject
     private string? _activityLeaseSessionId;
     private string? _activityRefusal;
     private bool _isInputTransformationActive;
+    private bool _matchGameCm360;
+    private string _mouseDpiText = "800";
+    private string _cmPer360Text = "32";
+    private string _osMultiplierText = "1.0";
+    private Cm360Calibration? _sessionCm360;
 
     private int _currentIndex;
     private LabPoint _previousPoint;
@@ -402,12 +411,23 @@ public sealed class LabViewModel : ObservableObject
         var centerY = _surfaceHeight / 2;
         var targets = new List<LabTarget>(targetCount);
 
+        // Matching the game cm/360 replaces the fixed 70 px and 150 px radii
+        // with the distance the entered sensitivity needs on the mouse pad.
+        Cm360Calibration? calibration = null;
+
+        if (_matchGameCm360 && TryReadCm360(out var read, out _))
+        {
+            calibration = read;
+        }
+
         for (var index = 0; index < targetCount; index++)
         {
             // Alternate near and far targets around the field to exercise
             // different movement distances without pretending to model 3D aim.
             var angle = (index * 137.5) * Math.PI / 180.0;
-            var radius = index % 3 == 0 ? 70 : 150;
+            var radius = calibration is { } matched
+                ? MatchedRadius(matched, index)
+                : index % 3 == 0 ? 70 : 150;
 
             targets.Add(new LabTarget
             {
@@ -424,6 +444,8 @@ public sealed class LabViewModel : ObservableObject
         {
             return;
         }
+
+        _sessionCm360 = calibration;
 
         BeginSession(
             sessionId,
@@ -492,6 +514,10 @@ public sealed class LabViewModel : ObservableObject
         }
 
         ValidateCanvasForPlan(plan);
+
+        // A study plan keeps its protocol distances; matching a personal
+        // cm/360 never changes a scored block.
+        _sessionCm360 = null;
 
         // The block must not start under a running transformation: a hook
         // scaling movement would silently corrupt every trial it captures.
@@ -1148,6 +1174,7 @@ public sealed class LabViewModel : ObservableObject
         _plannedBlocks.Clear();
         _plan = null;
         _hardware = null;
+        _sessionCm360 = null;
         _participantId = null;
         ClearPointerConfinement();
         _canvasMapping = LabCanvasMapping.ForCanvas(
@@ -1201,6 +1228,198 @@ public sealed class LabViewModel : ObservableObject
         }
     }
 
+    // ---- Matching the in-game cm/360 ----
+
+    /// <summary>
+    /// The flick angles the matched grid uses: the micro and medium
+    /// corrections the analysis reports.
+    /// </summary>
+    public static IReadOnlyList<double> MatchedAngles { get; } = [5, 10, 15];
+
+    /// <summary>
+    /// True when the simple grid spawns its targets at the distance the
+    /// entered cm/360 needs on the mouse pad. A study protocol plan keeps its
+    /// fixed protocol distances, so this option never applies to one.
+    /// </summary>
+    public bool MatchGameCm360
+    {
+        get => _matchGameCm360;
+        set
+        {
+            if (SetProperty(ref _matchGameCm360, value))
+            {
+                RaiseCm360Changed();
+            }
+        }
+    }
+
+    public string MouseDpiText
+    {
+        get => _mouseDpiText;
+        set
+        {
+            if (SetProperty(ref _mouseDpiText, value ?? string.Empty))
+            {
+                RaiseCm360Changed();
+            }
+        }
+    }
+
+    public string CmPer360Text
+    {
+        get => _cmPer360Text;
+        set
+        {
+            if (SetProperty(ref _cmPer360Text, value ?? string.Empty))
+            {
+                RaiseCm360Changed();
+            }
+        }
+    }
+
+    /// <summary>
+    /// The desktop pointer multiplier, read from the OS setting by the user.
+    /// 1.0 means Windows pointer speed 6/11.
+    /// </summary>
+    public string OsMultiplierText
+    {
+        get => _osMultiplierText;
+        set
+        {
+            if (SetProperty(ref _osMultiplierText, value ?? string.Empty))
+            {
+                RaiseCm360Changed();
+            }
+        }
+    }
+
+    /// <summary>
+    /// What the next matched session will do, in real centimetres and canvas
+    /// pixels. A radius that would leave the canvas is clamped and says so.
+    /// </summary>
+    public string MatchGameCm360Detail
+    {
+        get
+        {
+            if (!_matchGameCm360)
+            {
+                return "Off: targets spawn 70 px and 150 px from the centre.";
+            }
+
+            if (!TryReadCm360(out var calibration, out var error))
+            {
+                return error;
+            }
+
+            var parts = MatchedAngles.Select(angle =>
+            {
+                var wanted = calibration.CanvasPixels(angle);
+                var used = Math.Min(wanted, MaxMatchedRadius);
+                var centimetres = calibration.PhysicalCentimetresForPixels(used);
+                var clamped = wanted > used ? " (clamped to fit the canvas)" : string.Empty;
+
+                return $"{angle:0.#}° = {centimetres:0.0} cm = {used:0} px{clamped}";
+            });
+
+            return string.Join(" · ", parts);
+        }
+    }
+
+    public bool HasMatchedTargetDetail =>
+        _sessionCm360 is not null && CurrentTarget is not null;
+
+    /// <summary>
+    /// The physical distance the current target asks for, shown beside the
+    /// session stats so the drill can be compared with in-game muscle memory.
+    /// </summary>
+    public string CurrentTargetDistanceText
+    {
+        get
+        {
+            if (_sessionCm360 is not { } calibration ||
+                CurrentTarget is not { } target)
+            {
+                return string.Empty;
+            }
+
+            var angle = MatchedAngles[_currentIndex % MatchedAngles.Count];
+            var dx = target.X - _surfaceWidth / 2;
+            var dy = target.Y - _surfaceHeight / 2;
+            var centimetres = calibration.PhysicalCentimetresForPixels(
+                Math.Sqrt(dx * dx + dy * dy));
+
+            return $"{angle:0.#}° in game · {centimetres:0.0} cm on the pad";
+        }
+    }
+
+    private double MaxMatchedRadius =>
+        Math.Min(_surfaceWidth, _surfaceHeight) / 2 - TargetRadius - MatchedEdgeMargin;
+
+    private double MatchedRadius(Cm360Calibration calibration, int index)
+    {
+        var angle = MatchedAngles[index % MatchedAngles.Count];
+
+        return Math.Clamp(calibration.CanvasPixels(angle), 0, MaxMatchedRadius);
+    }
+
+    private bool TryReadCm360(
+        out Cm360Calibration calibration,
+        out string error)
+    {
+        calibration = new Cm360Calibration { Dpi = 0, CmPer360 = 0 };
+        error = string.Empty;
+
+        if (!TryParseNumber(MouseDpiText, out var dpi) ||
+            !TryParseNumber(CmPer360Text, out var cmPer360) ||
+            !TryParseNumber(OsMultiplierText, out var multiplier))
+        {
+            error = "Enter numbers for the mouse DPI, the game cm/360 and the " +
+                "OS pointer multiplier.";
+            return false;
+        }
+
+        var candidate = new Cm360Calibration
+        {
+            Dpi = dpi,
+            CmPer360 = cmPer360,
+            OsMultiplier = multiplier
+        };
+
+        try
+        {
+            candidate.Validate();
+        }
+        catch (ArgumentOutOfRangeException exception)
+        {
+            error = exception.Message;
+            return false;
+        }
+
+        calibration = candidate;
+        return true;
+    }
+
+    private static bool TryParseNumber(string? text, out double value)
+    {
+        return double.TryParse(
+                   text,
+                   NumberStyles.Float,
+                   CultureInfo.InvariantCulture,
+                   out value) ||
+               double.TryParse(
+                   text,
+                   NumberStyles.Float,
+                   CultureInfo.CurrentCulture,
+                   out value);
+    }
+
+    private void RaiseCm360Changed()
+    {
+        OnPropertyChanged(nameof(MatchGameCm360Detail));
+        OnPropertyChanged(nameof(HasMatchedTargetDetail));
+        OnPropertyChanged(nameof(CurrentTargetDistanceText));
+    }
+
     private double _previousEndMs;
 
     private void RaiseTargetChanged()
@@ -1222,6 +1441,8 @@ public sealed class LabViewModel : ObservableObject
         OnPropertyChanged(nameof(IsConditionVisible));
         OnPropertyChanged(nameof(IsGainValuesVisible));
         OnPropertyChanged(nameof(CurrentBlockNumber));
+        OnPropertyChanged(nameof(CurrentTargetDistanceText));
+        OnPropertyChanged(nameof(HasMatchedTargetDetail));
         RaiseCommandState();
     }
 

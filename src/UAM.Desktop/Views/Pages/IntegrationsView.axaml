@@ -80,6 +80,41 @@
                                IsVisible="{Binding Lab.IsRunning}" />
 
                     <Border Classes="card">
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="Match game cm/360" FontSize="15" FontWeight="SemiBold" />
+                            <TextBlock Classes="muted" TextWrapping="Wrap"
+                                       Text="Spawns the targets at the distance your in-game flick needs on the mouse pad, at your desktop pointer speed. This applies to the grid the Start button opens; a study protocol plan keeps its fixed distances." />
+                            <CheckBox Content="Match the game cm/360"
+                                      IsChecked="{Binding Lab.MatchGameCm360, Mode=TwoWay}" />
+                            <Grid ColumnDefinitions="170,*" RowDefinitions="Auto,Auto,Auto"
+                                  RowSpacing="6" ColumnSpacing="10">
+                                <TextBlock Grid.Row="0" Grid.Column="0" Classes="muted"
+                                           VerticalAlignment="Center" Text="Mouse DPI" />
+                                <TextBox Grid.Row="0" Grid.Column="1" Width="120"
+                                         HorizontalAlignment="Left"
+                                         Text="{Binding Lab.MouseDpiText, Mode=TwoWay}" />
+                                <TextBlock Grid.Row="1" Grid.Column="0" Classes="muted"
+                                           VerticalAlignment="Center" Text="Game cm/360" />
+                                <TextBox Grid.Row="1" Grid.Column="1" Width="120"
+                                         HorizontalAlignment="Left"
+                                         Text="{Binding Lab.CmPer360Text, Mode=TwoWay}" />
+                                <TextBlock Grid.Row="2" Grid.Column="0" Classes="muted"
+                                           VerticalAlignment="Center" Text="OS pointer multiplier" />
+                                <TextBox Grid.Row="2" Grid.Column="1" Width="120"
+                                         HorizontalAlignment="Left"
+                                         Text="{Binding Lab.OsMultiplierText, Mode=TwoWay}" />
+                            </Grid>
+                            <TextBlock Classes="caption" TextWrapping="Wrap"
+                                       Text="{Binding Lab.MatchGameCm360Detail}" />
+                            <TextBlock Classes="caption" TextWrapping="Wrap"
+                                       Text="Windows pointer speed 6/11 is 1.0. Speed 5/11 is 0.75, 7/11 is 1.25, 8/11 is 1.5 and 10/11 is 2.0. Keep Enhance Pointer Precision off." />
+                            <TextBlock Classes="caption" TextWrapping="Wrap"
+                                       IsVisible="{Binding Lab.HasMatchedTargetDetail}"
+                                       Text="{Binding Lab.CurrentTargetDistanceText}" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Classes="card">
                         <Grid ColumnDefinitions="130,*" RowDefinitions="Auto,Auto,Auto,Auto">
                             <TextBlock Grid.Row="0" Grid.Column="0" Classes="muted" Text="Progress" />
                             <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding Lab.ProgressText}" />

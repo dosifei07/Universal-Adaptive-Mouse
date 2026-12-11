@@ -9,6 +9,7 @@
     <Project Path="src/UAM.Data/UAM.Data.csproj" />
     <Project Path="src/UAM.Input/UAM.Input.csproj" />
     <Project Path="src/UAM.Input.Windows/UAM.Input.Windows.csproj" />
+    <Project Path="src/UAM.Input.Linux/UAM.Input.Linux.csproj" />
     <Project Path="src/UAM.Research/UAM.Research.csproj" />
     <Project Path="src/UAM.Desktop.Shared/UAM.Desktop.Shared.csproj" />
     <Project Path="src/UAM.Desktop.ViewModels/UAM.Desktop.ViewModels.csproj" />
