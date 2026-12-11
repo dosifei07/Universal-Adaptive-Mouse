@@ -12,7 +12,7 @@ release claim about aim improvement is possible or intended.
 
 ## Verdict
 
-**v1.2.0 is tagged and both desktop binaries are published; three
+**v1.2.0 is tagged and both desktop binaries are published; two
 release-engineering gates remain open.** A self-contained Windows x64 `.exe` and
 a Debian `amd64` `.deb` are attached to the
 [v1.2.0 release](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.0),
@@ -20,15 +20,15 @@ built from the tag and checksum-matched after download. That publication
 knowingly runs ahead of the gate advice recorded here, so read the release as a
 local, single-user tool rather than a supported product.
 
-The same three gates remain open and cannot be fixed by feature code:
+The same two gates remain open and cannot be fixed by feature code:
 
 - no licence file exists (G4), so redistribution terms are undefined — this is
   the most significant open gate now that binaries are downloadable;
-- the CI pipeline that runs the build and the tests exists but has not run yet
-  (G5), so the verification in this document stays a local transcript until the
-  first green `windows-latest` run;
 - the database still has no migration contract beyond "additive, best effort"
   (G3).
+
+The CI gate (G5) is now closed: both `ubuntu-latest` and `windows-latest` ran
+`dotnet restore`, `build` and `test` green on the released tree.
 
 Both shipped binaries are **unsigned**, there is no auto-update, and no macOS
 artifact exists. The app remains a local, single-machine tool with no game
@@ -178,7 +178,7 @@ much a green test run proves about the user-facing surface.
 | Versioning | Version `1.2.0` is defined in `Directory.Build.props` (`Version`, `AssemblyVersion`, `FileVersion`), both CLI banners read it from the assembly, and `app.manifest` now carries `1.2.0.0`. Remaining: no `<InformationalVersion>` is set. | pass |
 | Release notes | `docs/release-notes.md` has dated sections through `v1.2.0`. The `v1.2.0` section carries Linux input transformation, tray and single-instance behaviour, cm/360-matched Lab distances, the Aimlabs replay derivation, the dashboard bias map and the 917 tests. No `Unreleased` sections remain. | pass |
 | Licensing | No `LICENSE`/`COPYING` file. Binaries or source cannot be distributed without one. | blocker |
-| CI | `.github/workflows/build.yml` now restores, builds and tests `UAM.slnx` on `ubuntu-latest` and `windows-latest` for every push and pull request. It has not run yet, so the verification in this document is still a local transcript until the first green run. | blocker until the first green run |
+| CI | `.github/workflows/build.yml` restores, builds and tests `UAM.slnx` on `ubuntu-latest` and `windows-latest` for every push and pull request. Both jobs passed on the released tree (run `48899581059`), so the verification in this document is reproducible. A tagged release job that runs the publish and packaging commands is still absent. | pass, with no release job |
 | Migration strategy | `EnsureCreated` plus additive `CREATE TABLE IF NOT EXISTS`/column statements. Covered by `VersionThreeDatabase_OpensAndReceivesAdditiveColumns` and `LegacyObservationsWithoutExclusionColumn_KeepOldRowsAndAdmitATag`, so the v0.3 → current opening path is tested. There is no schema-version row, no down-migration, no backup/restore story and no formal EF migrations. Fine while the tool is single-user and local; not fine for a stable release that promises upgrade safety. | blocker |
 | Packaging | Two self-contained artifacts are built and published for v1.2.0 (see [Published v1.2.0 artifacts](#published-v120-artifacts)): a Windows x64 single-file `.exe` and a Debian `amd64` `.deb` with launcher, desktop entry, icon and the Linux input udev rule. Still absent: code signing, an auto-update channel, any macOS artifact, any package for the CLI or research tools, and any publish script in version control — the packaging tree lives under the git-ignored `artifacts/`, so the exact binaries cannot be rebuilt from a clone without repeating the documented commands. | note (partly closed) |
 | Clean installation | Last verified on the pre-v1.0 tree: a fresh clone built and its committed tests passed (619/619) with no local state beyond the SDK. A fresh clone of the v1.2.0 tag was not re-run for this refresh. | pass (not re-run at v1.2.0) |
@@ -188,8 +188,8 @@ much a green test run proves about the user-facing surface.
 ## Release gates
 
 Close these before tagging anything as a release. The `v1.2.0` tag and its two
-binaries were published with **G3, G4 and G5 still open**; that deviation is
-what the verdict above asks a reader to weigh.
+binaries were published with **G3 and G4 still open**; that deviation is
+what the verdict above asks a reader to weigh. G5 closed on the released tree.
 
 - **G1 — clean tree. CLOSED.** The tracked tree equals the `v1.2.0` commit, so
   the README states 917 tests and the release notes state the same count.
@@ -205,12 +205,11 @@ what the verdict above asks a reader to weigh.
   distributed from the public release with no `LICENSE`/`COPYING` file, so the
   terms under which anyone may use, copy or redistribute them are undefined.
   Add the licence before promoting the release further.
-- **G5 — CI. PARTLY CLOSED.** `.github/workflows/build.yml` adds a build +
-  `dotnet test UAM.slnx` job on Ubuntu and Windows, so the verification here can
-  be reproduced by someone else, and a Windows runner exercises
-  `UAM.Input.Windows` and its tests. It has not run yet: keep this gate open
-  until a `windows-latest` run is green. A tagged release job that runs the
-  publish and packaging commands above is still absent.
+- **G5 — CI. CLOSED for `v1.2.0`.** `.github/workflows/build.yml` adds a build +
+  `dotnet test UAM.slnx` job on Ubuntu and Windows. Both jobs passed on the
+  released tree (run `48899581059`), including the Windows runner that exercises
+  `UAM.Input.Windows`. A tagged release job that runs the publish and packaging
+  commands above is still absent.
 - **G6 — data hygiene at tag time. CLOSED for `v1.2.0`.** `uam.db`,
   `uam.db-shm`, `uam.db-wal`, `uam-experimental.json`, `uam.tray.json`,
   `docs/research/v0.4-pilot-gains.json`, `imports/*.json` and the `artifacts/`
@@ -235,7 +234,7 @@ Recommended but not blocking a pre-1.0 tag:
 2. **Whether binaries ship at all. DECIDED: they ship, unsigned.** A Windows
    x64 `.exe` and a Debian `amd64` `.deb` are published on the v1.2.0 release,
    built from the tag and checksum-matched after download. Code signing, macOS
-   packaging and auto-update remain out of scope; G3-G5 were still open when
+   packaging and auto-update remain out of scope; G3 and G4 were still open when
    they were published.
 3. **Whether research tooling ships in the same artifact.** It is a separate
    executable with enforced architecture isolation, which makes splitting it a
