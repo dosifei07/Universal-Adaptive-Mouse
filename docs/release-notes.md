@@ -54,7 +54,9 @@
   `architecture.md`, `windows-smoke-test.md`) now cover both adapters.
 - Fixed tests that had gone stale against the current Lab layout and cm/360
   calibration, and extended the research transform-path isolation check to
-  `UAM.Input.Linux`.
+  `UAM.Input.Linux`. A host without libX11 now reports the front-window probe as
+  unavailable instead of failing adapter construction, so a headless or minimal
+  Linux environment can still open Settings.
 - 917 automated tests: 89 engine, 24 CLI, 599 desktop, 135 research, 70 input.
 
 ## v1.0.2 — the approval and profile buttons re-enable themselves

@@ -42,8 +42,8 @@ Release: <https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.
 
 | Asset | Bytes | SHA-256 | What it is |
 | --- | --- | --- | --- |
-| `UAM-1.2.0-win-x64.exe` | 53,724,976 | `fbabf04294d567ed61745ceba3351c62d20b50f1abced7874fd862ba155cc0e5` | Windows 10/11 x64 single-file, self-contained PE32+ GUI executable (.NET 10 bundled, no assembled `.pdb`s in the release) |
-| `uam_1.2.0_amd64.deb` | 35,822,544 | `6780e97e57e8ab4da6de63393832bcce0a317ec457f945d8e07ee9f75b3e9232` | Debian `amd64` package `uam` 1.2.0: `/opt/uam`, `/usr/bin/uam` launcher, desktop entry, 256×256 hicolor icon, `99-uam-input.rules` under `/usr/lib/udev/rules.d` |
+| `UAM-1.2.0-win-x64.exe` | 53,725,072 | `792ec5d431f64c7161b0c53f820ef8dfb219b803fe08d4e33437041c7fb04fc8` | Windows 10/11 x64 single-file, self-contained PE32+ GUI executable (.NET 10 bundled, no assembled `.pdb`s in the release) |
+| `uam_1.2.0_amd64.deb` | 35,819,080 | `5ffa321e4a0ee6289aec775f252bcdf03613e156f7e3864f135a5b5076d7372a` | Debian `amd64` package `uam` 1.2.0: `/opt/uam`, `/usr/bin/uam` launcher, desktop entry, 256×256 hicolor icon, `99-uam-input.rules` under `/usr/lib/udev/rules.d` |
 | `SHA256SUMS.txt` | 174 | — | Checksums for the two files above |
 
 The `.deb` declares the same `Depends: libc6 (>= 2.34), libfontconfig1,
@@ -300,7 +300,11 @@ Recommended but not blocking a pre-1.0 tag:
   verification table and counts with the v1.2.0 ones. The Linux smoke run found
   that the named-event single-instance guard aborts on Linux; it was replaced
   with a named mutex plus a file activation marker before the artifacts were
-  rebuilt. The README download section was pointed at v1.2.0 in the same pass.
+  rebuilt. The first CI run then found that a host without libX11 threw from the
+  foreground-probe constructor; that load failure is now reported as an
+  unavailable probe, the full suite was re-run, and both artifacts were rebuilt
+  and republished. The README download section was pointed at v1.2.0 in the
+  same pass.
 
 A tag and two binaries are now published; the source tree was not otherwise
 changed by this refresh.
