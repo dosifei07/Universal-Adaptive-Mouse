@@ -178,7 +178,7 @@ much a green test run proves about the user-facing surface.
 | Versioning | Version `1.2.0` is defined in `Directory.Build.props` (`Version`, `AssemblyVersion`, `FileVersion`), both CLI banners read it from the assembly, and `app.manifest` now carries `1.2.0.0`. Remaining: no `<InformationalVersion>` is set. | pass |
 | Release notes | `docs/release-notes.md` has dated sections through `v1.2.0`. The `v1.2.0` section carries Linux input transformation, tray and single-instance behaviour, cm/360-matched Lab distances, the Aimlabs replay derivation, the dashboard bias map and the 917 tests. No `Unreleased` sections remain. | pass |
 | Licensing | No `LICENSE`/`COPYING` file. Binaries or source cannot be distributed without one. | blocker |
-| CI | `.github/workflows/build.yml` restores, builds and tests `UAM.slnx` on `ubuntu-latest` and `windows-latest` for every push and pull request. Both jobs passed on the released tree (run `48899581059`), so the verification in this document is reproducible. A tagged release job that runs the publish and packaging commands is still absent. | pass, with no release job |
+| CI | `.github/workflows/build.yml` restores, builds and tests `UAM.slnx` on `ubuntu-latest` and `windows-latest` for every push and pull request. Both jobs passed on the released tree (run `48900090793`), so the verification in this document is reproducible. A tagged release job that runs the publish and packaging commands is still absent. | pass, with no release job |
 | Migration strategy | `EnsureCreated` plus additive `CREATE TABLE IF NOT EXISTS`/column statements. Covered by `VersionThreeDatabase_OpensAndReceivesAdditiveColumns` and `LegacyObservationsWithoutExclusionColumn_KeepOldRowsAndAdmitATag`, so the v0.3 → current opening path is tested. There is no schema-version row, no down-migration, no backup/restore story and no formal EF migrations. Fine while the tool is single-user and local; not fine for a stable release that promises upgrade safety. | blocker |
 | Packaging | Two self-contained artifacts are built and published for v1.2.0 (see [Published v1.2.0 artifacts](#published-v120-artifacts)): a Windows x64 single-file `.exe` and a Debian `amd64` `.deb` with launcher, desktop entry, icon and the Linux input udev rule. Still absent: code signing, an auto-update channel, any macOS artifact, any package for the CLI or research tools, and any publish script in version control — the packaging tree lives under the git-ignored `artifacts/`, so the exact binaries cannot be rebuilt from a clone without repeating the documented commands. | note (partly closed) |
 | Clean installation | Last verified on the pre-v1.0 tree: a fresh clone built and its committed tests passed (619/619) with no local state beyond the SDK. A fresh clone of the v1.2.0 tag was not re-run for this refresh. | pass (not re-run at v1.2.0) |
@@ -207,7 +207,7 @@ what the verdict above asks a reader to weigh. G5 closed on the released tree.
   Add the licence before promoting the release further.
 - **G5 — CI. CLOSED for `v1.2.0`.** `.github/workflows/build.yml` adds a build +
   `dotnet test UAM.slnx` job on Ubuntu and Windows. Both jobs passed on the
-  released tree (run `48899581059`), including the Windows runner that exercises
+  released tree (run `48900090793`), including the Windows runner that exercises
   `UAM.Input.Windows`. A tagged release job that runs the publish and packaging
   commands above is still absent.
 - **G6 — data hygiene at tag time. CLOSED for `v1.2.0`.** `uam.db`,
