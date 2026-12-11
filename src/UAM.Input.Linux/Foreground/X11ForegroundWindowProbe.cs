@@ -33,7 +33,22 @@ internal sealed class X11ForegroundWindowProbe : IForegroundWindowProbe
     /// <summary>Opens the display once; null when X11 is not reachable.</summary>
     public static X11ForegroundWindowProbe? TryCreate(out string detail)
     {
-        var display = XOpenDisplay(0);
+        nint display;
+
+        try
+        {
+            display = XOpenDisplay(0);
+        }
+        catch (Exception exception) when (
+            exception is DllNotFoundException or EntryPointNotFoundException or
+            BadImageFormatException)
+        {
+            // A headless host or a minimal container can lack libX11 entirely.
+            // That is an unavailable probe, not a crash in the app.
+            detail =
+                "libX11 is not installed, so the front window cannot be read.";
+            return null;
+        }
 
         if (display == 0)
         {
@@ -41,7 +56,21 @@ internal sealed class X11ForegroundWindowProbe : IForegroundWindowProbe
             return null;
         }
 
-        var atom = XInternAtom(display, "_NET_ACTIVE_WINDOW", true);
+        nint atom;
+
+        try
+        {
+            atom = XInternAtom(display, "_NET_ACTIVE_WINDOW", true);
+        }
+        catch (Exception exception) when (
+            exception is DllNotFoundException or EntryPointNotFoundException or
+            BadImageFormatException)
+        {
+            XCloseDisplay(display);
+            detail =
+                "libX11 is not usable, so the front window cannot be read.";
+            return null;
+        }
 
         if (atom == 0)
         {
