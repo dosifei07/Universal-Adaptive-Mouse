@@ -109,27 +109,26 @@ Deliberately not included yet:
 - Automatic Aimlabs service integration (replay research and an explicit
   experimental import gate only).
 - Anti-cheat-sensitive game integrations.
-- Code signing (the v1.2.1 binaries are unsigned), auto-update, and macOS packages.
+- Code signing (the v1.2.2 binaries are unsigned), auto-update, and macOS packages.
 
 ---
 
-## Download and install (v1.2.1)
+## Download and install (v1.2.2)
 
-The v1.2.1 desktop binaries are published at
-**[github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.1](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.1)**:
+The v1.2.2 desktop binaries are published at
+**[github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.2](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.2)**:
 
 | Platform | Asset | Size |
 | --- | --- | --- |
-| Windows 10/11 x64 | `UAM-1.2.1-win-x64.exe` | 51 MB |
-| Linux x64 (Debian/Ubuntu/Kali) | `uam_1.2.1_amd64.deb` | 34 MB |
+| Windows 10/11 x64 | `UAM-1.2.2-win-x64.exe` | 51 MB |
+| Linux x64 (Debian/Ubuntu/Kali) | `uam_1.2.2_amd64.deb` | 34 MB |
 
-v1.2.1 adds editable custom themes with saved palettes, a seven-step
-first-run tour, and the interface audit fixes (honest empty states, a real
-import card, a responsive UAM Lab with an Abort button, and clearer disabled
-buttons). It also includes everything from v1.2.0: Linux input
-transformation, single-instance startup, an optional system-tray mode,
-cm/360-matched UAM Lab distances, the Aimlabs replay derivation and the
-dashboard directional bias map. See
+v1.2.2 is a small follow-up to v1.2.1. Saving a custom palette no longer
+closes the Settings theme editor, so the fields and the “Saved …” message stay
+in place. UAM is now also released under the MIT Licence, and the `.deb`
+installs the licence text as `/usr/share/doc/uam/copyright`. It includes
+everything from v1.2.1: editable custom themes with saved palettes, the
+seven-step first-run tour, and the interface audit fixes. See
 [`docs/release-notes.md`](docs/release-notes.md).
 
 Both are self-contained: the .NET 10 runtime is bundled, so no SDK is needed to
@@ -137,12 +136,12 @@ run them. `SHA256SUMS.txt` ships beside them and checks out on the published
 files:
 
 ```bash
-sha256sum -c SHA256SUMS.txt   # eaee2e94… UAM-1.2.1-win-x64.exe, 721058ae… uam_1.2.1_amd64.deb
+sha256sum -c SHA256SUMS.txt   # 7416cfa4… UAM-1.2.2-win-x64.exe, d86119dc… uam_1.2.2_amd64.deb
 ```
 
 ### Windows
 
-Download `UAM-1.2.1-win-x64.exe` and run it. It is an unsigned single-file
+Download `UAM-1.2.2-win-x64.exe` and run it. It is an unsigned single-file
 build, so SmartScreen shows a warning; there is no signing certificate to
 verify. The app uses relative paths for local state, so start it from a folder
 you can write to: `uam.db`, `uam-experimental.json`, `uam.themes.json`,
@@ -152,14 +151,15 @@ shortcut, its *Start in* folder), not in `%APPDATA%`.
 ### Linux (Debian/Ubuntu/Kali)
 
 ```bash
-sudo apt install ./uam_1.2.1_amd64.deb
-# or: sudo dpkg -i ./uam_1.2.1_amd64.deb
+sudo apt install ./uam_1.2.2_amd64.deb
+# or: sudo dpkg -i ./uam_1.2.2_amd64.deb
 
 uam                # or launch "Universal Adaptive Mouse" from the menu
 ```
 
 The package installs `/opt/uam` (the self-contained app), a `/usr/bin/uam`
-launcher, `/usr/share/applications/uam.desktop` and a 256×256 hicolor icon, and
+launcher, `/usr/share/applications/uam.desktop`, a 256×256 hicolor icon and
+the licence text in `/usr/share/doc/uam/copyright`, and
 depends on `libc6 (>= 2.34)`, `libfontconfig1`, `libfreetype6`, `libx11-6`,
 `libice6`, `libsm6`, `libxrandr2`, `libxi6`, `libgl1` and `libglib2.0-0`. The
 launcher changes to your home directory first, so `uam.db`,
@@ -174,7 +174,7 @@ it up first if you want to keep your sessions.
 No macOS build is published. The binaries are **unsigned** and have no
 auto-update. The CLI (`UAM.Cli`) and the research tools (`UAM.Research`) are not
 packaged; build them from source as described below. Both artifacts were built
-from the `v1.2.1` tag; see
+from the `v1.2.2` tag; see
 [`docs/release-readiness.md`](docs/release-readiness.md) for what was verified
 and which release gates (database migration, CI) are still open.
 

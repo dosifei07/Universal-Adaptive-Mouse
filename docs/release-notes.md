@@ -1,13 +1,18 @@
 # Release notes
 
-## Unreleased
+## v1.2.2 — Licence file and theme editor save fix
 
-- Added a `LICENSE` file (MIT). The source and the v1.2.1 binaries had no terms
-  of use; the README now names the licence and links to the file.
+Released 2026-12-13.
+
+- Added a `LICENSE` file (MIT). The source and the earlier binaries had no terms
+  of use; the README now names the licence and links to the file. The `.deb`
+  installs the licence text as `/usr/share/doc/uam/copyright`.
 - Saving a custom palette no longer closes the Settings “Custom theme colours”
   expander. The page is no longer rebuilt for a theme change it already repaints
   through theme resources, so the editor, its fields and its “Saved …” message
   stay in place after a save. Delete and reload keep the same behaviour.
+- No engine, data or profile behaviour changed. The full suite is still 925
+  tests (89 engine, 24 CLI, 607 desktop, 135 research, 70 input).
 
 ## v1.2.1 — Custom themes, first-run tour and interface audit fixes
 
