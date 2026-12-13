@@ -1,8 +1,8 @@
 # Release readiness review
 
-Date: 2026-12-13 (refreshed after the v1.2.1 release was published)
-Reviewer: v1.2.1 theming, tutorial, interface-audit and publication pass
-Scope: tag `v1.2.1` (commit `bf0ade1`, branch `release/v1.2.1`, merged to
+Date: 2026-12-13 (refreshed after the v1.2.2 release was published)
+Reviewer: v1.2.2 licence and theme-editor fix packaging pass
+Scope: tag `v1.2.2` (commit `211aa00`, branch `release/v1.2.1`, merged to
 `main`) and its published Windows and Debian artifacts, on top of the `v1.0.0`
 review below.
 
@@ -13,46 +13,52 @@ release claim about aim improvement is possible or intended.
 
 ## Verdict
 
-**v1.2.1 is tagged and both desktop binaries are published; one
+**v1.2.2 is tagged and both desktop binaries are published; one
 release-engineering gate remains open.** A self-contained Windows x64 `.exe` and
 a Debian `amd64` `.deb` are attached to the
-[v1.2.1 release](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.1),
-built from the tag and checksum-matched after download. Unlike the v1.2.0 pass,
-the user interface for this release **was** opened, driven and screenshotted
-under Xvfb; see [What the Xvfb run covered](#what-the-xvfb-run-covered).
+[v1.2.2 release](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.2),
+built from the tag and checksum-matched after download. v1.2.2 is a small
+follow-up to v1.2.1: it ships the MIT licence and the theme-editor save fix, and
+no engine, data or profile behaviour changed. The full UI pass for this line of
+work was done for v1.2.1 under Xvfb; for v1.2.2 the binary from the published
+`.deb` was started and the theme save was driven again, so the packaged build is
+the one that was seen working.
 
 One gate remains open and cannot be fixed by feature code:
 
 - the database still has no migration contract beyond "additive, best effort"
   (G3).
 
-The licence gate (G4) closed on 2026-12-13, after the tag was published: a
-`LICENSE` file (MIT) now covers the source and the two published binaries.
+The licence gate (G4) closed on 2026-12-13 with a `LICENSE` file (MIT).
+v1.2.2 ships it: the source tree carries the file, the README names it, and the
+`.deb` installs the text as `/usr/share/doc/uam/copyright`. The Windows
+single-file `.exe` carries the licence in its own file only through that
+repository file, not inside the executable.
 
 The CI gate (G5) closed at v1.2.0 and `.github/workflows/build.yml` is
 unchanged, but **this tree's CI run was not watched**. The recorded check for
-v1.2.1 is the local `Release` build and test run below.
+v1.2.2 is the local `Release` build and test run below.
 
 Both shipped binaries are **unsigned**, there is no auto-update, and no macOS
 artifact exists. The app remains a local, single-machine tool with no game
 integration and no validated aim claim, which matches what the README says the
 project is.
 
-## Published v1.2.1 artifacts
+## Published v1.2.2 artifacts
 
-Release: <https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.1>
-(tag `v1.2.1`, draft `false`, prerelease `false`, published
-2026-12-13T00:54:40Z).
+Release: <https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.2>
+(tag `v1.2.2`, draft `false`, prerelease `false`, published
+2026-12-13T02:01:24Z).
 
 | Asset | Bytes | SHA-256 | What it is |
 | --- | --- | --- | --- |
-| `UAM-1.2.1-win-x64.exe` | 53,742,941 | `eaee2e947ee7d9d0a9c6e689afc32357deadd7c7237612e34c974988695ff91d` | Windows 10/11 x64 single-file, self-contained PE32+ GUI executable (.NET 10 bundled, no `.pdb` files in the release) |
-| `uam_1.2.1_amd64.deb` | 35,837,740 | `721058ae35ca59989304f17c4f8b0dc9bf65bbaad6b5975b3414a8ae12faf4f9` | Debian `amd64` package `uam` 1.2.1: `/opt/uam`, `/usr/bin/uam` launcher, desktop entry, 256×256 hicolor icon, `99-uam-input.rules` under `/usr/lib/udev/rules.d` |
-| `SHA256SUMS.txt` | 174 | `16bc560d004f5a7715b51a5fc1d87d9efcf11133286075fe3599a79d5f92a1df` | Checksums for the two files above |
+| `UAM-1.2.2-win-x64.exe` | 53,742,840 | `893eabe0d6c1881918aba26e6cfeb6f54dec7bf56f4c09d06dc7299e13fa7750` | Windows 10/11 x64 single-file, self-contained PE32+ GUI executable (.NET 10 bundled, no `.pdb` files in the release); resource version `1.2.2.0`, informational version `1.2.2+211aa00` |
+| `uam_1.2.2_amd64.deb` | 35,839,564 | `c86557946bf2cbd1b8a42d05b372ede44e25618edf54d98234c98bd5027ae538` | Debian `amd64` package `uam` 1.2.2: `/opt/uam`, `/usr/bin/uam` launcher, desktop entry, 256×256 hicolor icon, `99-uam-input.rules` under `/usr/lib/udev/rules.d`, and the MIT licence as `/usr/share/doc/uam/copyright` |
+| `SHA256SUMS.txt` | 174 | see the release | Checksums for the two files above |
 
 The `.deb` declares the same `Depends: libc6 (>= 2.34), libfontconfig1,
 libfreetype6, libx11-6, libice6, libsm6, libxrandr2, libxi6, libgl1,
-libglib2.0-0` list as earlier releases and an `Installed-Size` of 115604 KB. Its
+libglib2.0-0` list as earlier releases and an `Installed-Size` of 115572 KB. Its
 launcher does `cd "$HOME"` before exec, so `uam.db`, `uam-experimental.json`,
 `uam.tray.json`, `uam.themes.json`, `uam.tutorial.json` and `imports/` land in
 the user's home directory. The Windows build uses the same relative paths, so
@@ -71,19 +77,25 @@ the group itself.
 
 | Check | Result |
 | --- | --- |
-| Build | `dotnet build UAM.slnx -c Release` at `bf0ade1`: **0 warnings, 0 errors** |
+| Build | `dotnet build UAM.slnx -c Release` at `211aa00`: **0 warnings, 0 errors** |
 | Tests | `dotnet test UAM.slnx -c Release --no-build`: **925 passed, 0 failed, 0 skipped** (89 engine, 24 CLI, 607 desktop, 135 research, 70 input) |
 | Windows publish | `dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none` — exit 0; the native `.pdb` files it also emits are not shipped |
 | Linux publish | `dotnet publish -c Release -r linux-x64 --self-contained true -p:DebugType=none` — exit 0; `.pdb` files deleted, then staged into a `dpkg-deb --root-owner-group` tree |
-| Package metadata | `dpkg-deb -I` / `-c`: `Package: uam`, `Version: 1.2.1`, `Architecture: amd64`, `Installed-Size: 115604`, root-owned paths, all installed files present including `99-uam-input.rules` |
+| Package metadata | `dpkg-deb -I` / `-c`: `Package: uam`, `Version: 1.2.2`, `Architecture: amd64`, `Installed-Size: 115572`, root-owned paths, all installed files present including `99-uam-input.rules` and `usr/share/doc/uam/copyright` (1066 bytes, starts `MIT License`) |
 | Published bytes | Both assets downloaded again from the release: byte sizes identical to the local build, `sha256sum -c SHA256SUMS.txt` → both `OK` |
 | Desktop UI | The published-command build was driven under Xvfb (`:99`) from a clean directory with `xdotool` and screenshotted with ImageMagick `import`; 26 numbered screenshots plus one from the packaged Linux binary. Details below |
-| Packaged app launches | The extracted `.deb` `opt/uam/UAM.Desktop` started under Xvfb and showed the first-run tour, as in the v1.2.0 smoke run |
+| Packaged app launches | The extracted `.deb` `opt/uam/UAM.Desktop` started under Xvfb from an empty directory and showed the first-run tour |
+| Packaged app, theme save | In the same packaged build: the tour was skipped, Settings → Appearance was opened, “Custom theme colours” was expanded, and **Save and apply** on the default `Graphite copy` name left the expander open with its fields, the message `Saved "Graphite copy" and applied it.` further down the editor, and the new name in both theme pickers. The theme was written to `uam.themes.json` in the working directory |
+| Version in the package | `strings` on the packaged `UAM.Core.dll` and the `.exe` show `1.2.2.0` and `1.2.2+211aa00`, so the artifacts come from the release commit |
 
 ### What the Xvfb run covered
 
-The run used sample training documents and a clean working directory, so local
-state started from nothing. Screenshots were captured of each step.
+The full run below was made for v1.2.1, on sample training documents and a
+clean working directory, so local state started from nothing. Screenshots were
+captured of each step. For v1.2.2 only the packaged binary was driven, on the
+theme save (see the row above); the rest of this table was not repeated, because
+no engine, data or view code changed between the two tags apart from the theme
+editor guard.
 
 | Area | What was done and seen |
 | --- | --- |
@@ -108,7 +120,7 @@ state started from nothing. Screenshots were captured of each step.
   tray menu, Wayland behaviour and the evdev/uinput path were not exercised.
 - Linux transformation itself was not exercised: no evdev device was read and no
   uinput device was created, and the `input`-group prerequisite was not tested.
-- No install/upgrade path across versions was exercised, so installing 1.2.1
+- No install/upgrade path across versions was exercised, so installing 1.2.2
   over an installed earlier package was not tried. The `.deb` was not installed
   with `dpkg` in this pass; its tree was extracted and run directly.
 - The CLI and research tools are not packaged at all.
@@ -121,20 +133,20 @@ All commands used the repository-selected SDK, `global.json` pinning
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Build | `dotnet build UAM.slnx -c Release` | passed, **0 warnings, 0 errors** at the v1.2.1 tree |
+| Build | `dotnet build UAM.slnx -c Release` | passed, **0 warnings, 0 errors** at the v1.2.2 tree |
 | Tests | `dotnet test UAM.slnx -c Release --no-build` | **925 passed, 0 failed, 0 skipped** (89 AdaptiveEngine, 24 Cli, 607 Desktop, 135 Research, 70 Input) |
 | v1.0 baseline | tests on `0544752` | **644 passed** (77 / 2 / 436 / 113 / 16), carried over from the v1.0.0 pass and not re-run |
-| Clean clone | `git clone` to `/tmp`, then build + test | last recorded for the pre-v1.0 tree (`619` at `94f4d05`). Not re-run for v1.2.1 |
-| Version metadata | `Directory.Build.props`, CLI banners | `<Version>1.2.1</Version>`, `<AssemblyVersion>1.2.1.0</AssemblyVersion>`, `<FileVersion>1.2.1.0</FileVersion>`; both `UAM.Cli` and `UAM.Research` print the assembly version through `UAM.Core.AppVersion`, so no banner is hardcoded |
-| Coverage | `dotnet test --collect:"XPlat Code Coverage"`, merged per file | last measured **76.0% line (11374/14975), 47.8% branch (3618/7565)** over 133 source files, before `UAM.Input` landed. **Not re-measured for v1.2.1** |
-| Vulnerabilities | `dotnet list UAM.slnx package --vulnerable --include-transitive` | last run in the v1.0.0 pass: no vulnerable package. **Not re-run for v1.2.1** |
-| Outdated packages | `dotnet list UAM.slnx package --outdated` | last run in the v1.0.0 pass: Avalonia 12.2.0 → 12.2.1 (patch); `Microsoft.Extensions.DependencyInjection` 10.0.15 → 11.0.0 (major, outside the .NET 10 band); test stack behind. **Not re-run for v1.2.1** |
-| Determinism | rebuild and compare `UAM.Core.dll` | last recorded: identical SHA-256 on both builds. **Not re-run for v1.2.1** |
+| Clean clone | `git clone` to `/tmp`, then build + test | last recorded for the pre-v1.0 tree (`619` at `94f4d05`). Not re-run for v1.2.2 |
+| Version metadata | `Directory.Build.props`, CLI banners | `<Version>1.2.2</Version>`, `<AssemblyVersion>1.2.2.0</AssemblyVersion>`, `<FileVersion>1.2.2.0</FileVersion>`; both `UAM.Cli` and `UAM.Research` print the assembly version through `UAM.Core.AppVersion`, so no banner is hardcoded |
+| Coverage | `dotnet test --collect:"XPlat Code Coverage"`, merged per file | last measured **76.0% line (11374/14975), 47.8% branch (3618/7565)** over 133 source files, before `UAM.Input` landed. **Not re-measured for v1.2.2** |
+| Vulnerabilities | `dotnet list UAM.slnx package --vulnerable --include-transitive` | last run in the v1.0.0 pass: no vulnerable package. **Not re-run for v1.2.2** |
+| Outdated packages | `dotnet list UAM.slnx package --outdated` | last run in the v1.0.0 pass: Avalonia 12.2.0 → 12.2.1 (patch); `Microsoft.Extensions.DependencyInjection` 10.0.15 → 11.0.0 (major, outside the .NET 10 band); test stack behind. **Not re-run for v1.2.2** |
+| Determinism | rebuild and compare `UAM.Core.dll` | last recorded: identical SHA-256 on both builds. **Not re-run for v1.2.2** |
 | Publish | `dotnet publish src/UAM.Desktop -c Release` for `win-x64` and `linux-x64` | both exit 0 and produce the files listed above |
 | Desktop UI | Xvfb run with `xdotool` and `import` | tour, theme editor, theme pickers, restart persistence, deletion, import card, empty and loaded page states, approval flow, profiles, compact sidebar and Lab Abort all reached; see the table above |
-| Analysis script | `analyze.py` on the three committed fixtures | last recorded: `known_effect` → `positive`, `zero_effect` → `negative`, `negative_control` → `harmful`. **Not re-run for v1.2.1** |
-| Simulation | `simulate.py` with the example config | not run for v1.2.1; the documented full run is about 33 hours |
-| CLI surface | `UAM.Cli --help`, `UAM.Research --help` | last recorded: match the README reference, except the `--save` wording noted below. **Not re-checked for v1.2.1** |
+| Analysis script | `analyze.py` on the three committed fixtures | last recorded: `known_effect` → `positive`, `zero_effect` → `negative`, `negative_control` → `harmful`. **Not re-run for v1.2.2** |
+| Simulation | `simulate.py` with the example config | not run for v1.2.2; the documented full run is about 33 hours |
+| CLI surface | `UAM.Cli --help`, `UAM.Research --help` | last recorded: match the README reference, except the `--save` wording noted below. **Not re-checked for v1.2.2** |
 
 Coverage per assembly (merged, pre-v1.0): Core 87.2%, Analytics 99.1%,
 AdaptiveEngine 94.4%, Data 94.2%, Application 87.9%, Research 88.8%,
@@ -158,8 +170,8 @@ is the compensating check for this release.
 | Error handling | 18 `catch (Exception)` sites reviewed; all narrow with a `when` filter or are deliberate fail-closed/UI-isolation boundaries. `WatchedFolderImportService.ScanQuietlyAsync` swallows watcher-triggered scan failures on purpose (retried on the next event, manual imports report their own errors). A malformed `uam.themes.json` or `uam.tutorial.json` falls back to the defaults instead of throwing, so a hand-edited file cannot stop the app from starting. | pass |
 | Error handling (desktop) | `CrashReporter.Install()` attaches `AppDomain.UnhandledException` and `TaskScheduler.UnobservedTaskException` handlers before Avalonia starts. A crash writes a small report (`uam-crash-<utc>.txt` under `UAM/crash` in local application data) holding the exception, the app version and the OS/runtime, names it in a `last-crash.txt` marker, and announces the path on stderr and in the trace sink. The next launch reads the marker and opens a small window with the path in a selectable text box. There is still no restart prompt or report upload. | pass |
 | Theme state | Custom palettes are validated token by token before they are applied (`UamTheme.IsValid`), saved under a name in `uam.themes.json`, and applied before the first window is created, so a restart never flashes the default palette. Built-in palettes are read-only; editing one starts a copy. Deleting the applied palette falls back to a built-in one. | pass |
-| Theming ergonomics | Fixed after v1.2.1. A theme change no longer rebuilds the Settings page, because that page paints only through `DynamicResource` brushes and hosts the editor. The expander, its fields, the scroll position and the "Saved …" status now stay in place after a save or a delete. A theme change made from any other page still rebuilds that page. | pass |
-| Test coverage | 925 tests at v1.2.1 (917 at v1.2.0, 655 at `0544752`), 76.0% line / 47.8% branch pre-v1.0 and not re-measured; no coverage gate in the build, so the number can silently fall. The 8 new tests cover theme validation, palette persistence, the tutorial seen flag and tour coverage. | note |
+| Theming ergonomics | Fixed after v1.2.1 and shipped in v1.2.2. A theme change no longer rebuilds the Settings page, because that page paints only through `DynamicResource` brushes and hosts the editor. The expander, its fields, the scroll position and the "Saved …" status now stay in place after a save or a delete. A theme change made from any other page still rebuilds that page. | pass |
+| Test coverage | 925 tests at v1.2.2 and v1.2.1 (917 at v1.2.0, 655 at `0544752`), 76.0% line / 47.8% branch pre-v1.0 and not re-measured; no coverage gate in the build, so the number can silently fall. The 8 new tests cover theme validation, palette persistence, the tutorial seen flag and tour coverage. | note |
 | Performance | **Not measured.** No benchmark or load test exists in the repository, so this review makes no performance claim. The only bounded-cost facts that can be stated from the code are the fixed 640 × 640 Lab canvas and the 40 ms gain window. | note |
 | Cross-platform | Build and unit tests verified on Linux only; the desktop UI was driven on Linux under Xvfb. The desktop pointer confinement path is X11-specific with a documented Wayland fallback that tags the session for exclusion; the Linux evdev/uinput transformation adapter is covered by unit tests but was not run against real devices; Windows and macOS were not exercised in this review. | note |
 
@@ -177,22 +189,22 @@ is the compensating check for this release.
 | Theme files | `uam.themes.json` and `uam.tutorial.json` are local only, read with a fallback to defaults, and contain no executable content. A theme only sets colours and a name; it cannot inject markup, because values are validated as colours before use. The saved palette name is only rendered as text. | pass |
 | Storage boundaries | No networking API is used anywhere in `src/` (a grep for `HttpClient`, `WebRequest`, `Socket` finds nothing outside an Avalonia doc comment). Watched-folder import is read-only — there is no `File.Move`/`File.Delete` in `src/` — non-recursive, sequential, and idempotent. The SQLite database is unencrypted, so participant ids live in plaintext on disk. | note |
 | Sensitive information | No credentials, tokens or keys are present in the tree. The only study-shaped file outside version control is `docs/research/v0.4-pilot-gains.json`, which is git-ignored; it must stay uncommitted and unpublished. | pass (see G6) |
-| Dependency vulnerabilities | None reported by NuGet audit for any project, including transitive packages. Not re-run for v1.2.1; no dependency version changed in this release. | pass |
+| Dependency vulnerabilities | None reported by NuGet audit for any project, including transitive packages. Not re-run for v1.2.2; no dependency version changed in this release. | pass |
 
 ## Documentation
 
 | Document | Status |
 | --- | --- |
-| `README.md` | Test counts state the measured tree (`925`, 89 / 24 / 607 / 135 / 70), the download section names the v1.2.1 assets, their rounded sizes and their checksums, and the README links to this review. Two remaining imprecisions: the repo-layout `tests/` list omits `UAM.Cli.Tests`, and the `--save` text says observation storage goes through the import gate while `UAM.Cli --help` still says "Store accepted observations locally" — the README is the correct one. |
-| `docs/release-notes.md` | A `v1.2.1` section covers custom themes, the first-run tour, the interface audit fixes and the 925 tests; no `Unreleased` section remains. |
+| `README.md` | Test counts state the measured tree (`925`, 89 / 24 / 607 / 135 / 70), the download section names the v1.2.2 assets, their rounded sizes, their checksums and the licence, and the README links to this review. Two remaining imprecisions: the repo-layout `tests/` list omits `UAM.Cli.Tests`, and the `--save` text says observation storage goes through the import gate while `UAM.Cli --help` still says "Store accepted observations locally" — the README is the correct one. |
+| `docs/release-notes.md` | A `v1.2.2` section covers the MIT licence, the theme-editor save fix and the unchanged 925 tests, above the `v1.2.1` section (custom themes, the first-run tour, the interface audit fixes). No `Unreleased` section remains. |
 | `docs/architecture.md` | Accurate. Its dependency diagram now shows `UAM.Input` and the experimental/import gate; it still omits `UAM.Research`, `UAM.Desktop.ViewModels`, `UAM.Desktop` and several test projects, but the capability statements it makes are correct. |
 | `docs/experimental-mode.md` | Documents the gate sequence, the audited override, the crafted-file refusals and the Windows and Linux transformation adapters, including the Linux evdev/uinput and `input`-group requirements. |
 | `docs/input-layer.md` | Documents the normalization/telemetry rules, the three modes, the transformation refusals, and the Windows low-level hook and Linux evdev/uinput adapters (no kernel driver; Linux uses a temporary virtual mouse). |
-| Installation instructions | The README has a *Download and install (v1.2.1)* section with the release link, per-platform install steps, checksum verification, the Linux `input`-group prerequisite and the unsigned/no-auto-update caveat, and it still documents the side-by-side SDK bootstrap, `PATH`, and `dotnet restore/build/test` for building from source. |
+| Installation instructions | The README has a *Download and install (v1.2.2)* section with the release link, per-platform install steps, checksum verification, the Linux licence path and `input`-group prerequisite, and the unsigned/no-auto-update caveat, and it still documents the side-by-side SDK bootstrap, `PATH`, and `dotnet restore/build/test` for building from source. |
 | Themes and the tour | No standalone document. The behaviour is described in the README download section, in `docs/release-notes.md` and in the “Getting started” card in Settings. That is adequate for two small local features, but a short `docs/theming.md` that lists the theme tokens and where the two state files live would help a user who hand-edits them. |
 | Research methodology | `docs/research/v0.4-protocol.md` is revision 3, DRAFT, not registered; `docs/research/README.md` covers registration, freeze and capture operations. `docs/v0.4-protocol.md` was a stale pre-revision-3 copy that nothing linked to; it now opens with a superseded banner pointing at the canonical file. |
 | Provider authorization | The most thorough document in the repository. It clearly separates what exists (code-defined baseline, evaluator) from what does not (persistence, admin CLI, triggers, rollback marker). |
-| CLI reference | Matches both binaries' `--help` output except the `--save` wording above. Both banners read the assembly version (`UAM v1.2.1`, `UAM Research v1.2.1`), so neither goes stale at the next tag. |
+| CLI reference | Matches both binaries' `--help` output except the `--save` wording above. Both banners read the assembly version (`UAM v1.2.2`, `UAM Research v1.2.2`), so neither goes stale at the next tag. |
 | Known limitations | Thorough and honest; nothing in it was found to be understated. |
 | Security documentation | No standalone security document exists. Security properties are spread across `architecture.md` (import gate, provider policy), `provider-authorization.md` (scopes, evidence, fail-closed rules) and the README (Lab confinement, `UAM_TRACE`). A short `docs/security.md` index of those properties and their threat model is recommended; it was not written in this pass because it would duplicate the three documents above. |
 
@@ -200,42 +212,45 @@ is the compensating check for this release.
 
 | Area | Finding | Severity |
 | --- | --- | --- |
-| Versioning | Version `1.2.1` is defined in `Directory.Build.props` (`Version`, `AssemblyVersion`, `FileVersion`), both CLI banners read it from the assembly, and the `.deb` metadata carries `Version: 1.2.1`. Remaining: no `<InformationalVersion>` is set. | pass |
-| Release notes | `docs/release-notes.md` has dated sections through `v1.2.1`. The `v1.2.1` section carries custom themes with saved palettes, the seven-step first-run tour, the interface audit fixes and the 925 tests. No `Unreleased` sections remain. | pass |
-| Licensing | `LICENSE` (MIT) is now in the tree and named in the README, so the source and the published binaries have explicit terms. The file was added after the v1.2.1 tag, so the tagged tree itself still lacks it. | pass, added after the tag |
+| Versioning | Version `1.2.2` is defined in `Directory.Build.props` (`Version`, `AssemblyVersion`, `FileVersion`), both CLI banners read it from the assembly, and the `.deb` metadata carries `Version: 1.2.2`. Remaining: no `<InformationalVersion>` is set in the props file. | pass |
+| Release notes | `docs/release-notes.md` has dated sections through `v1.2.2`. The `v1.2.2` section carries the MIT licence, the theme-editor save fix and the unchanged 925 tests; `v1.2.1` carries custom themes, the first-run tour and the interface audit fixes. No `Unreleased` sections remain. | pass |
+| Licensing | `LICENSE` (MIT) is in the tree, named in the README, and installed by the `.deb` as `/usr/share/doc/uam/copyright`. `v1.2.2` is the first tag whose tree and Debian package carry it. The Windows `.exe` holds no copy of the text. | pass |
 | CI | `.github/workflows/build.yml` restores, builds and tests `UAM.slnx` on `ubuntu-latest` and `windows-latest` for every push and pull request; it passed on the v1.2.0 tree (run `48900090793`) and the file is unchanged. **The v1.2.1 run was not watched**, so this tree's CI result is unknown to this review; its local `Release` build and test run is the recorded check. A tagged release job that runs the publish and packaging commands is still absent. | pass at v1.2.0, unconfirmed for v1.2.1 |
-| Migration strategy | `EnsureCreated` plus additive `CREATE TABLE IF NOT EXISTS`/column statements. Covered by `VersionThreeDatabase_OpensAndReceivesAdditiveColumns` and `LegacyObservationsWithoutExclusionColumn_KeepOldRowsAndAdmitATag`, so the v0.3 → current opening path is tested. There is no schema-version row, no down-migration, no backup/restore story and no formal EF migrations. Fine while the tool is single-user and local; not fine for a stable release that promises upgrade safety. v1.2.1 adds no table or column, so this release does not deepen the gap. | blocker |
-| Packaging | Two self-contained artifacts are built and published for v1.2.1 (see [Published v1.2.1 artifacts](#published-v121-artifacts)): a Windows x64 single-file `.exe` and a Debian `amd64` `.deb` with launcher, desktop entry, icon and the Linux input udev rule. Still absent: code signing, an auto-update channel, any macOS artifact, any package for the CLI or research tools, and any publish script in version control — the packaging tree lives under the git-ignored `artifacts/`, so the exact binaries cannot be rebuilt from a clone without repeating the documented commands. | note (partly closed) |
+| Migration strategy | `EnsureCreated` plus additive `CREATE TABLE IF NOT EXISTS`/column statements. Covered by `VersionThreeDatabase_OpensAndReceivesAdditiveColumns` and `LegacyObservationsWithoutExclusionColumn_KeepOldRowsAndAdmitATag`, so the v0.3 → current opening path is tested. There is no schema-version row, no down-migration, no backup/restore story and no formal EF migrations. Fine while the tool is single-user and local; not fine for a stable release that promises upgrade safety. v1.2.2 adds no table or column, so this release does not deepen the gap. | blocker |
+| Packaging | Two self-contained artifacts are built and published for v1.2.2 (see [Published v1.2.2 artifacts](#published-v122-artifacts)): a Windows x64 single-file `.exe` and a Debian `amd64` `.deb` with launcher, desktop entry, icon, the Linux input udev rule and the licence under `/usr/share/doc`. Still absent: code signing, an auto-update channel, any macOS artifact, any package for the CLI or research tools, and any publish script in version control — the packaging tree lives under the git-ignored `artifacts/`, so the exact binaries cannot be rebuilt from a clone without repeating the documented commands. | note (partly closed) |
 | Clean installation | Last verified on the pre-v1.0 tree: a fresh clone built and its committed tests passed (619/619) with no local state beyond the SDK. A fresh clone of the v1.2.1 tag was not re-run for this refresh. | pass (not re-run at v1.2.1) |
-| Upgrade behaviour | An older database opens and receives additive columns (tested, see above). Downgrade is unsupported, and a future release that needs a destructive change has no defined path. The new `uam.themes.json` and `uam.tutorial.json` files are optional: a missing file means default palette and first-run tour, so an upgrade from 1.2.0 needs no migration, and a downgrade ignores them. | blocker (with migration), not deepened by 1.2.1 |
+| Upgrade behaviour | An older database opens and receives additive columns (tested, see above). Downgrade is unsupported, and a future release that needs a destructive change has no defined path. The new `uam.themes.json` and `uam.tutorial.json` files are optional: a missing file means default palette and first-run tour, so an upgrade from 1.2.0 needs no migration, and a downgrade ignores them. | blocker (with migration), not deepened by 1.2.2 |
 | Reproducible builds | `Deterministic=true` is set and a rebuild in a fresh clone produced a byte-identical `UAM.Core.dll`. Cross-machine reproducibility is **not** established: no lock file, no `ContinuousIntegrationBuild`/`PathMap`, no SourceLink, and no CI to compare digests. | should-fix |
 
 ## Release gates
 
 Close these before tagging anything as a release. The `v1.2.1` tag and its two
-binaries were published with **G3 and G4 still open**; that deviation is what
-the verdict above asks a reader to weigh.
+binaries were published with **G3 and G4 still open**; v1.2.2 closes G4 in the
+artifacts themselves. The remaining deviation is G3, which is what the verdict
+above asks a reader to weigh.
 
-- **G1 — clean tree. CLOSED.** The tracked tree equals `bf0ade1`, so the README
+- **G1 — clean tree. CLOSED.** The tracked tree equals `211aa00`, so the README
   states 925 tests, the release notes state the same count and this review
   states the same artifacts.
-- **G2 — one version, everywhere. CLOSED for `v1.2.1`.** `Directory.Build.props`
-  holds `1.2.1`, both the `UAM.Cli` and the `UAM.Research` banner print it
+- **G2 — one version, everywhere. CLOSED for `v1.2.2`.** `Directory.Build.props`
+  holds `1.2.2`, both the `UAM.Cli` and the `UAM.Research` banner print it
   from the assembly through `UAM.Core.AppVersion`, the `.deb` metadata carries
-  `Version: 1.2.1`, and the release notes have a `v1.2.1` section and the tag
-  exists. Remaining cosmetic gap: `<InformationalVersion>` is not set.
+  `Version: 1.2.2`, and the release notes have a `v1.2.2` section and the tag
+  exists. Remaining cosmetic gap: `<InformationalVersion>` is not set by hand
+  (it comes from the build), so a local build reads `1.2.2+<commit>`.
 - **G3 — migration decision. OPEN.** Either adopt EF migrations, or write down
   the additive-upgrade contract with its supported-and-tested range plus a
   backup step before first launch of a new version. Do not leave it implicit.
-- **G4 — licence. CLOSED on 2026-12-13.** A `LICENSE` file (MIT) and a README
-  section now state the terms for the source and the binaries. The file landed
-  after the `v1.2.1` tag, so a later tag carries it; the published v1.2.1 assets
-  are covered by the same terms.
-- **G5 — CI. CLOSED for `v1.2.0`, unconfirmed for `v1.2.1`.** The workflow still
+- **G4 — licence. CLOSED on 2026-12-13, shipped in `v1.2.2`.** A `LICENSE` file
+  (MIT) and a README section state the terms for the source and the binaries,
+  and the `.deb` installs the text as `/usr/share/doc/uam/copyright`. The
+  Windows `.exe` has no copy of the text inside it; a user gets the terms from
+  the repository and the release page.
+- **G5 — CI. CLOSED for `v1.2.0`, unconfirmed for `v1.2.2`.** The workflow still
   builds and tests `UAM.slnx` on Ubuntu and Windows, but its run for this tree
   was not watched. A tagged release job that runs the publish and packaging
   commands above is still absent.
-- **G6 — data hygiene at tag time. CLOSED for `v1.2.1`.** `uam.db`,
+- **G6 — data hygiene at tag time. CLOSED for `v1.2.2`.** `uam.db`,
   `uam.db-shm`, `uam.db-wal`, `uam-experimental.json`, `uam.tray.json`,
   `uam.themes.json`, `uam.tutorial.json`, `docs/research/v0.4-pilot-gains.json`,
   `imports/*.json` and the `artifacts/` tree are git-ignored and untracked, and
@@ -249,23 +264,26 @@ Recommended but not blocking a pre-1.0 tag:
 - put an upper bound on imported document size and raw-capture payloads before
   accepting third-party documents;
 - add a coverage gate so the measured 76% line / 48% branch cannot drift;
-- add `docs/security.md` as an index of the properties listed above;
-- keep the theme editor open across a save instead of rebuilding the page.
+- add `docs/security.md` as an index of the properties listed above.
+
+The earlier suggestion to keep the theme editor open across a save is done in
+`v1.2.2`.
 
 ## Decisions the maintainer must make
 
-1. **Which version this is. DECIDED: `1.2.1`.** `Directory.Build.props` sets it
+1. **Which version this is. DECIDED: `1.2.2`.** `Directory.Build.props` sets it
    and the CLI and research banners read it from the assembly. The v0.4 study
    remains an unregistered draft inside that release.
 2. **Whether binaries ship at all. DECIDED: they ship, unsigned.** A Windows
-   x64 `.exe` and a Debian `amd64` `.deb` are published on the v1.2.1 release,
+   x64 `.exe` and a Debian `amd64` `.deb` are published on the v1.2.2 release,
    built from the tag and checksum-matched after download. Code signing, macOS
-   packaging and auto-update remain out of scope; G3 and G4 were still open when
-   they were published.
+   packaging and auto-update remain out of scope; G3 was still open when they
+   were published.
 3. **Whether research tooling ships in the same artifact.** It is a separate
    executable with enforced architecture isolation, which makes splitting it a
    packaging decision rather than a code change.
-4. **Licence.** None exists, so no default can be inferred (G4).
+4. **Licence. DECIDED: MIT.** `LICENSE` landed on 2026-12-13 and both v1.2.2
+   artifacts ship under it (G4).
 5. **Migration approach** — formal EF migrations versus a documented additive
    contract (G3).
 
@@ -283,10 +301,10 @@ Recommended but not blocking a pre-1.0 tag:
   produced; research claims were not and cannot be validated here.
 - Performance was not measured at all.
 - Coverage, dependency vulnerabilities, outdated packages, determinism and the
-  analysis script were not re-run for v1.2.1; their last recorded results are
+  analysis script were not re-run for v1.2.2; their last recorded results are
   carried over and marked as such.
 - CI was not watched for this tree, so the Ubuntu and Windows runner result for
-  `bf0ade1` is unknown here.
+  `211aa00` is unknown here.
 - The published artifacts were checksum-verified and smoke-run, but the `.deb`
   was not installed with `dpkg` over an existing version, and the Linux
   transformation path was not run against real devices.
@@ -348,5 +366,14 @@ Recommended but not blocking a pre-1.0 tag:
   licence section, and the post-tag fix that keeps the Settings theme editor
   and its "Saved …" status in place when a palette is saved. Closed G4 and
   re-scored the Licensing and Theming ergonomics rows.
+- (v1.2.2 packaging and publication pass, 2026-12-13) Bumped the version to
+  `1.2.2`, added the licence to the Debian package as
+  `/usr/share/doc/uam/copyright`, built the Windows x64 single-file `.exe` and
+  the Debian `amd64` `.deb` from `211aa00`, and published them with
+  `SHA256SUMS.txt`. Replaced this document's scope, verdict, artifact table,
+  verification table and counts with the v1.2.2 ones, closed G4 in the gates,
+  and pointed the README download section at v1.2.2. The packaged `.deb` binary
+  was started under Xvfb and the theme save was driven again to see the expander
+  and its "Saved …" message stay.
 
 A tag and two binaries are published. G4 closed after the tag.
