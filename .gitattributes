@@ -3,3 +3,6 @@
 research/** text eol=lf
 docs/research/** text eol=lf
 **/fixtures/** text eol=lf
+
+# Packaging scripts keep LF endings on every checkout.
+**/*.sh text eol=lf

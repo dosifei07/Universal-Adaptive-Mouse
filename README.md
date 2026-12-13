@@ -406,11 +406,26 @@ dotnet build
 dotnet test
 ```
 
-`dotnet test UAM.slnx` currently passes 917 tests: 89 in
-`UAM.AdaptiveEngine.Tests`, 24 in `UAM.Cli.Tests`, 599 in
+`dotnet test UAM.slnx` currently passes 925 tests: 89 in
+`UAM.AdaptiveEngine.Tests`, 24 in `UAM.Cli.Tests`, 607 in
 `UAM.Desktop.Tests`, 135 in `UAM.Research.Tests`, and 70 in
 `UAM.Input.Tests`. See [`docs/release-readiness.md`](docs/release-readiness.md)
 for the release review and its remaining open gates.
+
+### Build the release artifacts
+
+`scripts/package.sh` builds the two files named in the download section:
+
+```bash
+scripts/package.sh            # writes to artifacts/
+```
+
+It reads the version from `Directory.Build.props`, publishes for `win-x64` and
+`linux-x64`, and stages the Debian tree from `packaging/linux`, the udev rule
+in `src/UAM.Input.Linux` and `LICENSE`. The output is
+`UAM-<version>-win-x64.exe`, `uam_<version>_amd64.deb` and `SHA256SUMS.txt`.
+It needs the .NET 10 SDK and `dpkg-deb`. The Windows file is a cross-publish,
+so the script does not run it.
 
 ---
 

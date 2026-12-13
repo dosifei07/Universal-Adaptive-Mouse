@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Universal Adaptive Mouse
+GenericName=Aim Optimization
+Comment=Learn your aiming bias and build game-specific optimization profiles
+Exec=/usr/bin/uam
+Icon=uam
+Terminal=false
+Categories=Utility;Game;
+StartupNotify=true
