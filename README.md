@@ -136,7 +136,7 @@ run them. `SHA256SUMS.txt` ships beside them and checks out on the published
 files:
 
 ```bash
-sha256sum -c SHA256SUMS.txt   # 7416cfa4… UAM-1.2.2-win-x64.exe, d86119dc… uam_1.2.2_amd64.deb
+sha256sum -c SHA256SUMS.txt   # 893eabe0… UAM-1.2.2-win-x64.exe, c8655794… uam_1.2.2_amd64.deb
 ```
 
 ### Windows
