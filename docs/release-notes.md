@@ -1,5 +1,14 @@
 # Release notes
 
+## Unreleased
+
+- Added a `LICENSE` file (MIT). The source and the v1.2.1 binaries had no terms
+  of use; the README now names the licence and links to the file.
+- Saving a custom palette no longer closes the Settings “Custom theme colours”
+  expander. The page is no longer rebuilt for a theme change it already repaints
+  through theme resources, so the editor, its fields and its “Saved …” message
+  stay in place after a save. Delete and reload keep the same behaviour.
+
 ## v1.2.1 — Custom themes, first-run tour and interface audit fixes
 
 - Themes are now editable. Settings → Appearance has a custom colour editor

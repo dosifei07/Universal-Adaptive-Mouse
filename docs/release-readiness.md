@@ -13,20 +13,21 @@ release claim about aim improvement is possible or intended.
 
 ## Verdict
 
-**v1.2.1 is tagged and both desktop binaries are published; two
-release-engineering gates remain open.** A self-contained Windows x64 `.exe` and
+**v1.2.1 is tagged and both desktop binaries are published; one
+release-engineering gate remains open.** A self-contained Windows x64 `.exe` and
 a Debian `amd64` `.deb` are attached to the
 [v1.2.1 release](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.1),
 built from the tag and checksum-matched after download. Unlike the v1.2.0 pass,
 the user interface for this release **was** opened, driven and screenshotted
 under Xvfb; see [What the Xvfb run covered](#what-the-xvfb-run-covered).
 
-The same two gates remain open and cannot be fixed by feature code:
+One gate remains open and cannot be fixed by feature code:
 
-- no licence file exists (G4), so redistribution terms are undefined — this is
-  the most significant open gate while binaries are downloadable;
 - the database still has no migration contract beyond "additive, best effort"
   (G3).
+
+The licence gate (G4) closed on 2026-12-13, after the tag was published: a
+`LICENSE` file (MIT) now covers the source and the two published binaries.
 
 The CI gate (G5) closed at v1.2.0 and `.github/workflows/build.yml` is
 unchanged, but **this tree's CI run was not watched**. The recorded check for
@@ -110,9 +111,6 @@ state started from nothing. Screenshots were captured of each step.
 - No install/upgrade path across versions was exercised, so installing 1.2.1
   over an installed earlier package was not tried. The `.deb` was not installed
   with `dpkg` in this pass; its tree was extracted and run directly.
-- The custom-theme flow has a known minor annoyance: saving a palette rebuilds
-  the page, which collapses the Settings "Custom theme colours" expander, so the
-  editor has to be reopened after each save. Saving itself works.
 - The CLI and research tools are not packaged at all.
 
 ## How this review was verified
@@ -160,7 +158,7 @@ is the compensating check for this release.
 | Error handling | 18 `catch (Exception)` sites reviewed; all narrow with a `when` filter or are deliberate fail-closed/UI-isolation boundaries. `WatchedFolderImportService.ScanQuietlyAsync` swallows watcher-triggered scan failures on purpose (retried on the next event, manual imports report their own errors). A malformed `uam.themes.json` or `uam.tutorial.json` falls back to the defaults instead of throwing, so a hand-edited file cannot stop the app from starting. | pass |
 | Error handling (desktop) | `CrashReporter.Install()` attaches `AppDomain.UnhandledException` and `TaskScheduler.UnobservedTaskException` handlers before Avalonia starts. A crash writes a small report (`uam-crash-<utc>.txt` under `UAM/crash` in local application data) holding the exception, the app version and the OS/runtime, names it in a `last-crash.txt` marker, and announces the path on stderr and in the trace sink. The next launch reads the marker and opens a small window with the path in a selectable text box. There is still no restart prompt or report upload. | pass |
 | Theme state | Custom palettes are validated token by token before they are applied (`UamTheme.IsValid`), saved under a name in `uam.themes.json`, and applied before the first window is created, so a restart never flashes the default palette. Built-in palettes are read-only; editing one starts a copy. Deleting the applied palette falls back to a built-in one. | pass |
-| Theming ergonomics | Saving a palette rebuilds the current page, which collapses the Settings "Custom theme colours" expander, so the editor must be reopened after each save. Found in the Xvfb pass and left as is; the save itself works and the palette persists. | should-fix |
+| Theming ergonomics | Fixed after v1.2.1. A theme change no longer rebuilds the Settings page, because that page paints only through `DynamicResource` brushes and hosts the editor. The expander, its fields, the scroll position and the "Saved …" status now stay in place after a save or a delete. A theme change made from any other page still rebuilds that page. | pass |
 | Test coverage | 925 tests at v1.2.1 (917 at v1.2.0, 655 at `0544752`), 76.0% line / 47.8% branch pre-v1.0 and not re-measured; no coverage gate in the build, so the number can silently fall. The 8 new tests cover theme validation, palette persistence, the tutorial seen flag and tour coverage. | note |
 | Performance | **Not measured.** No benchmark or load test exists in the repository, so this review makes no performance claim. The only bounded-cost facts that can be stated from the code are the fixed 640 × 640 Lab canvas and the 40 ms gain window. | note |
 | Cross-platform | Build and unit tests verified on Linux only; the desktop UI was driven on Linux under Xvfb. The desktop pointer confinement path is X11-specific with a documented Wayland fallback that tags the session for exclusion; the Linux evdev/uinput transformation adapter is covered by unit tests but was not run against real devices; Windows and macOS were not exercised in this review. | note |
@@ -204,7 +202,7 @@ is the compensating check for this release.
 | --- | --- | --- |
 | Versioning | Version `1.2.1` is defined in `Directory.Build.props` (`Version`, `AssemblyVersion`, `FileVersion`), both CLI banners read it from the assembly, and the `.deb` metadata carries `Version: 1.2.1`. Remaining: no `<InformationalVersion>` is set. | pass |
 | Release notes | `docs/release-notes.md` has dated sections through `v1.2.1`. The `v1.2.1` section carries custom themes with saved palettes, the seven-step first-run tour, the interface audit fixes and the 925 tests. No `Unreleased` sections remain. | pass |
-| Licensing | No `LICENSE`/`COPYING` file. Binaries or source cannot be distributed without one. | blocker |
+| Licensing | `LICENSE` (MIT) is now in the tree and named in the README, so the source and the published binaries have explicit terms. The file was added after the v1.2.1 tag, so the tagged tree itself still lacks it. | pass, added after the tag |
 | CI | `.github/workflows/build.yml` restores, builds and tests `UAM.slnx` on `ubuntu-latest` and `windows-latest` for every push and pull request; it passed on the v1.2.0 tree (run `48900090793`) and the file is unchanged. **The v1.2.1 run was not watched**, so this tree's CI result is unknown to this review; its local `Release` build and test run is the recorded check. A tagged release job that runs the publish and packaging commands is still absent. | pass at v1.2.0, unconfirmed for v1.2.1 |
 | Migration strategy | `EnsureCreated` plus additive `CREATE TABLE IF NOT EXISTS`/column statements. Covered by `VersionThreeDatabase_OpensAndReceivesAdditiveColumns` and `LegacyObservationsWithoutExclusionColumn_KeepOldRowsAndAdmitATag`, so the v0.3 → current opening path is tested. There is no schema-version row, no down-migration, no backup/restore story and no formal EF migrations. Fine while the tool is single-user and local; not fine for a stable release that promises upgrade safety. v1.2.1 adds no table or column, so this release does not deepen the gap. | blocker |
 | Packaging | Two self-contained artifacts are built and published for v1.2.1 (see [Published v1.2.1 artifacts](#published-v121-artifacts)): a Windows x64 single-file `.exe` and a Debian `amd64` `.deb` with launcher, desktop entry, icon and the Linux input udev rule. Still absent: code signing, an auto-update channel, any macOS artifact, any package for the CLI or research tools, and any publish script in version control — the packaging tree lives under the git-ignored `artifacts/`, so the exact binaries cannot be rebuilt from a clone without repeating the documented commands. | note (partly closed) |
@@ -229,10 +227,10 @@ the verdict above asks a reader to weigh.
 - **G3 — migration decision. OPEN.** Either adopt EF migrations, or write down
   the additive-upgrade contract with its supported-and-tested range plus a
   backup step before first launch of a new version. Do not leave it implicit.
-- **G4 — licence. OPEN, and now the most consequential gap.** The binaries are
-  distributed from the public release with no `LICENSE`/`COPYING` file, so the
-  terms under which anyone may use, copy or redistribute them are undefined.
-  Add the licence before promoting the release further.
+- **G4 — licence. CLOSED on 2026-12-13.** A `LICENSE` file (MIT) and a README
+  section now state the terms for the source and the binaries. The file landed
+  after the `v1.2.1` tag, so a later tag carries it; the published v1.2.1 assets
+  are covered by the same terms.
 - **G5 — CI. CLOSED for `v1.2.0`, unconfirmed for `v1.2.1`.** The workflow still
   builds and tests `UAM.slnx` on Ubuntu and Windows, but its run for this tree
   was not watched. A tagged release job that runs the publish and packaging
@@ -346,5 +344,9 @@ Recommended but not blocking a pre-1.0 tag:
   sidebar theme-picker label, which is now bound to the palette name instead of
   copied once. The README download section was pointed at v1.2.1.
 
-A tag and two binaries are published. No release gate was closed by this
-refresh.
+- (Licence and theme-editor fix, 2026-12-13) Added `LICENSE` (MIT), a README
+  licence section, and the post-tag fix that keeps the Settings theme editor
+  and its "Saved …" status in place when a palette is saved. Closed G4 and
+  re-scored the Licensing and Theming ergonomics rows.
+
+A tag and two binaries are published. G4 closed after the tag.

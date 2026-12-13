@@ -176,7 +176,16 @@ auto-update. The CLI (`UAM.Cli`) and the research tools (`UAM.Research`) are not
 packaged; build them from source as described below. Both artifacts were built
 from the `v1.2.1` tag; see
 [`docs/release-readiness.md`](docs/release-readiness.md) for what was verified
-and which release gates (licence, CI) are still open.
+and which release gates (database migration, CI) are still open.
+
+---
+
+## Licence
+
+UAM is released under the MIT Licence; see [`LICENSE`](LICENSE). The binaries
+are provided as they are, with no warranty. The experimental Aimlabs replay path
+is covered by the same licence, but the provider's own terms still apply to any
+replay you import.
 
 ---
 

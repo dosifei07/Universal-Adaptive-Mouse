@@ -26,6 +26,15 @@ public partial class MainWindow : Window
             return;
         }
 
+        // Settings paints only through DynamicResource brushes and hosts the
+        // theme editor itself, so it repaints without a rebuild. Rebuilding it
+        // would close the editor's expander and drop the "Saved …" status the
+        // user just produced, so leave the open page alone.
+        if (DataContext is MainViewModel { CurrentPage: SettingsViewModel })
+        {
+            return;
+        }
+
         var content = PageHost.Content;
 
         PageHost.Content = null;

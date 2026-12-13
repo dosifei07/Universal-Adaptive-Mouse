@@ -1,3 +1,4 @@
+using System;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -15,6 +16,7 @@ public partial class ThemeEditor : UserControl
     private readonly ColorField[] _fields;
     private UamTheme _baseTheme = ThemeService.Instance.Current;
     private string _editingId = string.Empty;
+    private string _loadedId = string.Empty;
 
     public ThemeEditor()
     {
@@ -55,6 +57,17 @@ public partial class ThemeEditor : UserControl
 
     private void OnThemeChanged(object? sender, EventArgs e)
     {
+        // The picker can re-apply the palette this editor just saved. The fields
+        // already show it, and reloading would clear the "Saved …" message, so
+        // leave the editor as it is until the current palette really changes.
+        if (string.Equals(
+                ThemeService.Instance.Current.Id,
+                _loadedId,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
         LoadFrom(ThemeService.Instance.Current);
     }
 
@@ -105,6 +118,7 @@ public partial class ThemeEditor : UserControl
         FldHeatmapOvershoot.Value = theme.HeatmapOvershoot;
         FldHeatmapUndershoot.Value = theme.HeatmapUndershoot;
 
+        _loadedId = theme.Id;
         SetStatus(null, false);
         UpdatePreview();
     }
