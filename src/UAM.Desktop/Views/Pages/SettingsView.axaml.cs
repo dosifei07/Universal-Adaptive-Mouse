@@ -6,6 +6,7 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using UAM.Desktop.Theming;
 using UAM.Desktop.ViewModels;
+using UAM.Desktop.Views;
 
 namespace UAM.Desktop.Views.Pages;
 
@@ -68,6 +69,22 @@ public partial class SettingsView : UserControl
     private void OnTransformationControlsRequested(object? sender, EventArgs e)
     {
         TransformationCard.BringIntoView();
+    }
+
+    private void OnOpenTutorial(object? sender, RoutedEventArgs e)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner ||
+            owner.DataContext is not MainViewModel main)
+        {
+            return;
+        }
+
+        var databasePath = ViewModel?.DatabasePath ?? "uam.db";
+        var window = new TutorialWindow(
+            main,
+            TutorialPreferences.ForDatabase(databasePath));
+
+        _ = window.ShowDialog(owner);
     }
 
     private SettingsViewModel? ViewModel => DataContext as SettingsViewModel;

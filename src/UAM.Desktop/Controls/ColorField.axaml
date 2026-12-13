@@ -1,0 +1,17 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="UAM.Desktop.Controls.ColorField"
+             x:CompileBindings="False">
+
+    <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto"
+          ColumnSpacing="8" RowSpacing="3">
+        <TextBlock x:Name="LabelText" Classes="caption" Grid.Row="0" Grid.Column="0" />
+        <TextBox x:Name="ValueBox" Grid.Row="1" Grid.Column="0"
+                 FontFamily="monospace"
+                 TextChanged="OnTextChanged" />
+        <Border x:Name="Swatch" Grid.Row="1" Grid.Column="1"
+                Width="34" Height="34" CornerRadius="7"
+                VerticalAlignment="Center"
+                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" />
+    </Grid>
+</UserControl>

@@ -101,7 +101,9 @@ internal static class AppComposition
                 pilotGainsPath: pilotGainsPath,
                 authorizationStore: authorizations,
                 aimlabs: aimlabs,
-                activityGuard: activityGuard),
+                activityGuard: activityGuard,
+                importService: importService,
+                importFolderPath: options.ImportFolderPath),
             new SettingsViewModel(
                 options,
                 dashboardService,

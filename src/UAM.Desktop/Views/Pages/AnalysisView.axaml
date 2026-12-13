@@ -27,7 +27,7 @@
                 </StackPanel>
             </Border>
 
-            <WrapPanel>
+            <WrapPanel IsVisible="{Binding HasData}">
                 <Border Classes="card" Width="176" Margin="0,0,12,12">
                     <StackPanel Spacing="2">
                         <TextBlock Classes="caption" Text="OBSERVATIONS" LetterSpacing="0.7" />
@@ -79,8 +79,10 @@
                            Text="{Binding GameContextNote}" />
             </Border>
 
-            <TextBlock Classes="section" Text="GLOBAL DIRECTIONAL BIAS" />
-            <ItemsControl ItemsSource="{Binding GlobalHeatmap}">
+            <TextBlock Classes="section" Text="GLOBAL DIRECTIONAL BIAS"
+                       IsVisible="{Binding HasData}" />
+            <ItemsControl ItemsSource="{Binding GlobalHeatmap}"
+                          IsVisible="{Binding HasData}">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
                         <WrapPanel />
@@ -104,8 +106,10 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
 
-            <TextBlock Classes="section" Text="SELECTED GAME DIRECTIONAL BIAS" />
-            <ItemsControl ItemsSource="{Binding GameHeatmap}">
+            <TextBlock Classes="section" Text="SELECTED GAME DIRECTIONAL BIAS"
+                       IsVisible="{Binding ShowsGameBreakdown}" />
+            <ItemsControl ItemsSource="{Binding GameHeatmap}"
+                          IsVisible="{Binding ShowsGameBreakdown}">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
                         <WrapPanel />
@@ -131,8 +135,18 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
 
-            <TextBlock Classes="section" Text="GLOBAL SPEED BANDS" />
-            <Border Classes="card flush">
+            <TextBlock Classes="section" Text="GLOBAL SPEED BANDS"
+                       IsVisible="{Binding HasData}" />
+            <Border Classes="card flush" IsVisible="{Binding HasData}">
+                <StackPanel>
+                    <Grid ColumnDefinitions="110,120,130,120,*" Margin="18,12"
+                          Background="{DynamicResource TableHeaderBrush}">
+                        <TextBlock Classes="caption" Text="BAND" FontWeight="SemiBold" />
+                        <TextBlock Grid.Column="1" Classes="caption" Text="BIAS" FontWeight="SemiBold" />
+                        <TextBlock Grid.Column="2" Classes="caption" Text="ERROR" FontWeight="SemiBold" />
+                        <TextBlock Grid.Column="3" Classes="caption" Text="CONFIDENCE" FontWeight="SemiBold" />
+                        <TextBlock Grid.Column="4" Classes="caption" Text="SAMPLES" FontWeight="SemiBold" />
+                    </Grid>
                 <ItemsControl ItemsSource="{Binding GlobalSpeeds}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
@@ -149,10 +163,21 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
+                </StackPanel>
             </Border>
 
-            <TextBlock Classes="section" Text="SELECTED GAME SPEED BANDS" />
-            <Border Classes="card flush">
+            <TextBlock Classes="section" Text="SELECTED GAME SPEED BANDS"
+                       IsVisible="{Binding ShowsGameBreakdown}" />
+            <Border Classes="card flush" IsVisible="{Binding ShowsGameBreakdown}">
+                <StackPanel>
+                    <Grid ColumnDefinitions="110,120,130,120,*" Margin="18,12"
+                          Background="{DynamicResource TableHeaderBrush}">
+                        <TextBlock Classes="caption" Text="BAND" FontWeight="SemiBold" />
+                        <TextBlock Grid.Column="1" Classes="caption" Text="BIAS" FontWeight="SemiBold" />
+                        <TextBlock Grid.Column="2" Classes="caption" Text="ERROR" FontWeight="SemiBold" />
+                        <TextBlock Grid.Column="3" Classes="caption" Text="CONFIDENCE" FontWeight="SemiBold" />
+                        <TextBlock Grid.Column="4" Classes="caption" Text="SAMPLES" FontWeight="SemiBold" />
+                    </Grid>
                 <ItemsControl ItemsSource="{Binding GameSpeeds}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
@@ -169,6 +194,7 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
+                </StackPanel>
             </Border>
 
             <TextBlock Text="{Binding ErrorMessage}" Classes="error"

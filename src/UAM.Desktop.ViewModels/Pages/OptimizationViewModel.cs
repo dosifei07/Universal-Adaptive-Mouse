@@ -289,6 +289,13 @@ public sealed class OptimizationViewModel : PageViewModelBase
 
     public bool IsEmpty => HasLoaded && Recommendations.Count == 0 && !HasError;
 
+    /// <summary>
+    /// Training data exists but nothing was generated yet. The page shows a
+    /// hint instead of two empty panels under the "Recommendations" heading.
+    /// </summary>
+    public bool HasNoRecommendations =>
+        HasLoaded && Games.Count > 0 && Recommendations.Count == 0 && !HasError;
+
     public bool CanGenerate => !IsBusy && Games.Count > 0;
 
     public bool CanBeginApproval =>
@@ -511,6 +518,7 @@ public sealed class OptimizationViewModel : PageViewModelBase
             : Recommendations.FirstOrDefault(x => x.Id == keepId);
 
         OnPropertyChanged(nameof(IsEmpty));
+        OnPropertyChanged(nameof(HasNoRecommendations));
     }
 
     /// <summary>

@@ -115,6 +115,9 @@ public sealed class LabViewModel : ObservableObject
             () => CompleteSessionAsync(),
             () => CanComplete);
         ResetCommand = new RelayCommand(Reset, () => !_isSaving);
+        AbortCommand = new RelayCommand(
+            () => AbortSession(),
+            () => CanAbortSession);
 
         Reset();
     }
@@ -124,6 +127,9 @@ public sealed class LabViewModel : ObservableObject
     public AsyncRelayCommand CompleteCommand { get; }
 
     public RelayCommand ResetCommand { get; }
+
+    /// <summary>Discards the running session. The keyboard Escape path does the same.</summary>
+    public RelayCommand AbortCommand { get; }
 
     public ObservableCollection<LabTargetMarkerViewModel> Targets { get; } = [];
 
@@ -136,7 +142,8 @@ public sealed class LabViewModel : ObservableObject
     public string Limitation => LabSessionEngine.Limitation;
 
     /// <summary>The hint shown beside the canvas while a block runs.</summary>
-    public const string AbortHintText = "Esc aborts the session";
+    public const string AbortHintText =
+        "Esc aborts the session, or use the Abort button";
 
     public string AbortHint => AbortHintText;
 
@@ -217,6 +224,7 @@ public sealed class LabViewModel : ObservableObject
                 OnPropertyChanged(nameof(PointerConfinementWarning));
                 OnPropertyChanged(nameof(IsScrollLocked));
                 OnPropertyChanged(nameof(CanAbortSession));
+                AbortCommand.RaiseCanExecuteChanged();
                 ResetCommand.RaiseCanExecuteChanged();
                 StartCommand.RaiseCanExecuteChanged();
                 CompleteCommand.RaiseCanExecuteChanged();
@@ -1463,6 +1471,7 @@ public sealed class LabViewModel : ObservableObject
         StartCommand.RaiseCanExecuteChanged();
         CompleteCommand.RaiseCanExecuteChanged();
         ResetCommand.RaiseCanExecuteChanged();
+        AbortCommand.RaiseCanExecuteChanged();
     }
 }
 

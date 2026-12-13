@@ -1,0 +1,118 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:UAM.Desktop.Controls"
+             x:Class="UAM.Desktop.Controls.ThemeEditor"
+             x:CompileBindings="False">
+
+    <StackPanel Spacing="12">
+        <Grid ColumnDefinitions="*,300" ColumnSpacing="20">
+            <StackPanel Grid.Column="0" Spacing="10">
+                <TextBlock Classes="muted" TextWrapping="Wrap"
+                           Text="Edit the colours of the selected theme, or start from one of the built-in palettes and save your own. Every value is a hex colour such as #4F46E5. The preview updates as you type." />
+
+                <Grid ColumnDefinitions="150,*" ColumnSpacing="10">
+                    <TextBlock Classes="muted" VerticalAlignment="Center" Text="Theme name" />
+                    <TextBox x:Name="NameBox" Grid.Column="1"
+                             PlaceholderText="My theme" TextChanged="OnFieldChanged" />
+                </Grid>
+
+                <CheckBox x:Name="DarkBox" Content="Dark palette"
+                          IsCheckedChanged="OnDarkChanged" />
+
+                <TextBlock Classes="section" Text="BRAND" Margin="0,4,0,0" />
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="12" RowDefinitions="Auto,Auto"
+                      RowSpacing="8">
+                    <controls:ColorField x:Name="FldAccent" Label="Accent" />
+                    <controls:ColorField x:Name="FldAccentHover" Grid.Column="1" Label="Accent hover" />
+                    <controls:ColorField x:Name="FldAccentSoft" Grid.Row="1" Label="Accent soft" />
+                    <controls:ColorField x:Name="FldAccentText" Grid.Row="1" Grid.Column="1" Label="Text on accent" />
+                </Grid>
+
+                <TextBlock Classes="section" Text="BACKGROUND AND SURFACES" Margin="0,4,0,0" />
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="12"
+                      RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="8">
+                    <controls:ColorField x:Name="FldBackground" Label="App background" />
+                    <controls:ColorField x:Name="FldSurface" Grid.Column="1" Label="Sidebar / header" />
+                    <controls:ColorField x:Name="FldCard" Grid.Row="1" Label="Card" />
+                    <controls:ColorField x:Name="FldCardHover" Grid.Row="1" Grid.Column="1" Label="Card hover" />
+                    <controls:ColorField x:Name="FldBorder" Grid.Row="2" Label="Border" />
+                    <controls:ColorField x:Name="FldDivider" Grid.Row="2" Grid.Column="1" Label="Divider" />
+                    <controls:ColorField x:Name="FldTableHeader" Grid.Row="3" Label="Table header" />
+                </Grid>
+
+                <TextBlock Classes="section" Text="TEXT" Margin="0,4,0,0" />
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="12" RowDefinitions="Auto,Auto"
+                      RowSpacing="8">
+                    <controls:ColorField x:Name="FldTextPrimary" Label="Primary text" />
+                    <controls:ColorField x:Name="FldTextSecondary" Grid.Column="1" Label="Secondary text" />
+                    <controls:ColorField x:Name="FldTextMuted" Grid.Row="1" Label="Muted text" />
+                </Grid>
+
+                <TextBlock Classes="section" Text="STATUS" Margin="0,4,0,0" />
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="12" RowDefinitions="Auto,Auto"
+                      RowSpacing="8">
+                    <controls:ColorField x:Name="FldSuccess" Label="Success" />
+                    <controls:ColorField x:Name="FldWarning" Grid.Column="1" Label="Warning" />
+                    <controls:ColorField x:Name="FldDanger" Grid.Row="1" Label="Danger" />
+                </Grid>
+
+                <Expander Header="Heatmap colours (advanced)" HorizontalAlignment="Stretch">
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="12"
+                          RowDefinitions="Auto,Auto,Auto" RowSpacing="8" Margin="0,8,0,0">
+                        <controls:ColorField x:Name="FldHeatmapNoData" Label="No data" />
+                        <controls:ColorField x:Name="FldHeatmapInsufficient" Grid.Column="1" Label="Insufficient" />
+                        <controls:ColorField x:Name="FldHeatmapCentered" Grid.Row="1" Label="Centered" />
+                        <controls:ColorField x:Name="FldHeatmapOvershoot" Grid.Row="1" Grid.Column="1" Label="Overshoot" />
+                        <controls:ColorField x:Name="FldHeatmapUndershoot" Grid.Row="2" Label="Undershoot" />
+                    </Grid>
+                </Expander>
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Spacing="10">
+                <TextBlock Classes="section" Text="PREVIEW" Margin="0,0,0,0" />
+                <Border x:Name="PreviewBackground" CornerRadius="14" Padding="14"
+                        BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}">
+                    <StackPanel Spacing="10">
+                        <TextBlock x:Name="PreviewTitle" Text="Universal Adaptive Mouse"
+                                   FontSize="16" FontWeight="Bold" TextWrapping="Wrap" />
+                        <Border x:Name="PreviewCard" CornerRadius="10" Padding="12"
+                                BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}">
+                            <StackPanel Spacing="8">
+                                <TextBlock x:Name="PreviewBody" Text="Cards, rows and text follow the palette."
+                                           TextWrapping="Wrap" />
+                                <TextBlock x:Name="PreviewMuted" Text="Secondary copy stays readable."
+                                           FontSize="11" TextWrapping="Wrap" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Border x:Name="PreviewAccent" CornerRadius="7"
+                                            Padding="12,7">
+                                        <TextBlock x:Name="PreviewAccentText" Text="Primary action"
+                                                   FontSize="12" FontWeight="SemiBold" />
+                                    </Border>
+                                    <Border x:Name="PreviewSuccessChip" CornerRadius="999" Padding="10,5">
+                                        <TextBlock x:Name="PreviewSuccess" Text="Approved"
+                                                   FontSize="11" FontWeight="SemiBold" />
+                                    </Border>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Classes="caption" TextWrapping="Wrap"
+                           Text="Saving a new palette adds it to the theme picker. Built-in palettes never change; editing one creates a copy." />
+
+                <WrapPanel>
+                    <Button Content="Save and apply" Classes="primary"
+                            Click="OnSave" Margin="0,0,8,8" />
+                    <Button x:Name="DeleteButton" Content="Delete palette" Classes="ghost"
+                            Click="OnDelete" Margin="0,0,8,8" IsVisible="False" />
+                    <Button Content="Reset fields" Classes="ghost"
+                            Click="OnReset" Margin="0,0,8,8" />
+                </WrapPanel>
+
+                <TextBlock x:Name="StatusText" Classes="success"
+                           IsVisible="False" TextWrapping="Wrap" />
+            </StackPanel>
+        </Grid>
+    </StackPanel>
+</UserControl>

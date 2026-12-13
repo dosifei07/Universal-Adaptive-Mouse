@@ -1,5 +1,43 @@
 # Release notes
 
+## v1.2.1 — Custom themes, first-run tour and interface audit fixes
+
+- Themes are now editable. Settings → Appearance has a custom colour editor
+  with a live preview: brand, surfaces, text, status colours and the advanced
+  heatmap shades can each be set from a hex value with a swatch. A palette is
+  saved under a name in `uam.themes.json` beside the database, appears in the
+  sidebar theme picker, and survives restarts. Built-in palettes stay read-only;
+  editing one starts a copy. Saving applies the palette to the whole app
+  immediately, and a saved palette can be deleted.
+- Added a short first-run tour (seven steps) that introduces the Dashboard,
+  Integrations, Aim Analysis, Optimization, Game Profiles and Settings. It
+  closes with Escape or Skip, can open the page it describes, and is shown once;
+  the seen flag is stored in `uam.tutorial.json`. Replay it any time from the
+  “Getting started” card in Settings.
+- Finished the interface audit that started before v1.2.0. Empty pages no
+  longer render their loading skeletons: Analysis hides the metric cards, tables
+  and per-game sections until data exists, and Profiles hides its split view
+  until a profile is selected. The speed-band tables gained header rows. A page
+  notification now updates the whole page, so the empty state appears on the
+  first load instead of after a second refresh.
+- Integrations gained a real import card: choose a canonical training JSON file
+  and import it through the normal validation, provenance and idempotency path,
+  with a duplicate reported as such. The card shows the watched import folder’s
+  full path. The UAM Lab controls now sit above the fixed-size canvas instead of
+  beside it, so they stay usable at the supported window size, and a running
+  session has an explicit Abort button in addition to the Escape key.
+- Optimization shows a “No recommendations yet” hint when training data exists
+  but nothing was generated, instead of two empty panels; the recommendation
+  grid is hidden in that state. Disabled primary buttons now look disabled
+  rather than like an active call to action.
+- The sidebar keeps the page description in a tooltip and the page header
+  rather than in every nav item, so all pages, including Settings, fit at the
+  640 px minimum height. Settings moved its “Re-check database” action into the
+  Local database card next to the counts it refreshes.
+- Added tests for theme validation, palette persistence, the tutorial seen flag
+  and tour coverage. Full suite: 925 automated tests (89 engine, 24 CLI, 607
+  desktop, 135 research, 70 input).
+
 ## v1.2.0 — Linux input transformation, tray, cm/360 and replay derivation
 
 - Input transformation now works on Linux as well as Windows. `UAM.Input.Linux`

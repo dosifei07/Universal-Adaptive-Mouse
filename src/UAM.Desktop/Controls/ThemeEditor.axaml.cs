@@ -1,0 +1,241 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Media;
+using UAM.Desktop.Theming;
+
+namespace UAM.Desktop.Controls;
+
+/// <summary>
+/// Creates and edits saved colour palettes. The draft is previewed locally so
+/// typing a hex value cannot repaint the whole app until it is saved.
+/// </summary>
+public partial class ThemeEditor : UserControl
+{
+    private readonly ColorField[] _fields;
+    private UamTheme _baseTheme = ThemeService.Instance.Current;
+    private string _editingId = string.Empty;
+
+    public ThemeEditor()
+    {
+        InitializeComponent();
+
+        _fields =
+        [
+            FldAccent, FldAccentHover, FldAccentSoft, FldAccentText,
+            FldBackground, FldSurface, FldCard, FldCardHover, FldBorder,
+            FldDivider, FldTableHeader,
+            FldTextPrimary, FldTextSecondary, FldTextMuted,
+            FldSuccess, FldWarning, FldDanger,
+            FldHeatmapNoData, FldHeatmapInsufficient, FldHeatmapCentered,
+            FldHeatmapOvershoot, FldHeatmapUndershoot
+        ];
+
+        foreach (var field in _fields)
+        {
+            field.ValueChanged += OnColorChanged;
+        }
+
+        LoadFrom(_baseTheme);
+    }
+
+    protected override void OnAttachedToVisualTree(
+        VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        ThemeService.Instance.ThemeChanged += OnThemeChanged;
+    }
+
+    protected override void OnDetachedFromVisualTree(
+        VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        ThemeService.Instance.ThemeChanged -= OnThemeChanged;
+    }
+
+    private void OnThemeChanged(object? sender, EventArgs e)
+    {
+        LoadFrom(ThemeService.Instance.Current);
+    }
+
+    private void OnColorChanged(object? sender, EventArgs e)
+    {
+        UpdatePreview();
+    }
+
+    private void OnFieldChanged(object? sender, TextChangedEventArgs e)
+    {
+        UpdatePreview();
+    }
+
+    private void OnDarkChanged(object? sender, RoutedEventArgs e)
+    {
+        UpdatePreview();
+    }
+
+    private void LoadFrom(UamTheme theme)
+    {
+        _baseTheme = theme;
+        _editingId = theme.IsCustom ? theme.Id : string.Empty;
+
+        NameBox.Text = theme.IsCustom ? theme.Name : theme.Name + " copy";
+        DarkBox.IsChecked = theme.IsDark;
+        DeleteButton.IsVisible = theme.IsCustom;
+
+        FldAccent.Value = theme.Accent;
+        FldAccentHover.Value = theme.AccentHover;
+        FldAccentSoft.Value = theme.AccentSoft;
+        FldAccentText.Value = theme.AccentText;
+        FldBackground.Value = theme.Background;
+        FldSurface.Value = theme.Surface;
+        FldCard.Value = theme.Card;
+        FldCardHover.Value = theme.CardHover;
+        FldBorder.Value = theme.Border;
+        FldDivider.Value = theme.Divider;
+        FldTableHeader.Value = theme.TableHeader;
+        FldTextPrimary.Value = theme.TextPrimary;
+        FldTextSecondary.Value = theme.TextSecondary;
+        FldTextMuted.Value = theme.TextMuted;
+        FldSuccess.Value = theme.Success;
+        FldWarning.Value = theme.Warning;
+        FldDanger.Value = theme.Danger;
+        FldHeatmapNoData.Value = theme.HeatmapNoData;
+        FldHeatmapInsufficient.Value = theme.HeatmapInsufficient;
+        FldHeatmapCentered.Value = theme.HeatmapCentered;
+        FldHeatmapOvershoot.Value = theme.HeatmapOvershoot;
+        FldHeatmapUndershoot.Value = theme.HeatmapUndershoot;
+
+        SetStatus(null, false);
+        UpdatePreview();
+    }
+
+    private void OnSave(object? sender, RoutedEventArgs e)
+    {
+        if (!TryBuildTheme(out var theme, out var error))
+        {
+            SetStatus(error, isError: true);
+            return;
+        }
+
+        if (!ThemeService.Instance.SaveCustomTheme(theme))
+        {
+            SetStatus("The palette could not be saved.", isError: true);
+            return;
+        }
+
+        LoadFrom(ThemeService.Instance.Current);
+        SetStatus(
+            $"Saved \"{ThemeService.Instance.Current.Name}\" and applied it.",
+            isError: false);
+    }
+
+    private void OnDelete(object? sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_editingId))
+        {
+            return;
+        }
+
+        var name = ThemeService.Instance.Current.Name;
+
+        if (!ThemeService.Instance.DeleteCustomTheme(_editingId))
+        {
+            SetStatus("Only a saved palette can be deleted.", isError: true);
+            return;
+        }
+
+        LoadFrom(ThemeService.Instance.Current);
+        SetStatus($"Deleted \"{name}\".", isError: false);
+    }
+
+    private void OnReset(object? sender, RoutedEventArgs e)
+    {
+        LoadFrom(ThemeService.Instance.Current);
+    }
+
+    private bool TryBuildTheme(out UamTheme theme, out string error)
+    {
+        theme = _baseTheme;
+        error = string.Empty;
+
+        var name = NameBox.Text?.Trim() ?? string.Empty;
+
+        if (name.Length == 0)
+        {
+            error = "Give the palette a name before saving it.";
+            return false;
+        }
+
+        var draft = _baseTheme with
+        {
+            Id = _editingId,
+            Name = name,
+            Description = DarkBox.IsChecked == true
+                ? "Custom dark palette"
+                : "Custom light palette",
+            IsDark = DarkBox.IsChecked == true,
+            IsCustom = true,
+            Accent = FldAccent.Value.Trim(),
+            AccentHover = FldAccentHover.Value.Trim(),
+            AccentSoft = FldAccentSoft.Value.Trim(),
+            AccentText = FldAccentText.Value.Trim(),
+            Background = FldBackground.Value.Trim(),
+            Surface = FldSurface.Value.Trim(),
+            Card = FldCard.Value.Trim(),
+            CardHover = FldCardHover.Value.Trim(),
+            Border = FldBorder.Value.Trim(),
+            Divider = FldDivider.Value.Trim(),
+            TableHeader = FldTableHeader.Value.Trim(),
+            TextPrimary = FldTextPrimary.Value.Trim(),
+            TextSecondary = FldTextSecondary.Value.Trim(),
+            TextMuted = FldTextMuted.Value.Trim(),
+            Success = FldSuccess.Value.Trim(),
+            Warning = FldWarning.Value.Trim(),
+            Danger = FldDanger.Value.Trim(),
+            HeatmapNoData = FldHeatmapNoData.Value.Trim(),
+            HeatmapInsufficient = FldHeatmapInsufficient.Value.Trim(),
+            HeatmapCentered = FldHeatmapCentered.Value.Trim(),
+            HeatmapOvershoot = FldHeatmapOvershoot.Value.Trim(),
+            HeatmapUndershoot = FldHeatmapUndershoot.Value.Trim()
+        };
+
+        if (!draft.IsValid())
+        {
+            error = "Every field needs a hex colour such as #4F46E5.";
+            return false;
+        }
+
+        theme = draft;
+        return true;
+    }
+
+    private void UpdatePreview()
+    {
+        PreviewBackground.Background = Brush(FldBackground.Value);
+        PreviewBackground.BorderBrush = Brush(FldBorder.Value);
+        PreviewCard.Background = Brush(FldCard.Value);
+        PreviewCard.BorderBrush = Brush(FldBorder.Value);
+        PreviewTitle.Foreground = Brush(FldTextPrimary.Value);
+        PreviewBody.Foreground = Brush(FldTextPrimary.Value);
+        PreviewMuted.Foreground = Brush(FldTextSecondary.Value);
+        PreviewAccent.Background = Brush(FldAccent.Value);
+        PreviewAccentText.Foreground = Brush(FldAccentText.Value);
+        PreviewSuccessChip.Background = Brush(FldSuccess.Value);
+        PreviewSuccess.Foreground = Brush(FldBackground.Value);
+    }
+
+    private void SetStatus(string? message, bool isError)
+    {
+        StatusText.Text = message ?? string.Empty;
+        StatusText.IsVisible = !string.IsNullOrWhiteSpace(message);
+        StatusText.Classes.Set("error", isError);
+        StatusText.Classes.Set("success", !isError && message is not null);
+    }
+
+    private static IBrush? Brush(string value)
+    {
+        return Color.TryParse(value, out var color)
+            ? new SolidColorBrush(color)
+            : null;
+    }
+}

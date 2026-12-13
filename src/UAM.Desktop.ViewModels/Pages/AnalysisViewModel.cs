@@ -75,6 +75,13 @@ public sealed class AnalysisViewModel : PageViewModelBase
     public bool HasGameData => _result?.GameModel.DirectionalEstimates.Count > 0;
 
     /// <summary>
+    /// True only when more than one game exists. With a single game the
+    /// selected-game sections repeat the global ones exactly, so they are
+    /// hidden instead of duplicating a whole screen.
+    /// </summary>
+    public bool ShowsGameBreakdown => HasLoaded && Games.Count > 1;
+
+    /// <summary>
     /// Explains how the global and selected-game sections relate: one game
     /// means they describe the same observations, several games means the game
     /// cells carry a delta from the global baseline.

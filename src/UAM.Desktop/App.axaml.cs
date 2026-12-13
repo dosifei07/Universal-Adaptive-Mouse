@@ -16,6 +16,7 @@ public partial class App : Avalonia.Application
 {
     private DesktopComposition? _composition;
     private MainWindow? _mainWindow;
+    private TutorialPreferences? _tutorialPreferences;
     private TrayIcon? _tray;
     private IClassicDesktopStyleApplicationLifetime? _desktop;
     private bool _quitRequested;
@@ -30,10 +31,15 @@ public partial class App : Avalonia.Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             // The palette must be in place before the first window is built so
-            // the shell never flashes the design-time default colours.
+            // the shell never flashes the design-time default colours. Saved
+            // custom palettes load from beside the local database.
+            ThemeService.Instance.Initialize(
+                UAM.Application.UamApplicationOptions.DefaultDatabasePath);
             ThemeService.Instance.Apply(ThemeService.Instance.Current);
 
             _desktop = desktop;
+            _tutorialPreferences = TutorialPreferences.ForDatabase(
+                UAM.Application.UamApplicationOptions.DefaultDatabasePath);
             _composition = AppComposition.Create();
             _mainWindow = new MainWindow
             {
@@ -46,7 +52,18 @@ public partial class App : Avalonia.Application
             // waits for the shell: the window needs a realised owner to size
             // and centre against.
             _mainWindow.Opened += (_, _) =>
+            {
                 ShowPendingCrashReport(_mainWindow);
+
+                if (_tutorialPreferences is { HasSeenTutorial: false })
+                {
+                    // Let the shell and the first page finish painting before
+                    // the modal tour takes over.
+                    Dispatcher.UIThread.Post(
+                        ShowTutorial,
+                        DispatcherPriority.Background);
+                }
+            };
 
             // Closing or minimizing hides the window only when the user asked
             // for it or a transformation is running. Both need a tray icon:
@@ -83,6 +100,21 @@ public partial class App : Avalonia.Application
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    /// <summary>Opens the getting-started tour over the shell.</summary>
+    public void ShowTutorial()
+    {
+        if (_mainWindow is null || _composition is null)
+        {
+            return;
+        }
+
+        var window = new TutorialWindow(
+            _composition.Main,
+            _tutorialPreferences ?? TutorialPreferences.CreateInMemory());
+
+        _ = window.ShowDialog(_mainWindow);
     }
 
     /// <summary>Brings the window back from the tray or from minimized.</summary>

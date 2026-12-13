@@ -28,7 +28,16 @@
                 </StackPanel>
             </Border>
 
-            <Grid ColumnDefinitions="330,*" ColumnSpacing="14">
+            <Border Classes="card" IsVisible="{Binding HasNoRecommendations}">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="No recommendations yet" FontWeight="SemiBold" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="Choose a game and select Generate recommendation to create one. Nothing is approved automatically." />
+                </StackPanel>
+            </Border>
+
+            <Grid ColumnDefinitions="330,*" ColumnSpacing="14"
+                  IsVisible="{Binding !IsEmpty}">
                 <Border Grid.Column="0" Classes="card" Padding="8">
                     <StackPanel>
                         <TextBlock Text="Recommendations" FontWeight="SemiBold" Margin="10,6,10,8" />

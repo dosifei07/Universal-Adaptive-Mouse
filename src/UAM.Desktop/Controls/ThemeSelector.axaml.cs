@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using UAM.Desktop.Theming;
 
 namespace UAM.Desktop.Controls;
@@ -22,6 +23,8 @@ public partial class ThemeSelector : UserControl
 
     private readonly IDataTemplate? _fullItemTemplate;
     private readonly IDataTemplate? _fullSelectionTemplate;
+    private readonly IDataTemplate _compactItemTemplate;
+    private readonly IDataTemplate _compactSelectionTemplate;
 
     public ThemeSelector()
     {
@@ -29,10 +32,64 @@ public partial class ThemeSelector : UserControl
 
         _fullItemTemplate = ThemeBox.ItemTemplate;
         _fullSelectionTemplate = ThemeBox.SelectionBoxItemTemplate;
+        _compactItemTemplate = CompactTemplate();
+        _compactSelectionTemplate = CompactTemplate();
 
         ThemeBox.ItemsSource = ThemeService.Instance.Themes;
         ThemeBox.SelectedItem = ThemeService.Instance.Current;
         ThemeBox.SelectionChanged += OnSelectionChanged;
+    }
+
+    protected override void OnAttachedToVisualTree(
+        VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+
+        // The editor can add or delete a saved palette while this selector is
+        // alive, and another selector can change the active theme.
+        ThemeService.Instance.ThemeChanged += OnThemeChanged;
+        OnThemeChanged(this, EventArgs.Empty);
+    }
+
+    protected override void OnDetachedFromVisualTree(
+        VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        ThemeService.Instance.ThemeChanged -= OnThemeChanged;
+    }
+
+    private void OnThemeChanged(object? sender, EventArgs e)
+    {
+        // Let the picker that raised the change finish its own selection
+        // pass first. Updating SelectedItem inside that event leaves the
+        // closed combo showing the previous palette.
+        Dispatcher.UIThread.Post(SyncSelection, DispatcherPriority.Background);
+    }
+
+    private void SyncSelection()
+    {
+        var current = ThemeService.Instance.Current;
+
+        if (!Equals(ThemeBox.SelectedItem, current))
+        {
+            ThemeBox.SelectedItem = current;
+        }
+    }
+
+    /// <summary>
+    /// Names only. The text is bound, not copied, so a recycled selection box
+    /// control shows the newly selected palette instead of the old name.
+    /// </summary>
+    private static IDataTemplate CompactTemplate()
+    {
+        return new FuncDataTemplate<UamTheme>(
+            (_, _) => new TextBlock
+            {
+                [!TextBlock.TextProperty] =
+                    new Avalonia.Data.Binding(nameof(UamTheme.Name)),
+                VerticalAlignment = VerticalAlignment.Center
+            },
+            supportsRecycling: true);
     }
 
     /// <summary>Lists theme names only, with no descriptions.</summary>
@@ -55,17 +112,11 @@ public partial class ThemeSelector : UserControl
     private void ApplyCompactness()
     {
         ThemeBox.ItemTemplate = Compact
-            ? new FuncDataTemplate<UamTheme>(
-                (theme, _) => new TextBlock
-                {
-                    Text = theme.Name,
-                    VerticalAlignment = VerticalAlignment.Center
-                },
-                supportsRecycling: true)
+            ? _compactItemTemplate
             : _fullItemTemplate;
 
         ThemeBox.SelectionBoxItemTemplate = Compact
-            ? null
+            ? _compactSelectionTemplate
             : _fullSelectionTemplate;
 
         // The sidebar has a fixed width; a bounded popup keeps the list from
@@ -75,9 +126,16 @@ public partial class ThemeSelector : UserControl
 
     private void OnSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (ThemeBox.SelectedItem is UamTheme theme)
+        if (ThemeBox.SelectedItem is not UamTheme theme)
         {
-            ThemeService.Instance.Apply(theme);
+            return;
         }
+
+        // Apply after the combo has settled its own selection. Applying from
+        // inside this event makes Avalonia leave the closed box on the
+        // previous palette.
+        Dispatcher.UIThread.Post(
+            () => ThemeService.Instance.Apply(theme),
+            DispatcherPriority.Background);
     }
 }

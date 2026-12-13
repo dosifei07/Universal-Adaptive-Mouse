@@ -101,7 +101,12 @@ public abstract class PageViewModelBase : ViewModelBase
 
         if (applied)
         {
+            // Set the flag before the page-wide notification: views compute
+            // IsEmpty from HasLoaded, and a page that raised only its own
+            // properties would otherwise show its loading state until the
+            // next refresh.
             HasLoaded = true;
+            OnPropertyChanged(string.Empty);
         }
 
         return applied;

@@ -14,6 +14,24 @@
             </Border>
 
             <!-- Usable workflows first: import a document, or record a Lab session. -->
+            <Border Classes="card">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Import training JSON" FontSize="17" FontWeight="SemiBold" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="Load a canonical training document from a file. Importing the same content again creates no duplicate observations. Every document passes the normal validation and provenance path." />
+                    <WrapPanel>
+                        <Button Content="Choose file…" Classes="primary"
+                                Click="OnChooseImportFile"
+                                IsEnabled="{Binding CanImport}" />
+                    </WrapPanel>
+                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                               IsVisible="{Binding HasImportFolderPath}"
+                               Text="{Binding ImportFolderPath, StringFormat='A document dropped in this folder imports automatically: {0}'}" />
+                    <TextBlock Text="{Binding ImportStatusMessage}" Classes="success"
+                               IsVisible="{Binding HasImportStatusMessage}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
             <TextBlock Classes="section" Text="TRAINING DATA SOURCES" />
             <ItemsControl ItemsSource="{Binding Providers}">
                 <ItemsControl.ItemTemplate>
@@ -59,8 +77,14 @@
                 </StackPanel>
             </Border>
 
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
-                <StackPanel Grid.Column="0" Spacing="12">
+            <!--
+                The 640 px canvas is fixed so the recorded coordinates stay
+                comparable, so the controls stack above it instead of sitting
+                beside it. Below ~1100 px the old two-column layout squeezed
+                the controls to zero width.
+            -->
+            <StackPanel Spacing="14">
+                <StackPanel Spacing="12">
                     <TextBlock Text="UAM Lab · 2D flick grid" FontSize="17" FontWeight="SemiBold" />
                     <TextBlock Classes="muted" TextWrapping="Wrap"
                                Text="{Binding Lab.Description}" />
@@ -72,7 +96,9 @@
                                 IsEnabled="{Binding Lab.CanStart}" Margin="0,0,8,0" />
                         <Button Content="Save &amp; import" Classes="ghost" Command="{Binding Lab.CompleteCommand}"
                                 IsEnabled="{Binding Lab.CanComplete}" Margin="0,0,8,0" />
-                        <Button Content="Reset" Classes="ghost" Command="{Binding Lab.ResetCommand}" />
+                        <Button Content="Reset" Classes="ghost" Command="{Binding Lab.ResetCommand}" Margin="0,0,8,0" />
+                        <Button Content="Abort" Classes="ghost" Command="{Binding Lab.AbortCommand}"
+                                IsVisible="{Binding Lab.IsRunning}" />
                     </WrapPanel>
 
                     <TextBlock Classes="muted"
@@ -133,7 +159,10 @@
                                IsVisible="{Binding Lab.HasError}" TextWrapping="Wrap" />
                 </StackPanel>
 
-                <Border Grid.Column="1" Classes="card" Padding="8" VerticalAlignment="Top">
+                <Border Classes="card" Padding="8" VerticalAlignment="Top"
+                        HorizontalAlignment="Left">
+                    <ScrollViewer HorizontalScrollBarVisibility="Auto"
+                                  VerticalScrollBarVisibility="Disabled">
                     <Panel Width="{Binding Lab.SurfaceWidth}"
                            Height="{Binding Lab.SurfaceHeight}">
                         <Canvas Width="{Binding Lab.SurfaceWidth}"
@@ -148,15 +177,16 @@
                                      IsVisible="{Binding Lab.HasCurrentTarget}"
                                      Canvas.Left="{Binding Lab.CurrentTargetLeft}"
                                      Canvas.Top="{Binding Lab.CurrentTargetTop}" />
-                            <TextBlock Text="Move the pointer to aim the white cursor, then click the blue target."
+                            <TextBlock Text="Select Start session to show the first blue target. Move the pointer to aim the white cursor, then click the target."
                                        Classes="muted" TextWrapping="Wrap" MaxWidth="300"
                                        IsVisible="{Binding Lab.IsIdle}"
                                        Canvas.Left="120" Canvas.Top="145" />
                         </Canvas>
                         <controls:LabCanvasControl x:Name="LabCanvas" />
                     </Panel>
+                    </ScrollViewer>
                 </Border>
-            </Grid>
+            </StackPanel>
 
             <TextBlock Classes="muted" TextWrapping="Wrap"
                        Text="The desktop app also watches the imports folder. Dropping a canonical training document there imports it automatically; re-dropping the same file creates no duplicates." />

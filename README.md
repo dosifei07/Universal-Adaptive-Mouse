@@ -99,7 +99,7 @@ Implemented through v0.3:
   sessions is larger than the session spread. Otherwise it shows as flat.
   `UAM.Cli progress` prints the same trend from the same database, as text or
   JSON.
-- 917 automated tests across five test projects, covering the engine,
+- 925 automated tests across five test projects, covering the engine,
 
 Deliberately not included yet:
 
@@ -109,48 +109,51 @@ Deliberately not included yet:
 - Automatic Aimlabs service integration (replay research and an explicit
   experimental import gate only).
 - Anti-cheat-sensitive game integrations.
-- Code signing (the v1.2.0 binaries are unsigned), auto-update, and macOS packages.
+- Code signing (the v1.2.1 binaries are unsigned), auto-update, and macOS packages.
 
 ---
 
-## Download and install (v1.2.0)
+## Download and install (v1.2.1)
 
-The v1.2.0 desktop binaries are published at
-**[github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.0](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.0)**:
+The v1.2.1 desktop binaries are published at
+**[github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.1](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.1)**:
 
 | Platform | Asset | Size |
 | --- | --- | --- |
-| Windows 10/11 x64 | `UAM-1.2.0-win-x64.exe` | 51 MB |
-| Linux x64 (Debian/Ubuntu/Kali) | `uam_1.2.0_amd64.deb` | 34 MB |
+| Windows 10/11 x64 | `UAM-1.2.1-win-x64.exe` | 51 MB |
+| Linux x64 (Debian/Ubuntu/Kali) | `uam_1.2.1_amd64.deb` | 34 MB |
 
-v1.2.0 adds Linux input transformation, single-instance startup, an optional
-system-tray mode and cm/360-matched UAM Lab distances. It also includes the
-Aimlabs replay derivation, the dashboard directional bias map, and everything
-from v1.1.0 (live input state, profile revisions and one shared progress model).
-See [`docs/release-notes.md`](docs/release-notes.md).
+v1.2.1 adds editable custom themes with saved palettes, a seven-step
+first-run tour, and the interface audit fixes (honest empty states, a real
+import card, a responsive UAM Lab with an Abort button, and clearer disabled
+buttons). It also includes everything from v1.2.0: Linux input
+transformation, single-instance startup, an optional system-tray mode,
+cm/360-matched UAM Lab distances, the Aimlabs replay derivation and the
+dashboard directional bias map. See
+[`docs/release-notes.md`](docs/release-notes.md).
 
 Both are self-contained: the .NET 10 runtime is bundled, so no SDK is needed to
 run them. `SHA256SUMS.txt` ships beside them and checks out on the published
 files:
 
 ```bash
-sha256sum -c SHA256SUMS.txt   # 792ec5d4… UAM-1.2.0-win-x64.exe, 5ffa321e… uam_1.2.0_amd64.deb
+sha256sum -c SHA256SUMS.txt   # eaee2e94… UAM-1.2.1-win-x64.exe, 721058ae… uam_1.2.1_amd64.deb
 ```
 
 ### Windows
 
-Download `UAM-1.2.0-win-x64.exe` and run it. It is an unsigned single-file
+Download `UAM-1.2.1-win-x64.exe` and run it. It is an unsigned single-file
 build, so SmartScreen shows a warning; there is no signing certificate to
 verify. The app uses relative paths for local state, so start it from a folder
-you can write to: `uam.db`, `uam-experimental.json` and `imports/` are created
-in the working directory (for a shortcut, its *Start in* folder), not in
-`%APPDATA%`.
+you can write to: `uam.db`, `uam-experimental.json`, `uam.themes.json`,
+`uam.tutorial.json` and `imports/` are created in the working directory (for a
+shortcut, its *Start in* folder), not in `%APPDATA%`.
 
 ### Linux (Debian/Ubuntu/Kali)
 
 ```bash
-sudo apt install ./uam_1.2.0_amd64.deb
-# or: sudo dpkg -i ./uam_1.2.0_amd64.deb
+sudo apt install ./uam_1.2.1_amd64.deb
+# or: sudo dpkg -i ./uam_1.2.1_amd64.deb
 
 uam                # or launch "Universal Adaptive Mouse" from the menu
 ```
@@ -160,7 +163,8 @@ launcher, `/usr/share/applications/uam.desktop` and a 256×256 hicolor icon, and
 depends on `libc6 (>= 2.34)`, `libfontconfig1`, `libfreetype6`, `libx11-6`,
 `libice6`, `libsm6`, `libxrandr2`, `libxi6`, `libgl1` and `libglib2.0-0`. The
 launcher changes to your home directory first, so `uam.db`,
-`uam-experimental.json` and `imports/` are created in `$HOME`.
+`uam-experimental.json`, `uam.themes.json`, `uam.tutorial.json` and `imports/`
+are created in `$HOME`.
 
 Uninstall with `sudo apt remove uam`; `$HOME/uam.db` is left in place, so back
 it up first if you want to keep your sessions.
@@ -170,7 +174,7 @@ it up first if you want to keep your sessions.
 No macOS build is published. The binaries are **unsigned** and have no
 auto-update. The CLI (`UAM.Cli`) and the research tools (`UAM.Research`) are not
 packaged; build them from source as described below. Both artifacts were built
-from the `v1.2.0` tag; see
+from the `v1.2.1` tag; see
 [`docs/release-readiness.md`](docs/release-readiness.md) for what was verified
 and which release gates (licence, CI) are still open.
 

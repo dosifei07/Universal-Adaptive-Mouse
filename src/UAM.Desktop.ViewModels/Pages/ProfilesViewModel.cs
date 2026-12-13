@@ -162,12 +162,17 @@ public sealed class ProfilesViewModel : PageViewModelBase
             SelectedRevision = null;
             OnPropertyChanged(nameof(SelectedProfile));
             OnPropertyChanged(nameof(HasSelection));
+            OnPropertyChanged(nameof(ShowsSelectionHint));
             UpdateCommands();
             _ = LoadRevisionsAsync();
         }
     }
 
     public bool HasSelection => _selected is not null;
+
+    /// <summary>Profiles exist but none is selected, so the detail pane needs a hint.</summary>
+    public bool ShowsSelectionHint =>
+        HasLoaded && !HasSelection && Profiles.Count > 0 && !HasError;
 
     public bool IsEmpty => HasLoaded && Profiles.Count == 0 && !HasError;
 
@@ -546,6 +551,7 @@ public sealed class ProfilesViewModel : PageViewModelBase
         OnPropertyChanged(nameof(SelectedProfile));
         OnPropertyChanged(nameof(HasSelection));
         OnPropertyChanged(nameof(IsEmpty));
+        OnPropertyChanged(nameof(ShowsSelectionHint));
         UpdateCommands();
         _ = LoadRevisionsAsync();
     }

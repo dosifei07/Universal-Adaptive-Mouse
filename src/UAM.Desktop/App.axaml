@@ -171,6 +171,20 @@
             <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
         </Style>
 
+        <!--
+            A disabled primary button must stop looking like a call to action.
+            The templated presenter owns the fill, so the state has to be set
+            on the presenter itself.
+        -->
+        <Style Selector="Button.primary:disabled /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource DividerBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+        </Style>
+
+        <Style Selector="Button.primary:disabled">
+            <Setter Property="Opacity" Value="0.85" />
+        </Style>
+
         <Style Selector="Button.ghost">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />

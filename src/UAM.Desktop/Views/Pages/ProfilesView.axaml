@@ -23,7 +23,7 @@
                 </StackPanel>
             </Border>
 
-            <Grid ColumnDefinitions="300,*" ColumnSpacing="14">
+            <Grid ColumnDefinitions="300,*" ColumnSpacing="14" IsVisible="{Binding !IsEmpty}">
                 <Border Grid.Column="0" Classes="card" Padding="8">
                     <ListBox ItemsSource="{Binding Profiles}"
                              SelectedItem="{Binding SelectedProfile, Mode=TwoWay}"
@@ -41,6 +41,13 @@
                 </Border>
 
                 <Border Grid.Column="1" Classes="card">
+                    <Panel>
+                    <StackPanel Spacing="4" IsVisible="{Binding ShowsSelectionHint}">
+                        <TextBlock Text="Select a profile" FontWeight="SemiBold" />
+                        <TextBlock Classes="muted" TextWrapping="Wrap"
+                                   Text="Choose a game on the left to see its approved gains, or use Edit profile to change it." />
+                    </StackPanel>
+
                     <StackPanel Spacing="10" IsVisible="{Binding HasSelection}">
 
                         <StackPanel IsVisible="{Binding !IsEditing}" Spacing="10">
@@ -190,6 +197,7 @@
                         <TextBlock Text="{Binding StatusMessage}" IsVisible="{Binding HasStatusMessage}"
                                    Classes="success" TextWrapping="Wrap" />
                     </StackPanel>
+                    </Panel>
                 </Border>
             </Grid>
 

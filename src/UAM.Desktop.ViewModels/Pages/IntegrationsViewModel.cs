@@ -17,10 +17,13 @@ public sealed class IntegrationsViewModel : PageViewModelBase
 {
     private readonly IProviderHealthService? _healthService;
     private readonly IAimlabsExperimentalModule? _aimlabs;
+    private readonly IImportService? _importService;
+    private readonly string? _importFolderPath;
 
     private string _aimlabsDataFolder = string.Empty;
     private string? _aimlabsStatusMessage;
     private int _aimlabsReplayCount;
+    private string? _importStatusMessage;
 
     public IntegrationsViewModel(
         ILabSessionService? labService,
@@ -33,11 +36,18 @@ public sealed class IntegrationsViewModel : PageViewModelBase
         string? pilotGainsPath = null,
         IProviderAuthorizationStore? authorizationStore = null,
         IAimlabsExperimentalModule? aimlabs = null,
-        IHostActivityGuard? activityGuard = null)
+        IHostActivityGuard? activityGuard = null,
+        IImportService? importService = null,
+        string? importFolderPath = null)
         : base(PageKey.Integrations)
     {
         _healthService = healthService;
         _aimlabs = aimlabs;
+        _importService = importService;
+        // Show the real folder, not the relative setting from the options.
+        _importFolderPath = string.IsNullOrWhiteSpace(importFolderPath)
+            ? null
+            : Path.GetFullPath(importFolderPath);
 
         ScanAimlabsCommand = new AsyncRelayCommand(
             () => ScanAimlabsReplaysAsync(),
@@ -101,9 +111,66 @@ public sealed class IntegrationsViewModel : PageViewModelBase
 
     public AsyncRelayCommand RefreshCommand { get; }
 
+    /// <summary>True when this build can import a document from a chosen file.</summary>
+    public bool CanImport => _importService is not null;
+
+    public string ImportFolderPath => _importFolderPath ?? string.Empty;
+
+    public bool HasImportFolderPath => !string.IsNullOrWhiteSpace(_importFolderPath);
+
+    public string? ImportStatusMessage
+    {
+        get => _importStatusMessage;
+        private set
+        {
+            if (SetProperty(ref _importStatusMessage, value))
+            {
+                OnPropertyChanged(nameof(HasImportStatusMessage));
+            }
+        }
+    }
+
+    public bool HasImportStatusMessage =>
+        !string.IsNullOrWhiteSpace(_importStatusMessage);
+
+    /// <summary>
+    /// Imports a canonical training document through the normal validation
+    /// and provenance path. Re-importing the same content stores nothing.
+    /// </summary>
+    public async Task ImportFileAsync(
+        string filePath,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+
+        if (_importService is null)
+        {
+            ErrorMessage = "Training document import is not available in this build.";
+            return;
+        }
+
+        ImportStatusMessage = null;
+
+        await RunSafeAsync(async () =>
+        {
+            var result = await _importService.ImportFileAsync(
+                filePath,
+                cancellationToken);
+
+            ImportStatusMessage = result.Outcome switch
+            {
+                ImportOutcome.Duplicate =>
+                    "This document was already imported; nothing was duplicated.",
+                _ => $"Imported {result.SavedCount} observations and rejected " +
+                     $"{result.RejectedCount}. Open Analysis to review them."
+            };
+        });
+    }
+
     public string Notice =>
         "Only providers with permitted terms and real code are importable. " +
-        "UAM does not read game telemetry or change mouse behavior.";
+        "UAM does not read game telemetry. The optional input transformation " +
+        "in Settings is off by default and only runs when explicitly started.";
 
     public bool HasAvailableProvider => Providers.Any(x => x.IsAvailable);
 

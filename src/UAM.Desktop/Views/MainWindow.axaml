@@ -64,7 +64,7 @@
                                        FontSize="10" FontWeight="SemiBold" LetterSpacing="0.9"
                                        Foreground="{DynamicResource TextMutedBrush}" />
                             <TextBlock Classes="caption" TextWrapping="Wrap"
-                                       Text="No mouse input is intercepted. Input is never modified by default; experimental modes are local opt-ins and every recommendation requires explicit approval." />
+                                       Text="No mouse input is intercepted. Input is never modified by default." />
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -75,6 +75,7 @@
                             <DataTemplate x:DataType="vm:NavigationItemViewModel">
                                 <Button Classes="nav"
                                         Classes.selected="{Binding IsSelected}"
+                                        ToolTip.Tip="{Binding Description}"
                                         Margin="0,2"
                                         Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                         CommandParameter="{Binding Key}">
@@ -83,10 +84,17 @@
                                                 Margin="0,-2,0,-2"
                                                 Background="{DynamicResource AccentBrush}"
                                                 IsVisible="{Binding IsSelected}" />
-                                        <StackPanel Grid.Column="1" Spacing="2" Margin="9,0,0,0">
-                                            <TextBlock Classes="navTitle" Text="{Binding Title}" />
-                                            <TextBlock Classes="navDesc" Text="{Binding Description}" />
-                                        </StackPanel>
+                                        <!--
+                                            No per-item description: at the
+                                            supported 640 px height it pushed
+                                            Settings off the visible list.
+                                            The description stays in the page
+                                            header and in this tooltip.
+                                        -->
+                                        <TextBlock Grid.Column="1" Classes="navTitle"
+                                                   Margin="9,0,0,0"
+                                                   VerticalAlignment="Center"
+                                                   Text="{Binding Title}" />
                                     </Grid>
                                 </Button>
                             </DataTemplate>

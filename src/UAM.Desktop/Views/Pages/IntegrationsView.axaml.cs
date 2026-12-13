@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 using UAM.Application;
 using UAM.Desktop.ViewModels;
 
@@ -46,6 +47,41 @@ public partial class IntegrationsView : UserControl
 
     private LabViewModel? Lab =>
         (DataContext as IntegrationsViewModel)?.Lab;
+
+    private async void OnChooseImportFile(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not IntegrationsViewModel viewModel ||
+            TopLevel.GetTopLevel(this) is not { } topLevel)
+        {
+            return;
+        }
+
+        var files = await topLevel.StorageProvider.OpenFilePickerAsync(
+            new FilePickerOpenOptions
+            {
+                Title = "Import a canonical training document",
+                AllowMultiple = false,
+                FileTypeFilter =
+                [
+                    new FilePickerFileType("Training JSON")
+                    {
+                        Patterns = ["*.json"]
+                    }
+                ]
+            });
+
+        if (files.Count == 0)
+        {
+            return;
+        }
+
+        var path = files[0].TryGetLocalPath();
+
+        if (path is not null)
+        {
+            await viewModel.ImportFileAsync(path);
+        }
+    }
 
     private void OnPageWheel(object? sender, PointerWheelEventArgs e)
     {

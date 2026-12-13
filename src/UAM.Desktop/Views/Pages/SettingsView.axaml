@@ -9,15 +9,27 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="30,24,30,32" Spacing="14">
 
-            <Button Content="Re-check database" Classes="ghost" Command="{Binding RefreshCommand}"
-                    HorizontalAlignment="Left" />
+            <Border Classes="card">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="Getting started" FontSize="17" FontWeight="SemiBold" />
+                        <TextBlock Classes="muted" TextWrapping="Wrap"
+                                   Text="New to UAM, or want the tour again? It walks through importing data, reading the analysis, approving a recommendation and saving a profile without changing anything by itself." />
+                    </StackPanel>
+                    <Button Grid.Column="1" Content="Open tutorial" Classes="ghost"
+                            VerticalAlignment="Center" Click="OnOpenTutorial" />
+                </Grid>
+            </Border>
 
             <Border Classes="card">
                 <StackPanel Spacing="10">
                     <TextBlock Text="Appearance" FontSize="17" FontWeight="SemiBold" />
                     <TextBlock Classes="muted" TextWrapping="Wrap"
-                               Text="Themes restyle the whole application. The choice lasts until the app closes and never affects stored data." />
+                               Text="Themes restyle the whole application. The selection and any custom palettes are stored beside the local database and never affect analysis, estimates or profiles." />
                     <controls:ThemeSelector MaxWidth="360" HorizontalAlignment="Left" />
+                    <Expander Header="Custom theme colours" HorizontalAlignment="Stretch">
+                        <controls:ThemeEditor Margin="0,10,0,0" />
+                    </Expander>
                 </StackPanel>
             </Border>
 
@@ -280,6 +292,9 @@
                                Text="A backup writes a timestamped copy beside the database. Pointing the app at a different database is a configuration change that takes effect on the next start." />
                     <TextBlock Classes="muted" TextWrapping="Wrap"
                                Text="Counts below come from the database. They are not cached or synthesized." />
+                    <Button Content="Re-check database" Classes="ghost"
+                            Command="{Binding RefreshCommand}"
+                            HorizontalAlignment="Left" />
                     <TextBlock Text="{Binding StatusMessage}" Classes="success"
                                IsVisible="{Binding HasStatusMessage}" TextWrapping="Wrap" />
                 </StackPanel>

@@ -1,3 +1,5 @@
+using Avalonia.Media;
+
 namespace UAM.Desktop.Theming;
 
 /// <summary>
@@ -19,6 +21,12 @@ public sealed record UamTheme
 
     /// <summary>True for dark palettes; selects the Fluent dark variant.</summary>
     public required bool IsDark { get; init; }
+
+    /// <summary>
+    /// True for a palette the user saved. Built-in themes stay read-only; a
+    /// custom theme can be overwritten or deleted from the editor.
+    /// </summary>
+    public bool IsCustom { get; init; }
 
     /// <summary>Primary call-to-action colour.</summary>
     public required string Accent { get; init; }
@@ -73,4 +81,51 @@ public sealed record UamTheme
     public required string HeatmapOvershoot { get; init; }
 
     public required string HeatmapUndershoot { get; init; }
+
+    /// <summary>
+    /// True when every token parses as a colour. A theme is applied and stored
+    /// only when this holds, so a typo in the editor cannot paint the app with
+    /// an unreadable palette.
+    /// </summary>
+    public bool IsValid()
+    {
+        foreach (var value in EnumerateColors())
+        {
+            if (string.IsNullOrWhiteSpace(value) || !Color.TryParse(value, out _))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private IEnumerable<string> EnumerateColors()
+    {
+        yield return Accent;
+        yield return AccentHover;
+        yield return AccentSoft;
+        yield return AccentText;
+        yield return Background;
+        yield return Surface;
+        yield return Card;
+        yield return CardHover;
+        yield return Border;
+        yield return Divider;
+        yield return TableHeader;
+        yield return TextPrimary;
+        yield return TextSecondary;
+        yield return TextMuted;
+        yield return Success;
+        yield return SuccessSoft;
+        yield return Warning;
+        yield return WarningSoft;
+        yield return Danger;
+        yield return DangerSoft;
+        yield return HeatmapNoData;
+        yield return HeatmapInsufficient;
+        yield return HeatmapCentered;
+        yield return HeatmapOvershoot;
+        yield return HeatmapUndershoot;
+    }
 }

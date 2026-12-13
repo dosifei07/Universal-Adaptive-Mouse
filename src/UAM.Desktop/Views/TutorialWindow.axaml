@@ -1,0 +1,50 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="UAM.Desktop.Views.TutorialWindow"
+        x:CompileBindings="False"
+        Icon="/Assets/avalonia-logo.ico"
+        Width="760" Height="560"
+        MinWidth="680" MinHeight="480"
+        CanResize="True"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource AppBackgroundBrush}"
+        Title="Getting started · Universal Adaptive Mouse">
+
+    <Grid Margin="30,24,30,24" RowDefinitions="Auto,*,Auto" RowSpacing="18">
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+            <StackPanel Spacing="6">
+                <TextBlock Text="GETTING STARTED" Classes="section" Margin="0" />
+                <TextBlock x:Name="StepText" Classes="caption" />
+                <ProgressBar x:Name="StepProgress" Height="4" Margin="0,2,0,0" />
+            </StackPanel>
+            <Button Grid.Column="1" Content="Skip tour" Classes="ghost"
+                    Click="OnSkip" VerticalAlignment="Top" />
+        </Grid>
+
+        <StackPanel Grid.Row="1" Spacing="14" VerticalAlignment="Center">
+            <TextBlock x:Name="TitleText" FontSize="24" FontWeight="Bold"
+                       TextWrapping="Wrap" />
+            <TextBlock x:Name="BodyText" FontSize="14" LineHeight="22"
+                       TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+            <Border Classes="highlight" MaxWidth="640" HorizontalAlignment="Left">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <TextBlock Text="TIP" FontSize="10" FontWeight="Bold"
+                               LetterSpacing="1" VerticalAlignment="Top"
+                               Foreground="{DynamicResource AccentBrush}" />
+                    <TextBlock x:Name="HintText" TextWrapping="Wrap"
+                               MaxWidth="560" FontSize="12" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+
+        <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto,Auto">
+            <Button x:Name="BackButton" Grid.Column="0" Content="Back"
+                    Classes="ghost" Click="OnBack" />
+            <Button x:Name="OpenPageButton" Grid.Column="2" Content="Open this page"
+                    Classes="ghost" Click="OnOpenPage" Margin="0,0,8,0" />
+            <Button x:Name="NextButton" Grid.Column="3" Content="Next"
+                    Classes="primary" Click="OnNext" MinWidth="110" />
+        </Grid>
+    </Grid>
+</Window>
