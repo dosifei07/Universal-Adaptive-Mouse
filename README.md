@@ -713,6 +713,7 @@ docs/
   windows-smoke-test.md          manual checklist for the Windows hook
   input-layer.md                 normalized input boundary and three modes
   release-readiness.md           release readiness review and open gates
+  next-release.md                open work for the next release, with reasons
   research/
     v0.4-protocol.md            draft study protocol (not registered)
     v0.4-registration.example.json
@@ -803,6 +804,8 @@ docs/
 | v0.4 | UAM Lab study of directional and speed adjustment, with preregistration tooling: schema 1.1 study metadata, Williams-square conditions, capture validation, hash-bound frozen gains, offline analysis and pre-registration simulation (protocol still draft; not registered) |
 | v0.5 | Input sandbox independent of games and anti-cheat (delivered as the platform-neutral `UAM.Input` layer in v1.0) |
 | v1.0 | Stable release: experimental opt-in for Aimlabs canonical imports, platform-neutral input layer with three operating modes, no OS hook or automatic transformation |
+| v1.2.3 | Custom themes with a colour picker and import/export, profile mixing, import size and observation limits, Linux uinput fix, per-user data folder, release automation |
+| next | Formal EF migrations, code signing and an update story, headless UI tests in CI, leave-one-game prior, per-player speed bands, automatic game detection. See [`docs/next-release.md`](docs/next-release.md) |
 
 ### Aimlabs research questions
 
