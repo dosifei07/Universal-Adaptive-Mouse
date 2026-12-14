@@ -72,9 +72,11 @@ no auto-update.
 
 **The v1.2.4 tree builds, passes 968 tests and its packaged Linux binary runs.**
 The `Release` build reported **0 warnings and 0 errors**. Both artifacts were
-built from this tree by `scripts/package.sh`: a Windows x64 single-file `.exe`
-of 53,777,778 bytes and a Debian `amd64` `.deb` of 35,848,596 bytes, with
-`SHA256SUMS.txt` generated beside them. The Linux binary from the extracted
+built by the release workflow from the `v1.2.4` tag: a Windows x64 single-file
+`.exe` of 53,777,736 bytes and a Debian `amd64` `.deb` of 35,872,944 bytes, with
+`SHA256SUMS.txt` generated beside them. The same script run here produced files
+with the same behaviour but different bytes, so the tables below record the
+published files, not the local ones. The Linux binary from the extracted
 `.deb` was started under Xvfb at 1280×800 with a fresh `UAM_DATA_DIR`, and it
 showed the dashboard and the seven-step first-run tour.
 
@@ -93,12 +95,12 @@ pushed. Both binaries remain unsigned and there is no auto-update.
 
 | Asset | Bytes | SHA-256 | What it is |
 | --- | --- | --- | --- |
-| `UAM-1.2.4-win-x64.exe` | 53,777,778 | `b966a206870177314812cdcdbee6f3a09ae6ed3f3cbe61b9d8f4f128890ac78d` | Windows 10/11 x64 single-file, self-contained (.NET 10 bundled, no `.pdb`) |
-| `uam_1.2.4_amd64.deb` | 35,848,596 | `aa0477046552cd89fa4bc2225cc2d7d24b54adfe20a211a92b4cc54f46d94a98` | Debian `amd64` package `uam` 1.2.4: `/opt/uam`, `/usr/bin/uam`, desktop entry, icon, udev rule, MIT licence as `/usr/share/doc/uam/copyright` |
+| `UAM-1.2.4-win-x64.exe` | 53,777,736 | `2fdb932ec5388c2d8bfb002fc0f4d695d9902ba137cf9dc1647b5704142ccdd7` | Windows 10/11 x64 single-file, self-contained (.NET 10 bundled, no `.pdb`) |
+| `uam_1.2.4_amd64.deb` | 35,872,944 | `769c2849ea3ec7c378994a5bb9fb1102ffe815eb7188acc9f00abc96906ed6f6` | Debian `amd64` package `uam` 1.2.4: `/opt/uam`, `/usr/bin/uam`, desktop entry, icon, udev rule, MIT licence as `/usr/share/doc/uam/copyright` |
 | `SHA256SUMS.txt` | 174 | see the release | Checksums for the two files above |
 
 `dpkg-deb -I` reports `Version: 1.2.4`, `Architecture: amd64` and
-`Installed-Size: 115704`.
+`Installed-Size: 115712`.
 
 ### v1.2.4 verification
 
@@ -106,7 +108,7 @@ pushed. Both binaries remain unsigned and there is no auto-update.
 | --- | --- |
 | Build | `dotnet build UAM.slnx -c Release`: **0 warnings, 0 errors** |
 | Tests | `dotnet test UAM.slnx -c Release`: **968 passed, 0 failed, 0 skipped** (89 engine, 24 CLI, 650 desktop, 135 research, 70 input) |
-| Packaging | `scripts/package.sh artifacts`: exit 0; `sha256sum -c` → both files `OK` |
+| Packaging | `scripts/package.sh artifacts`: exit 0; the release run built the tag; `sha256sum -c` on the downloaded files → both `OK` |
 | README numbers | `scripts/update-readme-artifacts.sh`: "Updated README artifact block for v1.2.4 (51 MB, 34 MB)" |
 | Packaged app launches | The extracted `.deb` `opt/uam/UAM.Desktop` started under Xvfb and showed the Dashboard with the first-run tour |
 | Migrations | `DatabaseMigrationTests`: a new file is built by the baseline, a pre-migration file is adopted with its rows, old duplicate imports still collapse, a half-repaired file stops before the stamp, a newer file is refused |
