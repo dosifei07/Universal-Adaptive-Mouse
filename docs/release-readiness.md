@@ -120,8 +120,10 @@ whose `/opt/uam` holds the udev rule and the app assemblies.
 - The headless session has no desktop portal, so **Export JSON…** and
   **Import JSON…** did not open a file dialog. The envelope itself is covered by
   tests and by `docs/theming.md`.
-- `.github/workflows/release.yml` was written but not run; the local packaging
-  script is the recorded check.
+- `.github/workflows/release.yml` was triggered by the tag push and then
+  cancelled before it uploaded anything, so the published assets are the local
+  `scripts/package.sh` build whose checksums the README names. The workflow's own
+  package-and-publish run is therefore still unwatched.
 - No accessibility audit tool was run. `AutomationProperties.Name` was added to
   the Settings transformation inputs, the profile mix controls, the theme name
   and dark checkbox, and the colour swatch, but a screen-reader pass was not
