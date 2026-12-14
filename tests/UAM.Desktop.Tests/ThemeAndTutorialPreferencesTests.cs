@@ -105,6 +105,105 @@ public sealed class ThemePreferencesTests : IDisposable
 
         Assert.Empty(loaded.CustomThemes);
     }
+
+    [Fact]
+    public void InputLabelRoundTripsAndFallsBackForOlderPalettes()
+    {
+        var databasePath = Path.Combine(_folder, "uam.db");
+        var custom = ThemeCatalog.All[0] with
+        {
+            Id = "custom-label",
+            Name = "Labelled",
+            IsCustom = true,
+            InputLabel = "#112233"
+        };
+
+        ThemePreferences.ForDatabase(databasePath).Save(custom.Id, [custom]);
+        var loaded = Assert.Single(
+            ThemePreferences.ForDatabase(databasePath).CustomThemes);
+
+        Assert.Equal("#112233", loaded.InputLabel);
+
+        // A palette written before the token existed has no InputLabel; it is
+        // still valid and the service falls back to the muted text colour.
+        var older = ThemeCatalog.All[0] with { InputLabel = string.Empty };
+        Assert.True(older.IsValid());
+    }
+
+    [Fact]
+    public void ThemeTransferRoundTripsEveryToken()
+    {
+        var original = ThemeCatalog.All[3] with
+        {
+            Id = "custom-shared",
+            Name = "Shared",
+            IsCustom = true,
+            InputLabel = "#ABCDEF"
+        };
+
+        var json = ThemeTransfer.Serialize(original);
+        var loaded = ThemeTransfer.Deserialize(json);
+
+        Assert.Equal(original.Name, loaded.Name);
+        Assert.Equal(original.Accent, loaded.Accent);
+        Assert.Equal(original.InputLabel, loaded.InputLabel);
+        Assert.Equal(original.Background, loaded.Background);
+        Assert.True(loaded.IsCustom);
+    }
+
+    [Fact]
+    public void ThemeTransferRejectsAFileThatIsNotATheme()
+    {
+        Assert.Throws<InvalidDataException>(
+            () => ThemeTransfer.Deserialize("{\"hello\":true}"));
+        Assert.Throws<InvalidDataException>(
+            () => ThemeTransfer.Deserialize("not json"));
+        Assert.Throws<InvalidDataException>(
+            () => ThemeTransfer.Deserialize(string.Empty));
+    }
+
+    [Fact]
+    public void ContrastWarnsAboutTextThatBlendsIntoTheCard()
+    {
+        var low = ThemeCatalog.All[0] with
+        {
+            TextPrimary = "#FFFFFF",
+            Card = "#F7F7F7"
+        };
+
+        Assert.Contains(
+            ThemeContrast.FindIssues(low),
+            issue => issue.StartsWith("Primary text on cards", StringComparison.Ordinal));
+
+        var readable = ThemeCatalog.All[0] with
+        {
+            TextPrimary = "#111111",
+            Card = "#FFFFFF",
+            TextSecondary = "#333333",
+            TextMuted = "#555555",
+            InputLabel = "#444444",
+            AccentText = "#FFFFFF",
+            Accent = "#1D4ED8",
+            Success = "#166534",
+            Warning = "#92400E",
+            Danger = "#B91C1C"
+        };
+
+        Assert.DoesNotContain(
+            ThemeContrast.FindIssues(readable),
+            issue => issue.StartsWith("Primary text on cards", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ContrastRatioMatchesTheKnownBlackAndWhiteValue()
+    {
+        Assert.Equal(
+            21.0,
+            ThemeContrast.ContrastRatio(
+                Avalonia.Media.Colors.Black,
+                Avalonia.Media.Colors.White),
+            3);
+    }
 }
 
 public sealed class TutorialPreferencesTests : IDisposable

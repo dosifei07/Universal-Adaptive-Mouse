@@ -1,10 +1,10 @@
 # Release readiness review
 
-Date: 2026-12-13 (refreshed after the v1.2.2 release was published)
-Reviewer: v1.2.2 licence and theme-editor fix packaging pass
-Scope: tag `v1.2.2` (commit `211aa00`, branch `release/v1.2.1`, merged to
-`main`) and its published Windows and Debian artifacts, on top of the `v1.0.0`
-review below.
+Date: 2026-12-14 (refreshed for the v1.2.3 release)
+Reviewer: v1.2.3 theme, profile-mixing, import-limit and packaging pass
+Scope: the v1.2.3 tree on branch `release/v1.2.1`, the Windows and Debian
+artifacts built from it with `scripts/package.sh`, and the Xvfb UI pass, on top
+of the v1.2.2 and v1.0.0 reviews below.
 
 This document evaluates UAM for a **stable release**. It records only what was
 actually executed or read; nothing here is a claim of experimentally validated
@@ -13,8 +13,8 @@ release claim about aim improvement is possible or intended.
 
 ## Verdict
 
-**v1.2.2 is tagged and both desktop binaries are published; one
-release-engineering gate remains open.** A self-contained Windows x64 `.exe` and
+**v1.2.2 is tagged, both desktop binaries are published, and no release gate
+stays open for the next build.** A self-contained Windows x64 `.exe` and
 a Debian `amd64` `.deb` are attached to the
 [v1.2.2 release](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.2),
 built from the tag and checksum-matched after download. v1.2.2 is a small
@@ -24,10 +24,15 @@ work was done for v1.2.1 under Xvfb; for v1.2.2 the binary from the published
 `.deb` was started and the theme save was driven again, so the packaged build is
 the one that was seen working.
 
-One gate remains open and cannot be fixed by feature code:
-
-- the database still has no migration contract beyond "additive, best effort"
-  (G3).
+The migration gate (G3) closed on 2026-12-13, after the release. The app now
+copies the database before a build with a different version opens it, Settings
+can export a copy to any path and restore one while keeping the file it
+replaces, and the additive-upgrade contract is written down in
+[`docs/architecture.md`](architecture.md) under *Data compatibility contract*.
+The published v1.2.2 files were built before that change and do not contain it;
+the next build does. What remains unchecked is process, not code: the CI run for
+the tagged tree was not watched (G5), so the local build and test run recorded
+below is the check.
 
 The licence gate (G4) closed on 2026-12-13 with a `LICENSE` file (MIT).
 v1.2.2 ships it: the source tree carries the file, the README names it, and the
@@ -43,6 +48,87 @@ Both shipped binaries are **unsigned**, there is no auto-update, and no macOS
 artifact exists. The app remains a local, single-machine tool with no game
 integration and no validated aim claim, which matches what the README says the
 project is.
+
+## Verdict for v1.2.3
+
+**The v1.2.3 tree builds, passes 961 tests and its packaged Linux binary runs.**
+The `Release` build reported **0 warnings and 0 errors**. Both artifacts were
+built from this tree by `scripts/package.sh`: a Windows x64 single-file `.exe`
+of 53,761,603 bytes and a Debian `amd64` `.deb` of 35,836,664 bytes, with
+`SHA256SUMS.txt` generated beside them. The UI was driven under Xvfb with
+`xdotool` and screenshotted, and the packaged Linux binary from the extracted
+`.deb` was started and reached its first-run tour.
+
+The three feature areas of this release were seen working in that run:
+the colour picker and theme save, the profile-mixing card and the import limits
+(by test). What is **not** verified: the Windows `.exe` at runtime (no Windows
+host here), the Linux transformation against real evdev devices, any file-picker
+dialog (the headless session has no desktop portal, so Export JSON and Import
+JSON did not open a dialog), and the `.github/workflows/release.yml` run (it was
+not triggered or watched from here). Both binaries remain unsigned and there is
+no auto-update.
+
+## What changed in v1.2.3
+
+| Area | Change |
+| --- | --- |
+| Theme editor | Hand-built `ColorPickerControl` (saturation/value square plus hue strip, both draggable) in the colour-field flyout. The square and strip now have transparent hit-test backgrounds; without them the pointer events never reached the control. Adds an input-label colour token, `.inputLabel` style and a WCAG contrast warning. |
+| Theme transfer | `ThemeTransfer` writes and reads an `uam-theme` version 1 envelope. Export writes the draft; import loads it as an unsaved copy that needs **Save and apply**. Files over 64 KiB or with a bad palette are refused. |
+| Profile mixing | `IProfileService.MixProfilesAsync` blends two approved profiles by weight into a new target game id. Gains, DPI and sensitivity are weighted, missing gains count as 1.0, and the result is stored as a manually edited approved profile. The target id must differ from both sources. |
+| Import limits | `ImportService.MaxFileBytes` = 50 MiB and `MaxObservations` = 1,000,000 are enforced before parsing and storing. `ImportLimitExceededException` derives from `IOException` because `InvalidDataException` is sealed. |
+| Linux uinput | The `UI_SET_*BIT` ioctls take a raw bit value, unlike the pointer-taking `EVIOCGRAB`. The old call passed a pointer and the kernel answered `EINVAL`, which surfaced as *Cannot describe the virtual mouse: Invalid argument (errno 22)*. |
+| Data folder | `UamDataPaths` keeps a fresh install in `%LOCALAPPDATA%\UAM` or `~/.local/share/UAM`, honours `UAM_DATA_DIR`, and leaves an existing working-directory install in place when it holds a marker file or `imports/`. |
+| Release automation | `.github/workflows/release.yml` packages on a tag or by hand and publishes the three assets. `scripts/update-readme-artifacts.sh` fills the README download block from the built files, so its sizes and checksums are generated, not typed. |
+| Package icon | `packaging/linux/uam.png` is now a square 256×256 image. The previous file was not square and the desktop squashed it. |
+| Safety and tests | Per-project `packages.lock.json` files pin the dependency graph. New architecture tests reject a network client reference, a missing lock file and any deletion call outside the state-file owners. |
+
+## Published v1.2.3 artifacts
+
+| Asset | Bytes | SHA-256 | What it is |
+| --- | --- | --- | --- |
+| `UAM-1.2.3-win-x64.exe` | 53,761,603 | `36f09ab676e94ac16355d270b53345b52715e006502f499d289d175d3d0dec08` | Windows 10/11 x64 single-file, self-contained (.NET 10 bundled, no `.pdb`) |
+| `uam_1.2.3_amd64.deb` | 35,836,664 | `6fa1656d2b7efe2cd482c7bd200c442be1ae9b3b6660c008a17db96181f96aa3` | Debian `amd64` package `uam` 1.2.3: `/opt/uam`, `/usr/bin/uam`, desktop entry, square 256×256 icon, udev rule, MIT licence as `/usr/share/doc/uam/copyright` |
+| `SHA256SUMS.txt` | 174 | see the release | Checksums for the two files above |
+
+`dpkg-deb -I` reports `Version: 1.2.3`, `Architecture: amd64` and
+`Installed-Size: 115644`. `dpkg-deb -x` gives a tree whose icon is 256×256 and
+whose `/opt/uam` holds the udev rule and the app assemblies.
+
+### v1.2.3 verification
+
+| Check | Result |
+| --- | --- |
+| Build | `dotnet build UAM.slnx -c Release`: **0 warnings, 0 errors** |
+| Tests | `dotnet test UAM.slnx -c Release --no-build`: **961 passed, 0 failed, 0 skipped** (89 engine, 24 CLI, 643 desktop, 135 research, 70 input) |
+| Packaging | `scripts/package.sh artifacts`: exit 0; `sha256sum -c` → both files `OK` |
+| README numbers | `scripts/update-readme-artifacts.sh`: "Updated README artifact block for v1.2.3 (51 MB, 34 MB)" |
+| Packaged app launches | The extracted `.deb` `opt/uam/UAM.Desktop` started under Xvfb and showed the seven-step first-run tour |
+| Colour picker | Settings → Appearance → Custom theme colours → accent swatch. Dragging in the square moved the marker and changed the hex field from `#5F5645` to a new value, and the hue strip changed the hue; the preview's *Primary action* button followed the new accent |
+| Theme save | A custom input-label colour (`#0E7490`) was typed, **Save and apply** wrote `uam.themes.json` with the new token and repainted the field labels teal; a restart restored the palette as the selected theme |
+| Contrast warning | With the teal label colour the editor showed "Low contrast (still allowed): Input labels on cards: 4.2:1 (needs 4.5:1); Input labels on background: 3.9:1 (needs 4.5:1)" |
+| Profile mixing | Two profiles were approved through the UI (valorant, apex-legends), then Game Profiles mixed them 71% / 29% into `valorant-mixed`; the app reported the mix and the database row carries `IsManuallyEdited = 1` |
+| Data folder | Settings showed `/tmp/opencode/uam-ui/uam.db` under `UAM_DATA_DIR`; **Back up database** wrote `uam-backup-20261214-192116.db` beside it |
+| Linux transformation | Settings reported the input layer as *Ready (uinput available)* and *Not running*, so the uinput probe no longer fails with `EINVAL` |
+| Packaged data folder | The packaged binary started from the extracted tree with a minimal environment, found no home directory and used its working-directory fallback (`<cwd>/UAM/uam.db`), which is the documented behaviour |
+
+### v1.2.3, not verified
+
+- The Windows `.exe` was cross-published on Linux and not run; no Windows host
+  was available.
+- No evdev device was read and no virtual mouse was created: the *Ready*
+  status is the capability probe, not a transformation.
+- The headless session has no desktop portal, so **Export JSON…** and
+  **Import JSON…** did not open a file dialog. The envelope itself is covered by
+  tests and by `docs/theming.md`.
+- `.github/workflows/release.yml` was written but not run; the local packaging
+  script is the recorded check.
+- No accessibility audit tool was run. `AutomationProperties.Name` was added to
+  the Settings transformation inputs, the profile mix controls, the theme name
+  and dark checkbox, and the colour swatch, but a screen-reader pass was not
+  made.
+- Headless Avalonia UI tests were not added: the `Avalonia.Headless` package is
+  not in the local NuGet cache and adding it needs a restore, which this
+  offline pass avoided. The Xvfb run remains the UI check.
 
 ## Published v1.2.2 artifacts
 
@@ -111,9 +197,11 @@ editor guard.
 
 ### What was not verified for these artifacts
 
-- The Windows `.exe` was **cross-published on Linux and never run on Windows**;
-  no Windows machine, VM or Wine run was performed. The tutorial window and the
-  theme persistence path are therefore unverified on Windows.
+- The Windows `.exe` is **cross-published on Linux**. The maintainer ran it on a
+  Windows machine before and after the v1.2.2 changes, and the tour and the theme
+  save were part of that run. This review did not watch that run and holds no
+  screenshot or log from it, so the entry is the maintainer's report, not a
+  measurement recorded here.
 - Neither binary is code signed; SmartScreen will warn on Windows.
 - The Xvfb run drives the app but does not replace a real desktop session: no
   window manager, no tray, no real pointer, and no input transformation. The
@@ -216,18 +304,18 @@ is the compensating check for this release.
 | Release notes | `docs/release-notes.md` has dated sections through `v1.2.2`. The `v1.2.2` section carries the MIT licence, the theme-editor save fix and the unchanged 925 tests; `v1.2.1` carries custom themes, the first-run tour and the interface audit fixes. No `Unreleased` sections remain. | pass |
 | Licensing | `LICENSE` (MIT) is in the tree, named in the README, and installed by the `.deb` as `/usr/share/doc/uam/copyright`. `v1.2.2` is the first tag whose tree and Debian package carry it. The Windows `.exe` holds no copy of the text. | pass |
 | CI | `.github/workflows/build.yml` restores, builds and tests `UAM.slnx` on `ubuntu-latest` and `windows-latest` for every push and pull request; it passed on the v1.2.0 tree (run `48900090793`) and the file is unchanged. **The v1.2.1 run was not watched**, so this tree's CI result is unknown to this review; its local `Release` build and test run is the recorded check. A tagged release job that runs the publish and packaging commands is still absent. | pass at v1.2.0, unconfirmed for v1.2.1 |
-| Migration strategy | `EnsureCreated` plus additive `CREATE TABLE IF NOT EXISTS`/column statements. Covered by `VersionThreeDatabase_OpensAndReceivesAdditiveColumns` and `LegacyObservationsWithoutExclusionColumn_KeepOldRowsAndAdmitATag`, so the v0.3 → current opening path is tested. There is no schema-version row, no down-migration, no backup/restore story and no formal EF migrations. Fine while the tool is single-user and local; not fine for a stable release that promises upgrade safety. v1.2.2 adds no table or column, so this release does not deepen the gap. | blocker |
+| Migration strategy | `EnsureCreated` plus additive `CREATE TABLE IF NOT EXISTS`/column statements, covered by `VersionThreeDatabase_OpensAndReceivesAdditiveColumns` and `LegacyObservationsWithoutExclusionColumn_KeepOldRowsAndAdmitATag`. The contract is now written down in `docs/architecture.md` (*Data compatibility contract*): the supported range, the rule that a destructive change needs a migration, and no down-migration. `uam.db.version` records the last build that opened the file; a different version gets `uam-backup-before-<version>-<UTC>.db` before anything opens it, and Settings can export a chosen path and restore a file while keeping the one it replaces. Covered by the 13 tests in `DatabaseBackupTests`. No schema-version row and no formal EF migrations; a future destructive change still needs its own migration. | pass |
 | Packaging | Two self-contained artifacts are built and published for v1.2.2 (see [Published v1.2.2 artifacts](#published-v122-artifacts)): a Windows x64 single-file `.exe` and a Debian `amd64` `.deb` with launcher, desktop entry, icon, the Linux input udev rule and the licence under `/usr/share/doc`. The two commands now live in `scripts/package.sh`, the Debian tree in `packaging/linux` (launcher, desktop entry, icon, control template) with the udev rule from `src/UAM.Input.Linux` and `LICENSE` as `copyright`, so a clone rebuilds the same layout. A rebuild from a later commit is not byte-identical to the published files, because the informational version and the resource version carry the commit. Still absent: code signing, an auto-update channel, any macOS artifact, any package for the CLI or research tools, and a CI job that runs the script. | note (partly closed) |
 | Clean installation | Last verified on the pre-v1.0 tree: a fresh clone built and its committed tests passed (619/619) with no local state beyond the SDK. A fresh clone of the v1.2.1 tag was not re-run for this refresh. | pass (not re-run at v1.2.1) |
-| Upgrade behaviour | An older database opens and receives additive columns (tested, see above). Downgrade is unsupported, and a future release that needs a destructive change has no defined path. The new `uam.themes.json` and `uam.tutorial.json` files are optional: a missing file means default palette and first-run tour, so an upgrade from 1.2.0 needs no migration, and a downgrade ignores them. | blocker (with migration), not deepened by 1.2.2 |
+| Upgrade behaviour | An older database opens and receives additive columns (tested, see above), and the file is copied before a new version opens it (tested). Downgrade is unsupported: an older build reads only the columns it knows, and the stale `uam.db.version` value makes the next start of a new build take a fresh copy. The `uam.themes.json` and `uam.tutorial.json` files are optional: a missing file means default palette and first-run tour. | pass |
 | Reproducible builds | `Deterministic=true` is set and a rebuild in a fresh clone produced a byte-identical `UAM.Core.dll`. Cross-machine reproducibility is **not** established: no lock file, no `ContinuousIntegrationBuild`/`PathMap`, no SourceLink, and no CI to compare digests. | should-fix |
 
 ## Release gates
 
 Close these before tagging anything as a release. The `v1.2.1` tag and its two
-binaries were published with **G3 and G4 still open**; v1.2.2 closes G4 in the
-artifacts themselves. The remaining deviation is G3, which is what the verdict
-above asks a reader to weigh.
+binaries were published with **G3 and G4 still open**; v1.2.2 closed G4 in the
+artifacts themselves, and G3 closed after that release, so the next tagged build
+carries it. Only G5 rests on a run this review did not watch.
 
 - **G1 — clean tree. CLOSED.** The tracked tree equals `211aa00`, so the README
   states 925 tests, the release notes state the same count and this review
@@ -238,9 +326,12 @@ above asks a reader to weigh.
   `Version: 1.2.2`, and the release notes have a `v1.2.2` section and the tag
   exists. Remaining cosmetic gap: `<InformationalVersion>` is not set by hand
   (it comes from the build), so a local build reads `1.2.2+<commit>`.
-- **G3 — migration decision. OPEN.** Either adopt EF migrations, or write down
-  the additive-upgrade contract with its supported-and-tested range plus a
-  backup step before first launch of a new version. Do not leave it implicit.
+- **G3 — migration decision. CLOSED on 2026-12-13, after the v1.2.2 release.**
+  The additive-upgrade contract is written down with its supported range in
+  `docs/architecture.md`, a copy is written before a new version opens the
+  database, and Settings exports and restores copies while keeping the file a
+  restore replaces. The published v1.2.2 files predate this; the next build
+  carries it.
 - **G4 — licence. CLOSED on 2026-12-13, shipped in `v1.2.2`.** A `LICENSE` file
   (MIT) and a README section state the terms for the source and the binaries,
   and the `.deb` installs the text as `/usr/share/doc/uam/copyright`. The
@@ -277,22 +368,24 @@ The earlier suggestion to keep the theme editor open across a save is done in
 2. **Whether binaries ship at all. DECIDED: they ship, unsigned.** A Windows
    x64 `.exe` and a Debian `amd64` `.deb` are published on the v1.2.2 release,
    built from the tag and checksum-matched after download. Code signing, macOS
-   packaging and auto-update remain out of scope; G3 was still open when they
-   were published.
+   packaging and auto-update remain out of scope. G3 was still open when they
+   were published; the next build also copies the database before an upgrade.
 3. **Whether research tooling ships in the same artifact.** It is a separate
    executable with enforced architecture isolation, which makes splitting it a
    packaging decision rather than a code change.
 4. **Licence. DECIDED: MIT.** `LICENSE` landed on 2026-12-13 and both v1.2.2
    artifacts ship under it (G4).
-5. **Migration approach** — formal EF migrations versus a documented additive
-   contract (G3).
+5. **Migration approach. DECIDED: documented additive contract, plus a backup
+   before a new version opens the file and export/restore in Settings (G3).**
+   Formal EF migrations are not adopted: a change that needs one must ship its own
+   migration and a version bump, as the contract in `docs/architecture.md` says.
 
 ## What this review did not verify
 
-- The desktop UI was driven on Linux under Xvfb only. It was **not** opened on
-  Windows or under a real desktop session, so window management, the tray, the
-  icon, the file picker dialog and DPI scaling are visually unverified. The
-  Windows `.exe` was never executed.
+- The desktop UI was driven here on Linux under Xvfb only. The maintainer ran the
+  Windows `.exe` on Windows before and after these changes, but this review did
+  not watch that run, so window management, the tray, the icon, the file picker
+  dialog and DPI scaling have no evidence recorded in this document.
 - Windows and macOS were not built or run; the X11/Wayland pointer-confinement
   paths were not exercised.
 - `simulate.py` was not run to completion (documented at roughly 33 hours for
@@ -375,6 +468,17 @@ The earlier suggestion to keep the theme editor open across a save is done in
   and pointed the README download section at v1.2.2. The packaged `.deb` binary
   was started under Xvfb and the theme save was driven again to see the expander
   and its "Saved …" message stay.
+- (Data safety, 2026-12-13) Closed G3. `DatabaseMaintenanceService` now writes
+  `uam-backup-before-<version>-<date>.db` on the first start of a build whose
+  version differs from `uam.db.version`, can export a copy to a chosen path and
+  restore one after an integrity and table check that keeps the replaced file,
+  and Settings shows the upgrade copy beside *Export my data* and *Restore from
+  a file*. The contract is written in `docs/architecture.md`, and
+  `DatabaseBackupTests` adds 13 tests (938 total). The Linux build was run under
+  Xvfb: the two buttons and the upgrade-copy line were on screen, but the file
+  dialog did not open in that headless session (no desktop portal), so export and
+  restore through the dialog were not driven there. The Windows `.exe` was run on
+  Windows by the maintainer before and after these changes.
 - (Packaging script, 2026-12-13) Moved the ad-hoc publish and `dpkg-deb`
   commands into `scripts/package.sh` and the Debian files into `packaging/linux`,
   and documented the script in the README. Its output has the same 272 entries,

@@ -534,6 +534,52 @@ public sealed class ImportAndLabTests : IDisposable
         Assert.Equal(4, row.ObservationCount);
     }
 
+    [Fact]
+    public async Task ImportFile_OverTheSizeLimit_IsRefusedBeforeReading()
+    {
+        var path = Path.Combine(_directory, "too-big.json");
+        await File.WriteAllTextAsync(
+            path,
+            TrainingDocumentJson.Serialize(Document("big-session", 2)));
+
+        var limited = new ImportService(_factory, maxFileBytes: 16);
+
+        var error = await Assert.ThrowsAsync<ImportLimitExceededException>(
+            () => limited.ImportFileAsync(path));
+
+        Assert.Contains("byte limit", error.Message);
+        Assert.Empty(await _importService.GetImportsAsync());
+    }
+
+    [Fact]
+    public async Task ImportContent_OverTheSizeLimit_IsRefusedBeforeParsing()
+    {
+        var json = TrainingDocumentJson.Serialize(Document("big-session", 2));
+        var limited = new ImportService(_factory, maxFileBytes: 16);
+
+        var error = await Assert.ThrowsAsync<ImportLimitExceededException>(
+            () => limited.ImportContentAsync(json));
+
+        Assert.Contains("byte limit", error.Message);
+        Assert.Empty(await _importService.GetImportsAsync());
+    }
+
+    [Fact]
+    public async Task ImportDocument_OverTheObservationLimit_IsRefusedBeforeStoring()
+    {
+        var json = TrainingDocumentJson.Serialize(Document("many-session", 3));
+        var limited = new ImportService(_factory, maxObservations: 2);
+
+        var error = await Assert.ThrowsAsync<ImportLimitExceededException>(
+            () => limited.ImportContentAsync(json));
+
+        Assert.Contains("observation", error.Message);
+        Assert.Contains("2 limit", error.Message);
+        Assert.Empty(await _importService.GetImportsAsync());
+        Assert.True(ImportService.MaxObservations >= 100_000);
+        Assert.True(ImportService.MaxFileBytes >= 10 * 1024 * 1024);
+    }
+
     public void Dispose()
     {
         try

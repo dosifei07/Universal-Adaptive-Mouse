@@ -31,6 +31,10 @@ public sealed class ProfilesViewModel : PageViewModelBase
     private ProfileRevisionItemViewModel? _selectedRevision;
     private string _cloneGameId = string.Empty;
     private ProfileExportFormatOption _selectedExportFormat;
+    private ProfileItemViewModel? _mixFirstProfile;
+    private ProfileItemViewModel? _mixSecondProfile;
+    private double _mixWeight = 0.5;
+    private string _mixTargetGameId = string.Empty;
 
     public ProfilesViewModel(IProfileService service, string? exportDirectory = null)
         : base(PageKey.Profiles)
@@ -51,6 +55,7 @@ public sealed class ProfilesViewModel : PageViewModelBase
         RevertRevisionCommand = new AsyncRelayCommand(
             () => RevertRevisionAsync(),
             () => CanRevertRevision);
+        MixCommand = new AsyncRelayCommand(() => MixProfilesAsync(), () => CanMix);
         ViewOptimizationCommand = new RelayCommand(
             () => RequestNavigation(PageKey.Optimization));
 
@@ -71,6 +76,9 @@ public sealed class ProfilesViewModel : PageViewModelBase
 
     /// <summary>Restores a saved copy of an earlier approved profile.</summary>
     public AsyncRelayCommand RevertRevisionCommand { get; }
+
+    /// <summary>Blends two approved profiles into a new saved profile.</summary>
+    public AsyncRelayCommand MixCommand { get; }
 
     public RelayCommand ViewOptimizationCommand { get; }
 
@@ -113,6 +121,87 @@ public sealed class ProfilesViewModel : PageViewModelBase
             }
         }
     }
+
+    /// <summary>The first profile in a mix; its share is <see cref="MixWeight"/>.</summary>
+    public ProfileItemViewModel? MixFirstProfile
+    {
+        get => _mixFirstProfile;
+        set
+        {
+            if (SetProperty(ref _mixFirstProfile, value))
+            {
+                OnPropertyChanged(nameof(MixWeightText));
+                OnPropertyChanged(nameof(CanMix));
+                MixCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    /// <summary>The second profile in a mix; it receives the remaining share.</summary>
+    public ProfileItemViewModel? MixSecondProfile
+    {
+        get => _mixSecondProfile;
+        set
+        {
+            if (SetProperty(ref _mixSecondProfile, value))
+            {
+                OnPropertyChanged(nameof(MixWeightText));
+                OnPropertyChanged(nameof(CanMix));
+                MixCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    /// <summary>Share of the first profile, from 0 (all second) to 1 (all first).</summary>
+    public double MixWeight
+    {
+        get => _mixWeight;
+        set
+        {
+            var clamped = double.IsFinite(value) ? Math.Clamp(value, 0, 1) : 0.5;
+
+            if (SetProperty(ref _mixWeight, clamped))
+            {
+                OnPropertyChanged(nameof(MixWeightText));
+            }
+        }
+    }
+
+    /// <summary>The split as a readable sentence, so the slider's meaning is explicit.</summary>
+    public string MixWeightText =>
+        $"{Math.Round(_mixWeight * 100):0}% {_mixFirstProfile?.GameId ?? "first"} / " +
+        $"{Math.Round((1 - _mixWeight) * 100):0}% {_mixSecondProfile?.GameId ?? "second"}";
+
+    /// <summary>The game id the mixed profile is saved under.</summary>
+    public string MixTargetGameId
+    {
+        get => _mixTargetGameId;
+        set
+        {
+            if (SetProperty(ref _mixTargetGameId, value ?? string.Empty))
+            {
+                OnPropertyChanged(nameof(CanMix));
+                MixCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public bool CanMix =>
+        !IsBusy && !_isEditing &&
+        _mixFirstProfile is not null && _mixSecondProfile is not null &&
+        !string.Equals(
+            _mixFirstProfile.GameId,
+            _mixSecondProfile.GameId,
+            StringComparison.OrdinalIgnoreCase) &&
+        !string.IsNullOrWhiteSpace(_mixTargetGameId) &&
+        !string.Equals(
+            _mixTargetGameId.Trim(),
+            _mixFirstProfile.GameId,
+            StringComparison.OrdinalIgnoreCase) &&
+        !string.Equals(
+            _mixTargetGameId.Trim(),
+            _mixSecondProfile.GameId,
+            StringComparison.OrdinalIgnoreCase);
 
     public ProfileExportFormatOption SelectedExportFormat
     {
@@ -487,6 +576,47 @@ public sealed class ProfilesViewModel : PageViewModelBase
         }
     }
 
+    /// <summary>
+    /// Blends two profiles into a new game id. Neither source is changed; the
+    /// new profile is an approved, manually-edited version like any other.
+    /// </summary>
+    public async Task MixProfilesAsync(CancellationToken cancellationToken = default)
+    {
+        if (!CanMix || _mixFirstProfile is null || _mixSecondProfile is null)
+        {
+            return;
+        }
+
+        var first = _mixFirstProfile.GameId;
+        var second = _mixSecondProfile.GameId;
+        var weight = _mixWeight;
+        var target = _mixTargetGameId.Trim();
+        var mixed = false;
+
+        StatusMessage = null;
+
+        await RunSafeAsync(async () =>
+        {
+            await _service.MixProfilesAsync(
+                first,
+                second,
+                weight,
+                target,
+                cancellationToken);
+            mixed = true;
+            StatusMessage =
+                $"Mixed {first} and {second} into {target} " +
+                $"({Math.Round(weight * 100):0}% / {Math.Round((1 - weight) * 100):0}%).";
+        });
+
+        if (mixed)
+        {
+            MixTargetGameId = string.Empty;
+            _pendingSelectionGameId = target;
+            await RefreshAsync(cancellationToken);
+        }
+    }
+
     public async Task ExportAsync(CancellationToken cancellationToken = default)
     {
         if (!CanExport || _selected is null)
@@ -529,6 +659,8 @@ public sealed class ProfilesViewModel : PageViewModelBase
             .ToList();
 
         var keepGameId = _pendingSelectionGameId ?? _selected?.GameId;
+        var keepMixFirst = _mixFirstProfile?.GameId;
+        var keepMixSecond = _mixSecondProfile?.GameId;
         _pendingSelectionGameId = null;
 
         Profiles.Clear();
@@ -536,6 +668,17 @@ public sealed class ProfilesViewModel : PageViewModelBase
         {
             Profiles.Add(new ProfileItemViewModel(approved));
         }
+
+        _mixFirstProfile = keepMixFirst is null
+            ? null
+            : Profiles.FirstOrDefault(x => x.GameId == keepMixFirst);
+        _mixSecondProfile = keepMixSecond is null
+            ? null
+            : Profiles.FirstOrDefault(x => x.GameId == keepMixSecond);
+        OnPropertyChanged(nameof(MixFirstProfile));
+        OnPropertyChanged(nameof(MixSecondProfile));
+        OnPropertyChanged(nameof(MixWeightText));
+        OnPropertyChanged(nameof(CanMix));
 
         if (_isEditing)
         {
@@ -603,6 +746,7 @@ public sealed class ProfilesViewModel : PageViewModelBase
         OnPropertyChanged(nameof(CanExport));
         OnPropertyChanged(nameof(CanClone));
         OnPropertyChanged(nameof(CanRevertRevision));
+        OnPropertyChanged(nameof(CanMix));
 
         RefreshCommand.RaiseCanExecuteChanged();
         BeginEditCommand.RaiseCanExecuteChanged();
@@ -611,5 +755,6 @@ public sealed class ProfilesViewModel : PageViewModelBase
         ExportCommand.RaiseCanExecuteChanged();
         CloneCommand.RaiseCanExecuteChanged();
         RevertRevisionCommand.RaiseCanExecuteChanged();
+        MixCommand.RaiseCanExecuteChanged();
     }
 }

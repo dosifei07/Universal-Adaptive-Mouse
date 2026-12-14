@@ -59,6 +59,18 @@ public sealed class PilotDataImportException : InvalidOperationException
     }
 }
 
+/// <summary>
+/// Thrown when a file or document is larger than the importer will read. The
+/// limit protects the app from a runaway file before it is parsed or stored.
+/// </summary>
+public sealed class ImportLimitExceededException : IOException
+{
+    public ImportLimitExceededException(string message)
+        : base(message)
+    {
+    }
+}
+
 public sealed record ImportResult
 {
     public required ImportOutcome Outcome { get; init; }
@@ -106,16 +118,30 @@ public interface IImportService
 /// </summary>
 public sealed class ImportService : IImportService
 {
+    /// <summary>Largest canonical document the importer reads, in bytes.</summary>
+    public const long MaxFileBytes = 50L * 1024 * 1024;
+
+    /// <summary>Largest number of observations one document may carry.</summary>
+    public const int MaxObservations = 1_000_000;
+
     private readonly TrainingStoreFactory _storeFactory;
     private readonly IProviderAuthorizationStore _authorizations;
     private readonly IProviderImportPolicy _importPolicy;
     private readonly TimeProvider _timeProvider;
+    private readonly long _maxFileBytes;
+    private readonly int _maxObservations;
 
+    /// <summary>
+    /// The optional limits exist so tests can exercise the guards with tiny
+    /// inputs; the desktop and CLI always use the constants above.
+    /// </summary>
     public ImportService(
         TrainingStoreFactory storeFactory,
         IProviderAuthorizationStore? authorizationStore = null,
         TimeProvider? timeProvider = null,
-        IProviderImportPolicy? importPolicy = null)
+        IProviderImportPolicy? importPolicy = null,
+        long maxFileBytes = MaxFileBytes,
+        int maxObservations = MaxObservations)
     {
         _storeFactory = storeFactory
             ?? throw new ArgumentNullException(nameof(storeFactory));
@@ -123,6 +149,13 @@ public sealed class ImportService : IImportService
             CodeDefinedProviderAuthorizationStore.Instance;
         _importPolicy = importPolicy ?? DefaultProviderImportPolicy.Instance;
         _timeProvider = timeProvider ?? TimeProvider.System;
+
+        _maxFileBytes = maxFileBytes > 0
+            ? maxFileBytes
+            : throw new ArgumentOutOfRangeException(nameof(maxFileBytes));
+        _maxObservations = maxObservations > 0
+            ? maxObservations
+            : throw new ArgumentOutOfRangeException(nameof(maxObservations));
     }
 
     public async Task<ImportResult> ImportFileAsync(
@@ -130,6 +163,15 @@ public sealed class ImportService : IImportService
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+
+        var length = new FileInfo(filePath).Length;
+
+        if (length > _maxFileBytes)
+        {
+            throw new ImportLimitExceededException(
+                $"The import file is {length:N0} bytes, above the " +
+                $"{_maxFileBytes:N0}-byte limit. Nothing was stored.");
+        }
 
         var content = await File.ReadAllTextAsync(filePath, cancellationToken);
         return await ImportContentAsync(content, cancellationToken);
@@ -140,6 +182,15 @@ public sealed class ImportService : IImportService
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(content);
+
+        var byteCount = System.Text.Encoding.UTF8.GetByteCount(content);
+
+        if (byteCount > _maxFileBytes)
+        {
+            throw new ImportLimitExceededException(
+                $"The import content is {byteCount:N0} bytes, above the " +
+                $"{_maxFileBytes:N0}-byte limit. Nothing was stored.");
+        }
 
         var document = TrainingDocumentJson.Deserialize(content);
         return await ImportDocumentAsync(
@@ -155,6 +206,14 @@ public sealed class ImportService : IImportService
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentException.ThrowIfNullOrWhiteSpace(contentHash);
+
+        if (document.Observations.Count > _maxObservations)
+        {
+            throw new ImportLimitExceededException(
+                $"The document carries {document.Observations.Count:N0} " +
+                $"observations, above the {_maxObservations:N0} limit. " +
+                "Nothing was stored.");
+        }
 
         if (document.IsPilot)
         {

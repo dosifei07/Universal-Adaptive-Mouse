@@ -27,4 +27,11 @@ public sealed record UamApplicationOptions
     /// identity makes duplicates harmless.
     /// </summary>
     public bool WatchImports { get; init; } = true;
+
+    /// <summary>
+    /// Copy written beside the database before a different version of the app
+    /// opened it. Null when this start needed no copy, or when the app did not
+    /// ask for one (the CLI and the tests).
+    /// </summary>
+    public string? UpgradeBackupPath { get; init; }
 }

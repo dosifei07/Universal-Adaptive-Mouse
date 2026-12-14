@@ -13,10 +13,12 @@
                 <Grid ColumnDefinitions="150,*" ColumnSpacing="10">
                     <TextBlock Classes="muted" VerticalAlignment="Center" Text="Theme name" />
                     <TextBox x:Name="NameBox" Grid.Column="1"
+                             AutomationProperties.Name="Theme name"
                              PlaceholderText="My theme" TextChanged="OnFieldChanged" />
                 </Grid>
 
                 <CheckBox x:Name="DarkBox" Content="Dark palette"
+                          AutomationProperties.Name="Dark palette"
                           IsCheckedChanged="OnDarkChanged" />
 
                 <TextBlock Classes="section" Text="BRAND" Margin="0,4,0,0" />
@@ -46,6 +48,7 @@
                     <controls:ColorField x:Name="FldTextPrimary" Label="Primary text" />
                     <controls:ColorField x:Name="FldTextSecondary" Grid.Column="1" Label="Secondary text" />
                     <controls:ColorField x:Name="FldTextMuted" Grid.Row="1" Label="Muted text" />
+                    <controls:ColorField x:Name="FldInputLabel" Grid.Row="1" Grid.Column="1" Label="Input labels" />
                 </Grid>
 
                 <TextBlock Classes="section" Text="STATUS" Margin="0,4,0,0" />
@@ -98,6 +101,9 @@
                     </StackPanel>
                 </Border>
 
+                <TextBlock x:Name="ContrastText" Classes="warning" TextWrapping="Wrap"
+                           IsVisible="False" />
+
                 <TextBlock Classes="caption" TextWrapping="Wrap"
                            Text="Saving a new palette adds it to the theme picker. Built-in palettes never change; editing one creates a copy." />
 
@@ -108,6 +114,12 @@
                             Click="OnDelete" Margin="0,0,8,8" IsVisible="False" />
                     <Button Content="Reset fields" Classes="ghost"
                             Click="OnReset" Margin="0,0,8,8" />
+                    <Button Content="Export JSON..." Classes="ghost"
+                            Click="OnExport" Margin="0,0,8,8"
+                            ToolTip.Tip="Write this palette to a shareable JSON file" />
+                    <Button Content="Import JSON..." Classes="ghost"
+                            Click="OnImport" Margin="0,0,8,8"
+                            ToolTip.Tip="Load a palette from an exported JSON file" />
                 </WrapPanel>
 
                 <TextBlock x:Name="StatusText" Classes="success"

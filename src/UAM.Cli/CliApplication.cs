@@ -14,7 +14,12 @@ namespace UAM.Cli;
 
 internal static class CliApplication
 {
-    private const string DefaultDatabasePath = "uam.db";
+    /// <summary>
+    /// The same per-user default as the desktop app, with the legacy
+    /// working-directory fallback. An explicit --db always wins.
+    /// </summary>
+    private static string DefaultDatabasePath =>
+        UamDataPaths.ForCurrentUser().DatabasePath;
     private const string DefaultPlayerId = "player-001";
 
     private static readonly HashSet<string> AnalyzeFlags =

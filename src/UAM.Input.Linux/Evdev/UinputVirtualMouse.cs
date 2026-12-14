@@ -254,9 +254,10 @@ internal sealed class UinputVirtualMouse : IDisposable
 
     private static void Enable(int descriptor, nuint request, ushort code)
     {
-        var value = (int)code;
-
-        if (LinuxNative.IoctlInt(descriptor, request, ref value) < 0)
+        // UI_SET_*BIT take the code itself as the ioctl argument, not a
+        // pointer to it (unlike EVIOCGRAB). Passing a pointer here made the
+        // kernel read an address as the bit number and reject it with EINVAL.
+        if (LinuxNative.Ioctl(descriptor, request, (nint)code) < 0)
         {
             throw new InputTransformationUnavailableException(
                 "Cannot describe the virtual mouse: " +

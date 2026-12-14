@@ -1,8 +1,12 @@
+using System.Linq;
 using System;
+using System.IO;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using UAM.Desktop.Theming;
 
 namespace UAM.Desktop.Controls;
@@ -27,7 +31,7 @@ public partial class ThemeEditor : UserControl
             FldAccent, FldAccentHover, FldAccentSoft, FldAccentText,
             FldBackground, FldSurface, FldCard, FldCardHover, FldBorder,
             FldDivider, FldTableHeader,
-            FldTextPrimary, FldTextSecondary, FldTextMuted,
+            FldTextPrimary, FldTextSecondary, FldTextMuted, FldInputLabel,
             FldSuccess, FldWarning, FldDanger,
             FldHeatmapNoData, FldHeatmapInsufficient, FldHeatmapCentered,
             FldHeatmapOvershoot, FldHeatmapUndershoot
@@ -86,14 +90,16 @@ public partial class ThemeEditor : UserControl
         UpdatePreview();
     }
 
-    private void LoadFrom(UamTheme theme)
+    private void LoadFrom(UamTheme theme, bool asCopy = false)
     {
         _baseTheme = theme;
-        _editingId = theme.IsCustom ? theme.Id : string.Empty;
+        _editingId = asCopy || !theme.IsCustom ? string.Empty : theme.Id;
 
-        NameBox.Text = theme.IsCustom ? theme.Name : theme.Name + " copy";
+        NameBox.Text = asCopy
+            ? theme.Name
+            : theme.IsCustom ? theme.Name : theme.Name + " copy";
         DarkBox.IsChecked = theme.IsDark;
-        DeleteButton.IsVisible = theme.IsCustom;
+        DeleteButton.IsVisible = !asCopy && theme.IsCustom;
 
         FldAccent.Value = theme.Accent;
         FldAccentHover.Value = theme.AccentHover;
@@ -109,6 +115,9 @@ public partial class ThemeEditor : UserControl
         FldTextPrimary.Value = theme.TextPrimary;
         FldTextSecondary.Value = theme.TextSecondary;
         FldTextMuted.Value = theme.TextMuted;
+        FldInputLabel.Value = string.IsNullOrWhiteSpace(theme.InputLabel)
+            ? theme.TextMuted
+            : theme.InputLabel;
         FldSuccess.Value = theme.Success;
         FldWarning.Value = theme.Warning;
         FldDanger.Value = theme.Danger;
@@ -167,6 +176,109 @@ public partial class ThemeEditor : UserControl
         LoadFrom(ThemeService.Instance.Current);
     }
 
+    /// <summary>Writes the current draft to a file the user chooses.</summary>
+    private async void OnExport(object? sender, RoutedEventArgs e)
+    {
+        if (!TryBuildTheme(out var theme, out var error))
+        {
+            SetStatus(error, isError: true);
+            return;
+        }
+
+        try
+        {
+            if (TopLevel.GetTopLevel(this)?.StorageProvider is not { } storage)
+            {
+                SetStatus(
+                    "File dialogs are not available on this platform.",
+                    isError: true);
+                return;
+            }
+
+            var safeName = new string(theme.Name
+                .Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '-')
+                .ToArray());
+
+            var file = await storage.SaveFilePickerAsync(
+                new FilePickerSaveOptions
+                {
+                    Title = "Export UAM theme",
+                    SuggestedFileName = $"uam-theme-{safeName}.json",
+                    DefaultExtension = "json",
+                    FileTypeChoices =
+                    [
+                        new FilePickerFileType("UAM theme")
+                        {
+                            Patterns = ["*.json"]
+                        }
+                    ]
+                });
+
+            if (file?.TryGetLocalPath() is not { } path)
+            {
+                return;
+            }
+
+            await File.WriteAllTextAsync(path, ThemeTransfer.Serialize(theme));
+            SetStatus($"Exported the palette to {path}.", isError: false);
+        }
+        catch (Exception exception)
+        {
+            SetStatus($"Could not export the theme: {exception.Message}", isError: true);
+        }
+    }
+
+    /// <summary>
+    /// Loads an exported palette into the editor as a copy. The user still has
+    /// to save it, so an import can be inspected before it changes the app.
+    /// </summary>
+    private async void OnImport(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (TopLevel.GetTopLevel(this)?.StorageProvider is not { } storage)
+            {
+                SetStatus(
+                    "File dialogs are not available on this platform.",
+                    isError: true);
+                return;
+            }
+
+            var files = await storage.OpenFilePickerAsync(
+                new FilePickerOpenOptions
+                {
+                    Title = "Import a UAM theme",
+                    AllowMultiple = false,
+                    FileTypeFilter =
+                    [
+                        new FilePickerFileType("UAM theme")
+                        {
+                            Patterns = ["*.json"]
+                        }
+                    ]
+                });
+
+            if (files.Count == 0 ||
+                files[0].TryGetLocalPath() is not { } path)
+            {
+                return;
+            }
+
+            var json = await File.ReadAllTextAsync(path);
+            var theme = ThemeTransfer.Deserialize(json);
+
+            LoadFrom(theme, asCopy: true);
+            SetStatus(
+                $"Imported \"{theme.Name}\" from {path}. Review the colours, " +
+                "then save it as a new palette.",
+                isError: false);
+        }
+        catch (Exception exception)
+        {
+            SetStatus($"Could not import the theme: {exception.Message}", isError: true);
+        }
+    }
+
     private bool TryBuildTheme(out UamTheme theme, out string error)
     {
         theme = _baseTheme;
@@ -203,6 +315,7 @@ public partial class ThemeEditor : UserControl
             TextPrimary = FldTextPrimary.Value.Trim(),
             TextSecondary = FldTextSecondary.Value.Trim(),
             TextMuted = FldTextMuted.Value.Trim(),
+            InputLabel = FldInputLabel.Value.Trim(),
             Success = FldSuccess.Value.Trim(),
             Warning = FldWarning.Value.Trim(),
             Danger = FldDanger.Value.Trim(),
@@ -236,6 +349,20 @@ public partial class ThemeEditor : UserControl
         PreviewAccentText.Foreground = Brush(FldAccentText.Value);
         PreviewSuccessChip.Background = Brush(FldSuccess.Value);
         PreviewSuccess.Foreground = Brush(FldBackground.Value);
+
+        if (TryBuildTheme(out var draft, out _))
+        {
+            var issues = ThemeContrast.FindIssues(draft);
+            ContrastText.Text = issues.Count == 0
+                ? string.Empty
+                : "Low contrast (still allowed): " + string.Join("; ", issues);
+            ContrastText.IsVisible = issues.Count > 0;
+        }
+        else
+        {
+            ContrastText.Text = string.Empty;
+            ContrastText.IsVisible = false;
+        }
     }
 
     private void SetStatus(string? message, bool isError)

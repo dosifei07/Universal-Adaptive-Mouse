@@ -90,8 +90,38 @@ separate from domain records so database concerns cannot leak into the engine.
   `ImportCount`. Re-imports touch this row and never re-write observations.
 - The schema is created with `EnsureCreated`, then `InitializeAsync` applies
   additive `CREATE TABLE IF NOT EXISTS` statements so an existing v0.2 `uam.db`
-  opens and gains `ImportRecords`. Formal migrations are still a prerequisite for
-  public distribution.
+  opens and gains `ImportRecords`.
+
+### Data compatibility contract
+
+This is the migration contract in place of formal EF migrations. It covers local,
+single-user databases written by released builds.
+
+- **Supported range.** Every database written by v0.2 or later opens with the
+  current build. Opening only adds tables and columns; it never drops, renames or
+  rewrites a row. `VersionThreeDatabase_OpensAndReceivesAdditiveColumns` and
+  `LegacyObservationsWithoutExclusionColumn_KeepOldRowsAndAdmitATag` cover the
+  path.
+- **A release that needs a destructive change must ship a migration and a version
+  bump.** There is no down-migration: an older build refuses nothing but reads
+  only the columns it knows, so a downgrade is unsupported and undocumented.
+- **A copy is written before a different version opens the file.** `uam.db.version`
+  beside the database names the last build that opened it. On the first start of a
+  build with a different version, `DatabaseMaintenanceService.EnsureUpgradeBackup`
+  writes `uam-backup-before-<version>-<UTC>.db` beside the database before any
+  service opens it, then records the new version. Installs that predate the marker
+  get one copy labelled `before-previous`. A copy made before the very first
+  database exists is not made, because there is nothing to lose.
+- **Settings can export and restore.** *Export my data* writes a consistent copy
+  (SQLite `VACUUM INTO`) to a path the user chooses. *Restore from a file* checks
+  the candidate for readable pages (`PRAGMA integrity_check`) and for the six
+  tables the app reads before it replaces anything, keeps the replaced file as
+  `uam-backup-replaced-<UTC>.db`, drops the version marker so the next start
+  copies the restored file, and asks for a restart. A wrong restore is undone by
+  restoring the kept copy.
+- **A restore closes pooled connections first.** Microsoft.Data.Sqlite pools
+  connections, and their write-ahead logs belong to the old file, so the pool is
+  cleared and the sidecars are deleted before the replacement is copied in.
 
 ## Import pipeline and provider policy (v0.3)
 

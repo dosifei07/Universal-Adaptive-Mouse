@@ -130,28 +130,32 @@
 
                     <Grid ColumnDefinitions="160,*" RowDefinitions="Auto,Auto,Auto,Auto"
                           RowSpacing="8" ColumnSpacing="10">
-                        <TextBlock Grid.Row="0" Grid.Column="0" Classes="muted"
+                        <TextBlock Grid.Row="0" Grid.Column="0" Classes="inputLabel"
                                    VerticalAlignment="Center" Text="Boundary" />
                         <TextBox Grid.Row="0" Grid.Column="1"
+                                 AutomationProperties.Name="Transformation boundary"
                                  Text="{Binding TransformationBoundary, Mode=TwoWay}"
                                  PlaceholderText="Process or app name, for example notepad.exe or sober" />
-                        <TextBlock Grid.Row="1" Grid.Column="0" Classes="muted"
+                        <TextBlock Grid.Row="1" Grid.Column="0" Classes="inputLabel"
                                    VerticalAlignment="Center" Text="Horizontal gain" />
                         <TextBox Grid.Row="1" Grid.Column="1"
+                                 AutomationProperties.Name="Horizontal gain"
                                  Text="{Binding HorizontalGainText, Mode=TwoWay}" />
-                        <TextBlock Grid.Row="2" Grid.Column="0" Classes="muted"
+                        <TextBlock Grid.Row="2" Grid.Column="0" Classes="inputLabel"
                                    VerticalAlignment="Center" Text="Vertical gain" />
                         <TextBox Grid.Row="2" Grid.Column="1"
+                                 AutomationProperties.Name="Vertical gain"
                                  Text="{Binding VerticalGainText, Mode=TwoWay}" />
-                        <TextBlock Grid.Row="3" Grid.Column="0" Classes="muted"
+                        <TextBlock Grid.Row="3" Grid.Column="0" Classes="inputLabel"
                                    VerticalAlignment="Center" Text="Mode" />
                         <TextBlock Grid.Row="3" Grid.Column="1" VerticalAlignment="Center"
                                    Text="{Binding TransformationModeText}" />
                     </Grid>
 
                     <StackPanel Spacing="4">
-                        <TextBlock Classes="muted" Text="Gain mode" />
+                        <TextBlock Classes="inputLabel" Text="Gain mode" />
                         <ComboBox Width="380" HorizontalAlignment="Left"
+                                  AutomationProperties.Name="Gain mode"
                                   ItemsSource="{Binding GainModeOptions}"
                                   SelectedItem="{Binding SelectedGainModeOption, Mode=TwoWay}">
                             <ComboBox.ItemTemplate>
@@ -166,6 +170,7 @@
                         <TextBlock Classes="muted" TextWrapping="Wrap"
                                    Text="8-Sector blends the two nearest direction gains with a cosine curve. Both parts of a movement are scaled by one gain, so its angle stays the same and each diagonal can differ." />
                         <ComboBox Width="280" HorizontalAlignment="Left"
+                                  AutomationProperties.Name="Approved profile to load"
                                   PlaceholderText="Approved profile"
                                   ItemsSource="{Binding ApprovedProfiles}"
                                   SelectedItem="{Binding SelectedApprovedProfile, Mode=TwoWay}" />
@@ -288,8 +293,19 @@
                                 Click="OnBackupDatabase"
                                 IsEnabled="{Binding CanBackUpDatabase}" />
                     </WrapPanel>
+                    <WrapPanel>
+                        <Button Content="Export my data..." Classes="ghost" Margin="0,0,8,0"
+                                Click="OnExportData"
+                                IsEnabled="{Binding CanBackUpDatabase}" />
+                        <Button Content="Restore from a file..." Classes="ghost"
+                                Click="OnRestoreData"
+                                IsEnabled="{Binding CanRestoreDatabase}" />
+                    </WrapPanel>
                     <TextBlock Classes="caption" TextWrapping="Wrap"
-                               Text="A backup writes a timestamped copy beside the database. Pointing the app at a different database is a configuration change that takes effect on the next start." />
+                               Text="A backup writes a timestamped copy beside the database, and Export writes a copy where you choose. Restore replaces the database with a file you choose and keeps the file it replaced, so a wrong choice can be undone. Pointing the app at a different database is a configuration change that takes effect on the next start." />
+                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                               IsVisible="{Binding HasUpgradeBackup}"
+                               Text="{Binding UpgradeBackupMessage}" />
                     <TextBlock Classes="muted" TextWrapping="Wrap"
                                Text="Counts below come from the database. They are not cached or synthesized." />
                     <Button Content="Re-check database" Classes="ghost"

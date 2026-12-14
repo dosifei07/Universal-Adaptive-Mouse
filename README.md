@@ -99,7 +99,7 @@ Implemented through v0.3:
   sessions is larger than the session spread. Otherwise it shows as flat.
   `UAM.Cli progress` prints the same trend from the same database, as text or
   JSON.
-- 925 automated tests across five test projects, covering the engine,
+- 961 automated tests across five test projects, covering the engine,
 
 Deliberately not included yet:
 
@@ -109,50 +109,44 @@ Deliberately not included yet:
 - Automatic Aimlabs service integration (replay research and an explicit
   experimental import gate only).
 - Anti-cheat-sensitive game integrations.
-- Code signing (the v1.2.2 binaries are unsigned), auto-update, and macOS packages.
+- Code signing (the published binaries are unsigned), auto-update, and macOS packages.
 
 ---
 
-## Download and install (v1.2.2)
+<!-- release-artifacts:start -->
+## Download and install (v1.2.3)
 
-The v1.2.2 desktop binaries are published at
-**[github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.2](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.2)**:
+The v1.2.3 desktop binaries are published at
+**[github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.3](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.3)**:
 
 | Platform | Asset | Size |
 | --- | --- | --- |
-| Windows 10/11 x64 | `UAM-1.2.2-win-x64.exe` | 51 MB |
-| Linux x64 (Debian/Ubuntu/Kali) | `uam_1.2.2_amd64.deb` | 34 MB |
+| Windows 10/11 x64 | `UAM-1.2.3-win-x64.exe` | 51 MB |
+| Linux x64 (Debian/Ubuntu/Kali) | `uam_1.2.3_amd64.deb` | 34 MB |
 
-v1.2.2 is a small follow-up to v1.2.1. Saving a custom palette no longer
-closes the Settings theme editor, so the fields and the “Saved …” message stay
-in place. UAM is now also released under the MIT Licence, and the `.deb`
-installs the licence text as `/usr/share/doc/uam/copyright`. It includes
-everything from v1.2.1: editable custom themes with saved palettes, the
-seven-step first-run tour, and the interface audit fixes. See
-[`docs/release-notes.md`](docs/release-notes.md).
-
-Both are self-contained: the .NET 10 runtime is bundled, so no SDK is needed to
-run them. `SHA256SUMS.txt` ships beside them and checks out on the published
-files:
+`SHA256SUMS.txt` ships beside them and checks out on the published files:
 
 ```bash
-sha256sum -c SHA256SUMS.txt   # 893eabe0… UAM-1.2.2-win-x64.exe, c8655794… uam_1.2.2_amd64.deb
+sha256sum -c SHA256SUMS.txt   # 36f09ab6… UAM-1.2.3-win-x64.exe, 6fa1656d… uam_1.2.3_amd64.deb
 ```
+<!-- release-artifacts:end -->
 
 ### Windows
 
-Download `UAM-1.2.2-win-x64.exe` and run it. It is an unsigned single-file
-build, so SmartScreen shows a warning; there is no signing certificate to
-verify. The app uses relative paths for local state, so start it from a folder
-you can write to: `uam.db`, `uam-experimental.json`, `uam.themes.json`,
-`uam.tutorial.json` and `imports/` are created in the working directory (for a
-shortcut, its *Start in* folder), not in `%APPDATA%`.
+Download the Windows `.exe` and run it. It is an unsigned single-file build, so
+SmartScreen shows a warning; there is no signing certificate to verify. A fresh
+install keeps `uam.db`, `uam.db.version`, `uam-experimental.json`,
+`uam.themes.json`, `uam.tutorial.json` and `imports/` in
+`%LOCALAPPDATA%\UAM`. An existing install that already has `uam.db` (or another
+local state file) beside the executable keeps using that folder, so an upgrade
+does not move or split existing data. Set `UAM_DATA_DIR` to choose a folder
+explicitly.
 
 ### Linux (Debian/Ubuntu/Kali)
 
 ```bash
-sudo apt install ./uam_1.2.2_amd64.deb
-# or: sudo dpkg -i ./uam_1.2.2_amd64.deb
+sudo apt install ./uam_1.2.3_amd64.deb
+# or: sudo dpkg -i ./uam_1.2.3_amd64.deb
 
 uam                # or launch "Universal Adaptive Mouse" from the menu
 ```
@@ -161,22 +155,30 @@ The package installs `/opt/uam` (the self-contained app), a `/usr/bin/uam`
 launcher, `/usr/share/applications/uam.desktop`, a 256×256 hicolor icon and
 the licence text in `/usr/share/doc/uam/copyright`, and
 depends on `libc6 (>= 2.34)`, `libfontconfig1`, `libfreetype6`, `libx11-6`,
-`libice6`, `libsm6`, `libxrandr2`, `libxi6`, `libgl1` and `libglib2.0-0`. The
-launcher changes to your home directory first, so `uam.db`,
-`uam-experimental.json`, `uam.themes.json`, `uam.tutorial.json` and `imports/`
-are created in `$HOME`.
+`libice6`, `libsm6`, `libxrandr2`, `libxi6`, `libgl1` and `libglib2.0-0`.
+A fresh install keeps `uam.db`, `uam.db.version`, `uam-experimental.json`,
+`uam.themes.json`, `uam.tutorial.json` and `imports/` in
+`~/.local/share/UAM`; an existing install with local state in `$HOME` keeps
+using `$HOME`. Set `UAM_DATA_DIR` to override either. Uninstall with
+`sudo apt remove uam`; your data folder and its backups are left in place.
 
-Uninstall with `sudo apt remove uam`; `$HOME/uam.db` is left in place, so back
-it up first if you want to keep your sessions.
+Before a build with a new version opens your database, UAM writes a copy beside
+it, named `uam-backup-before-<version>-<date>.db`, and names that copy in
+**Settings → Local database**. Two actions there keep your data portable:
+**Export my data** writes a copy to a path you choose, and **Restore from a
+file** replaces the database with a copy you choose, keeping the file it
+replaced as `uam-backup-replaced-<date>.db`. A restore needs a restart to load.
+Uninstall with `sudo apt remove uam`; your database and its copies are left in
+place.
 
 ### What the packages do not include
 
 No macOS build is published. The binaries are **unsigned** and have no
 auto-update. The CLI (`UAM.Cli`) and the research tools (`UAM.Research`) are not
 packaged; build them from source as described below. Both artifacts were built
-from the `v1.2.2` tag; see
+from the `v1.2.3` tag; see
 [`docs/release-readiness.md`](docs/release-readiness.md) for what was verified
-and which release gates (database migration, CI) are still open.
+and which release gates (CI) are still open.
 
 ---
 
@@ -406,8 +408,8 @@ dotnet build
 dotnet test
 ```
 
-`dotnet test UAM.slnx` currently passes 925 tests: 89 in
-`UAM.AdaptiveEngine.Tests`, 24 in `UAM.Cli.Tests`, 607 in
+`dotnet test UAM.slnx` currently passes 961 tests: 89 in
+`UAM.AdaptiveEngine.Tests`, 24 in `UAM.Cli.Tests`, 643 in
 `UAM.Desktop.Tests`, 135 in `UAM.Research.Tests`, and 70 in
 `UAM.Input.Tests`. See [`docs/release-readiness.md`](docs/release-readiness.md)
 for the release review and its remaining open gates.

@@ -1,5 +1,45 @@
 # Release notes
 
+## v1.2.3 — Theme polish, profile mixing and import limits
+
+Released 2026-12-14.
+
+- The custom theme editor has a real colour picker: a saturation/value square
+  and a hue strip, both dragged with the mouse, beside the hex field. A new
+  input-label colour token styles the small field labels, the preview shows a
+  contrast warning when a text/background pair is below 4.5:1 (saving is still
+  allowed), and every edit still updates the live preview and `uam.themes.json`.
+- Themes can be transferred. **Export JSON…** writes the current draft as an
+  `uam-theme` version 1 envelope; **Import JSON…** loads a file into the editor
+  as an unsaved copy, so nothing changes until **Save and apply** is pressed.
+- Two approved profiles can be mixed. Game Profiles has a mixing card: pick two
+  profiles, set the share with a slider, name a new game id and save. Gains,
+  DPI and sensitivity are weighted, missing gains count as neutral 1.0, and the
+  mixed profile is stored as a manually edited approved profile. The target id
+  must differ from both sources.
+- Imports are bounded before anything is parsed or stored: 50 MiB per document
+  and 1,000,000 observations. A larger file fails with
+  `ImportLimitExceededException` (an `IOException`) and writes nothing.
+- Fixed the Linux transformation error *Cannot describe the virtual mouse:
+  Invalid argument (errno 22)*. The `UI_SET_*BIT` ioctls take a raw bit value,
+  unlike the pointer-taking `EVIOCGRAB`, and now pass it correctly, so the
+  virtual mouse probe succeeds.
+- New per-user data folder. A fresh install keeps `uam.db` and its state files
+  in `%LOCALAPPDATA%\UAM` on Windows or `~/.local/share/UAM` on Linux, and
+  `UAM_DATA_DIR` overrides both. An existing working-directory install keeps its
+  folder when it holds the marker files or an `imports/` folder.
+- Release automation. `.github/workflows/release.yml` restores, builds, tests
+  and runs `scripts/package.sh` on a tag or by hand, then publishes the assets.
+  `scripts/update-readme-artifacts.sh` writes the README download block from the
+  built checksums, so its numbers no longer go stale by hand.
+- The package icon is now a square 256×256 image; the earlier file was not
+  square and the desktop rescaled it unevenly.
+- Dependencies are pinned by per-project `packages.lock.json` files. New
+  architecture tests fail the build on a network reference, a missing lock file
+  or a deletion call outside the state-file owners. `docs/theming.md` and
+  `docs/security.md` document the theme tokens and the security properties.
+- Full suite: 961 tests (89 engine, 24 CLI, 643 desktop, 135 research, 70 input).
+
 ## v1.2.2 — Licence file and theme editor save fix
 
 Released 2026-12-13.

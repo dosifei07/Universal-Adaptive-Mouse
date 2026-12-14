@@ -46,4 +46,106 @@ public sealed class ArchitectureTests
 
         Assert.Equal(7, pageTypes.Count);
     }
+
+    [Fact]
+    public void ApplicationAssemblies_DoNotReferenceANetworkClient()
+    {
+        var assemblies = new[]
+        {
+            typeof(MainViewModel).Assembly,
+            typeof(UAM.Application.ImportService).Assembly,
+            typeof(UAM.Core.AppVersion).Assembly,
+            typeof(UAM.Data.TrainingStore).Assembly
+        };
+
+        foreach (var assembly in assemblies)
+        {
+            var references = assembly.GetReferencedAssemblies()
+                .Select(x => x.Name ?? string.Empty)
+                .ToList();
+
+            Assert.DoesNotContain(
+                references,
+                name => name is "System.Net.Http" or
+                    "System.Net.Sockets" or
+                    "System.Net.WebSockets" or
+                    "System.Net.WebSockets.Client");
+        }
+    }
+
+    [Fact]
+    public void PackageVersionsArePinnedByLockFiles()
+    {
+        var root = FindRepositoryRoot();
+        var projects = Directory.GetFiles(root, "*.csproj", SearchOption.AllDirectories)
+            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}") &&
+                           !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}"))
+            .ToList();
+
+        Assert.NotEmpty(projects);
+
+        foreach (var project in projects)
+        {
+            if (!File.ReadAllText(project).Contains("PackageReference", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var lockPath = Path.Combine(
+                Path.GetDirectoryName(project)!,
+                "packages.lock.json");
+
+            Assert.True(File.Exists(lockPath), $"Missing lock file for {project}");
+        }
+    }
+
+    [Fact]
+    public void SourceDeletesOnlyItsOwnStateFiles()
+    {
+        // UAM writes local state beside the database and must never delete a
+        // file the user brought in. That holds while every deletion call sits
+        // in one of the state-file owners listed here; an import, input or
+        // profile file that deletes anything fails this test.
+        var root = FindRepositoryRoot();
+        var allowed = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "src/UAM.Application/DatabaseMaintenanceService.cs",
+            "src/UAM.Desktop.Shared/Diagnostics/CrashReporter.cs",
+            "src/UAM.Desktop.ViewModels/TrayPreferences.cs",
+            "src/UAM.Desktop.ViewModels/TutorialPreferences.cs",
+            "src/UAM.Desktop/Theming/ThemePreferences.cs",
+            "src/UAM.Desktop/SingleInstanceGuard.cs"
+        };
+
+        var offenders = Directory
+            .GetFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
+            .Where(path =>
+            {
+                var text = File.ReadAllText(path);
+                return text.Contains("File.Delete(", StringComparison.Ordinal) ||
+                       text.Contains("Directory.Delete(", StringComparison.Ordinal);
+            })
+            .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
+            .Where(path => !allowed.Contains(path))
+            .ToList();
+
+        Assert.Empty(offenders);
+    }
+
+    private static string FindRepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+
+        while (directory is not null)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "UAM.slnx")))
+            {
+                return directory.FullName;
+            }
+
+            directory = directory.Parent;
+        }
+
+        throw new DirectoryNotFoundException("UAM.slnx was not found above the test output.");
+    }
 }

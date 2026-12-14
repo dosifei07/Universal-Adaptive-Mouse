@@ -30,6 +30,8 @@ public static class ThemeCatalog
             TextPrimary = "#12151C",
             TextSecondary = "#4A5261",
             TextMuted = "#737C8C",
+
+            InputLabel = "#737C8C",
             Success = "#067647",
             SuccessSoft = "#E6F6EE",
             Warning = "#B54708",
@@ -62,6 +64,8 @@ public static class ThemeCatalog
             TextPrimary = "#241C13",
             TextSecondary = "#5A4A3A",
             TextMuted = "#7C6A57",
+
+            InputLabel = "#7C6A57",
             Success = "#0F7B4F",
             SuccessSoft = "#E4F4EB",
             Warning = "#9A5B00",
@@ -94,6 +98,8 @@ public static class ThemeCatalog
             TextPrimary = "#0E1B22",
             TextSecondary = "#475A66",
             TextMuted = "#6C7F8B",
+
+            InputLabel = "#6C7F8B",
             Success = "#0E7C5A",
             SuccessSoft = "#E0F4EE",
             Warning = "#9A6700",
@@ -126,6 +132,8 @@ public static class ThemeCatalog
             TextPrimary = "#E8EDF5",
             TextSecondary = "#A6B2C4",
             TextMuted = "#7C899C",
+
+            InputLabel = "#7C899C",
             Success = "#4ADE80",
             SuccessSoft = "#14311F",
             Warning = "#FBBF24",
@@ -158,6 +166,8 @@ public static class ThemeCatalog
             TextPrimary = "#EDEDF0",
             TextSecondary = "#ADADB8",
             TextMuted = "#7E7E8A",
+
+            InputLabel = "#7E7E8A",
             Success = "#6EE7B7",
             SuccessSoft = "#0F2B22",
             Warning = "#FCD34D",
@@ -190,6 +200,8 @@ public static class ThemeCatalog
             TextPrimary = "#E9ECF7",
             TextSecondary = "#A9B0C8",
             TextMuted = "#7B829C",
+
+            InputLabel = "#7B829C",
             Success = "#34D399",
             SuccessSoft = "#10322A",
             Warning = "#FBBF24",

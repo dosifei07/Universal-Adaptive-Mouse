@@ -30,17 +30,22 @@ public partial class App : Avalonia.Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            // A fresh install uses the per-user data folder; an existing
+            // working-directory install is kept where it is. Resolve once so
+            // themes, the tutorial flag and the database all sit together.
+            var dataOptions = UAM.Application.UamDataPaths.ForCurrentUser();
+
             // The palette must be in place before the first window is built so
             // the shell never flashes the design-time default colours. Saved
             // custom palettes load from beside the local database.
-            ThemeService.Instance.Initialize(
-                UAM.Application.UamApplicationOptions.DefaultDatabasePath);
+            ThemeService.Instance.Initialize(dataOptions.DatabasePath);
             ThemeService.Instance.Apply(ThemeService.Instance.Current);
 
             _desktop = desktop;
             _tutorialPreferences = TutorialPreferences.ForDatabase(
-                UAM.Application.UamApplicationOptions.DefaultDatabasePath);
-            _composition = AppComposition.Create();
+                dataOptions.DatabasePath);
+            _composition = AppComposition.Create(
+                PreserveDataFromPreviousVersion(dataOptions));
             _mainWindow = new MainWindow
             {
                 DataContext = _composition.Main,
@@ -100,6 +105,38 @@ public partial class App : Avalonia.Application
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    /// <summary>
+    /// Copies the local database before this build opens a file that another
+    /// version wrote, so an upgrade cannot cost a user their sessions. A
+    /// failure here must never stop the app: it is reported to the trace log
+    /// and the start continues.
+    /// </summary>
+    private static UAM.Application.UamApplicationOptions
+        PreserveDataFromPreviousVersion(
+            UAM.Application.UamApplicationOptions options)
+    {
+        var version = UAM.Core.AppVersion.Of(
+            typeof(UAM.Application.UamApplicationOptions).Assembly);
+
+        try
+        {
+            var backup = new UAM.Application.DatabaseMaintenanceService(options)
+                .EnsureUpgradeBackup(version);
+
+            return backup is null
+                ? options
+                : options with { UpgradeBackupPath = backup };
+        }
+        catch (Exception exception)
+        {
+            UamTrace.Write(
+                "Could not copy the local database before the upgrade: " +
+                exception.Message);
+
+            return options;
+        }
     }
 
     /// <summary>Opens the getting-started tour over the shell.</summary>

@@ -271,6 +271,64 @@ internal sealed class FakeProfileService : IProfileService
         return Task.FromResult(cloned);
     }
 
+    public List<(string First, string Second, double Weight, string Target)> MixCalls { get; } = [];
+
+    public Exception? MixFailure { get; set; }
+
+    public Task<ApprovedProfile> MixProfilesAsync(
+        string firstGameId,
+        string secondGameId,
+        double firstWeight,
+        string newGameId,
+        CancellationToken cancellationToken = default)
+    {
+        MixCalls.Add((firstGameId, secondGameId, firstWeight, newGameId));
+
+        if (MixFailure is not null)
+        {
+            return Task.FromException<ApprovedProfile>(MixFailure);
+        }
+
+        var first = Items.FirstOrDefault(x => x.GameId == firstGameId)
+            ?? throw new InvalidOperationException(firstGameId);
+        var second = Items.FirstOrDefault(x => x.GameId == secondGameId)
+            ?? throw new InvalidOperationException(secondGameId);
+        var secondWeight = 1 - firstWeight;
+
+        var mixed = new ApprovedProfile
+        {
+            Id = "prf_mix_" + MixCalls.Count,
+            GameId = newGameId,
+            RecommendationId = string.Empty,
+            Profile = first.Profile with
+            {
+                GameId = newGameId,
+                Dpi = first.Profile.Dpi * firstWeight + second.Profile.Dpi * secondWeight,
+                InGameSensitivity =
+                    first.Profile.InGameSensitivity * firstWeight +
+                    second.Profile.InGameSensitivity * secondWeight,
+                DirectionalGains = first.Profile.DirectionalGains.ToDictionary(
+                    pair => pair.Key,
+                    pair => pair.Value * firstWeight +
+                        (second.Profile.DirectionalGains.TryGetValue(pair.Key, out var value)
+                            ? value
+                            : 1.0) * secondWeight),
+                SpeedGains = first.Profile.SpeedGains.ToDictionary(
+                    pair => pair.Key,
+                    pair => pair.Value * firstWeight +
+                        (second.Profile.SpeedGains.TryGetValue(pair.Key, out var value)
+                            ? value
+                            : 1.0) * secondWeight)
+            },
+            ApprovedAtUtc = Samples.Now.AddMinutes(MixCalls.Count),
+            IsManuallyEdited = true,
+            GainBasis = ApprovedGainBasis.Custom
+        };
+
+        Items.Add(mixed);
+        return Task.FromResult(mixed);
+    }
+
     public Task<string> ExportAsync(
         string gameId,
         string destinationPath,

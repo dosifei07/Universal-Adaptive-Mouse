@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using UAM.Application;
 using UAM.Core.Models;
 using UAM.Core.Serialization;
 using UAM.Data;
@@ -43,7 +44,12 @@ public static class ResearchApplication
     /// </summary>
     public const string ExportCaptureMethod = "research-export";
 
-    private const string DefaultDatabasePath = "uam.db";
+    /// <summary>
+    /// The same per-user default as the desktop app, with the legacy
+    /// working-directory fallback. An explicit --db always wins.
+    /// </summary>
+    private static string DefaultDatabasePath =>
+        UamDataPaths.ForCurrentUser().DatabasePath;
 
     private static readonly HashSet<string> ExportFlags = ["help"];
 

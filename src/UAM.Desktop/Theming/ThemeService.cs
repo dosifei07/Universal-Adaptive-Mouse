@@ -212,6 +212,12 @@ public sealed class ThemeService
         Set(application, "TextPrimaryBrush", theme.TextPrimary);
         Set(application, "TextSecondaryBrush", theme.TextSecondary);
         Set(application, "TextMutedBrush", theme.TextMuted);
+        Set(
+            application,
+            "InputLabelBrush",
+            string.IsNullOrWhiteSpace(theme.InputLabel)
+                ? theme.TextMuted
+                : theme.InputLabel);
 
         Set(application, "SuccessBrush", theme.Success);
         Set(application, "SuccessSoftBrush", theme.SuccessSoft);

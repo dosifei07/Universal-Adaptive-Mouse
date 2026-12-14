@@ -215,6 +215,24 @@ public sealed class SettingsViewModel : PageViewModelBase
     /// <summary>True when a backup can be written from this build.</summary>
     public bool CanBackUpDatabase => _maintenance is not null;
 
+    /// <summary>True when a backup file can be restored in this build.</summary>
+    public bool CanRestoreDatabase => _maintenance is not null;
+
+    /// <summary>
+    /// The copy UAM wrote before this version opened the database. Empty when
+    /// this start needed no copy, for example on a first install.
+    /// </summary>
+    public string UpgradeBackupPath => _options.UpgradeBackupPath ?? string.Empty;
+
+    public bool HasUpgradeBackup =>
+        !string.IsNullOrWhiteSpace(_options.UpgradeBackupPath);
+
+    /// <summary>Names the upgrade copy, so the user knows where their data is.</summary>
+    public string UpgradeBackupMessage => HasUpgradeBackup
+        ? "UAM copied your data before this version opened it: " +
+          UpgradeBackupPath
+        : string.Empty;
+
     /// <summary>Result of the last maintenance action on this page.</summary>
     public string StatusMessage
     {
@@ -252,6 +270,61 @@ public sealed class SettingsViewModel : PageViewModelBase
         {
             var path = await _maintenance.BackupAsync(destination, cancellationToken);
             StatusMessage = $"Backed up the local database to {path}.";
+        });
+    }
+
+    /// <summary>
+    /// Writes a copy of the local database to a path the user chose, so the
+    /// data can be kept outside the app folder. It is a copy, never a move.
+    /// </summary>
+    public async Task ExportDataAsync(
+        string destinationPath,
+        CancellationToken cancellationToken = default)
+    {
+        if (_maintenance is null)
+        {
+            ReportActionFailure("Data export is not configured in this build.");
+            return;
+        }
+
+        await RunSafeAsync(async () =>
+        {
+            var path = await _maintenance.BackupAsync(
+                destinationPath,
+                cancellationToken);
+
+            StatusMessage =
+                $"Exported your data to {path}. The local database is unchanged.";
+        });
+    }
+
+    /// <summary>
+    /// Replaces the local database with a file the user chose. The file that is
+    /// replaced is kept, so a wrong choice can be undone, and the restored data
+    /// loads at the next start.
+    /// </summary>
+    public async Task RestoreDataAsync(
+        string sourcePath,
+        CancellationToken cancellationToken = default)
+    {
+        if (_maintenance is null)
+        {
+            ReportActionFailure("Restore is not configured in this build.");
+            return;
+        }
+
+        await RunSafeAsync(async () =>
+        {
+            var result = await _maintenance.RestoreAsync(
+                sourcePath,
+                cancellationToken);
+
+            StatusMessage = result.ReplacedCopyPath is { Length: > 0 } kept
+                ? $"Restored your data from {result.RestoredFrom}. The data " +
+                  $"it replaced is kept as {kept}. Restart UAM to load the " +
+                  "restored data."
+                : $"Restored your data from {result.RestoredFrom}. Restart " +
+                  "UAM to load the restored data.";
         });
     }
 

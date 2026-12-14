@@ -32,6 +32,7 @@
         <SolidColorBrush x:Key="TextPrimaryBrush" Color="#12151C" />
         <SolidColorBrush x:Key="TextSecondaryBrush" Color="#4A5261" />
         <SolidColorBrush x:Key="TextMutedBrush" Color="#737C8C" />
+        <SolidColorBrush x:Key="InputLabelBrush" Color="#737C8C" />
 
         <SolidColorBrush x:Key="SuccessBrush" Color="#067647" />
         <SolidColorBrush x:Key="SuccessSoftBrush" Color="#E6F6EE" />
@@ -81,6 +82,10 @@
         <Style Selector="TextBlock.caption">
             <Setter Property="FontSize" Value="11" />
             <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+        </Style>
+
+        <Style Selector="TextBlock.inputLabel">
+            <Setter Property="Foreground" Value="{DynamicResource InputLabelBrush}" />
         </Style>
 
         <Style Selector="TextBlock.metric">

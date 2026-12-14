@@ -201,6 +201,61 @@
                 </Border>
             </Grid>
 
+            <Border Classes="card" IsVisible="{Binding !IsEmpty}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Mix two profiles" FontSize="17" FontWeight="SemiBold" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="Blend two approved profiles into a new one. The slider sets how much of each profile goes into the result; the two originals are never changed." />
+
+                    <Grid ColumnDefinitions="180,*,180,*" RowDefinitions="Auto,Auto,Auto"
+                          ColumnSpacing="10" RowSpacing="8">
+                        <TextBlock Grid.Row="0" Grid.Column="0" Classes="inputLabel"
+                                   VerticalAlignment="Center" Text="First profile" />
+                        <ComboBox Grid.Row="0" Grid.Column="1"
+                                  AutomationProperties.Name="First profile to mix"
+                                  ItemsSource="{Binding Profiles}"
+                                  SelectedItem="{Binding MixFirstProfile, Mode=TwoWay}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding GameId}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <TextBlock Grid.Row="0" Grid.Column="2" Classes="inputLabel"
+                                   VerticalAlignment="Center" Margin="14,0,0,0" Text="Second profile" />
+                        <ComboBox Grid.Row="0" Grid.Column="3"
+                                  AutomationProperties.Name="Second profile to mix"
+                                  ItemsSource="{Binding Profiles}"
+                                  SelectedItem="{Binding MixSecondProfile, Mode=TwoWay}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding GameId}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+
+                        <TextBlock Grid.Row="1" Grid.Column="0" Classes="inputLabel"
+                                   VerticalAlignment="Center" Text="Balance" />
+                        <Slider Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3"
+                                AutomationProperties.Name="Mix balance"
+                                AutomationProperties.HelpText="0 uses only the second profile; 1 uses only the first"
+                                Minimum="0" Maximum="1"
+                                Value="{Binding MixWeight, Mode=TwoWay}" />
+                    </Grid>
+
+                    <TextBlock Classes="caption" Text="{Binding MixWeightText}" />
+
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <TextBox Text="{Binding MixTargetGameId, Mode=TwoWay}"
+                                 AutomationProperties.Name="New game id for the mixed profile"
+                                 PlaceholderText="New game id, for example valorant-mixed" />
+                        <Button Grid.Column="1" Content="Mix profiles" Classes="primary"
+                                Command="{Binding MixCommand}"
+                                IsEnabled="{Binding CanMix}" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
             <TextBlock Text="{Binding ErrorMessage}" Classes="error"
                        IsVisible="{Binding HasError}" TextWrapping="Wrap" />
         </StackPanel>

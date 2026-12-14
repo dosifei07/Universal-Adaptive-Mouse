@@ -40,6 +40,20 @@ public interface IProfileService
         string newGameId,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Blends two approved profiles into one saved profile. <paramref
+    /// name="firstWeight"/> is the share of the first profile (0..1); every
+    /// gain and the DPI/sensitivity values are weighted the same way. A gain
+    /// that only one profile carries contributes its neutral value (1.0) from
+    /// the other side, so the blend never invents a bias.
+    /// </summary>
+    Task<ApprovedProfile> MixProfilesAsync(
+        string firstGameId,
+        string secondGameId,
+        double firstWeight,
+        string newGameId,
+        CancellationToken cancellationToken = default);
+
     Task<string> ExportAsync(
         string gameId,
         string destinationPath,
@@ -225,6 +239,128 @@ public sealed class ProfileService : IProfileService
         await store.SaveApprovedProfileAsync(cloned, cancellationToken);
 
         return cloned;
+    }
+
+    public async Task<ApprovedProfile> MixProfilesAsync(
+        string firstGameId,
+        string secondGameId,
+        double firstWeight,
+        string newGameId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(firstGameId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(secondGameId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(newGameId);
+
+        if (!double.IsFinite(firstWeight) || firstWeight < 0 || firstWeight > 1)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(firstWeight),
+                firstWeight,
+                "The first profile's weight must be between 0 and 1.");
+        }
+
+        var firstId = firstGameId.Trim();
+        var secondId = secondGameId.Trim();
+        var target = newGameId.Trim();
+
+        if (string.Equals(firstId, secondId, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException(
+                "Mixing needs two different profiles.",
+                nameof(secondGameId));
+        }
+
+        if (string.Equals(firstId, target, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(secondId, target, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException(
+                "The mixed profile needs a game id that differs from both " +
+                "profiles it is made from, so neither source is replaced.",
+                nameof(newGameId));
+        }
+
+        await using var store = await _storeFactory.CreateAsync(cancellationToken);
+
+        var first = await store.GetApprovedProfileAsync(firstId, cancellationToken)
+            ?? throw new InvalidOperationException(
+                $"No approved profile exists for '{firstId}'.");
+        var second = await store.GetApprovedProfileAsync(secondId, cancellationToken)
+            ?? throw new InvalidOperationException(
+                $"No approved profile exists for '{secondId}'.");
+
+        var secondWeight = 1.0 - firstWeight;
+        var now = DateTime.UtcNow;
+
+        static double Blend(
+            IReadOnlyDictionary<int, double> a,
+            IReadOnlyDictionary<int, double> b,
+            int key,
+            double aWeight,
+            double bWeight)
+        {
+            return (a.TryGetValue(key, out var av) ? av : 1.0) * aWeight +
+                   (b.TryGetValue(key, out var bv) ? bv : 1.0) * bWeight;
+        }
+
+        static double BlendBand(
+            IReadOnlyDictionary<SpeedBand, double> a,
+            IReadOnlyDictionary<SpeedBand, double> b,
+            SpeedBand key,
+            double aWeight,
+            double bWeight)
+        {
+            return (a.TryGetValue(key, out var av) ? av : 1.0) * aWeight +
+                   (b.TryGetValue(key, out var bv) ? bv : 1.0) * bWeight;
+        }
+
+        var directionalKeys = first.Profile.DirectionalGains.Keys
+            .Union(second.Profile.DirectionalGains.Keys)
+            .OrderBy(x => x)
+            .ToList();
+        var speedKeys = first.Profile.SpeedGains.Keys
+            .Union(second.Profile.SpeedGains.Keys)
+            .OrderBy(x => (int)x)
+            .ToList();
+
+        var mixed = new ApprovedProfile
+        {
+            Id = $"prf_{Guid.NewGuid():N}",
+            GameId = target,
+            RecommendationId = string.Empty,
+            Profile = new GameProfile
+            {
+                GameId = target,
+                Dpi = first.Profile.Dpi * firstWeight + second.Profile.Dpi * secondWeight,
+                InGameSensitivity =
+                    first.Profile.InGameSensitivity * firstWeight +
+                    second.Profile.InGameSensitivity * secondWeight,
+                DirectionalGains = directionalKeys.ToDictionary(
+                    key => key,
+                    key => Blend(
+                        first.Profile.DirectionalGains,
+                        second.Profile.DirectionalGains,
+                        key,
+                        firstWeight,
+                        secondWeight)),
+                SpeedGains = speedKeys.ToDictionary(
+                    key => key,
+                    key => BlendBand(
+                        first.Profile.SpeedGains,
+                        second.Profile.SpeedGains,
+                        key,
+                        firstWeight,
+                        secondWeight)),
+                UpdatedAtUtc = now
+            },
+            ApprovedBy = _options.ApprovedBy,
+            ApprovedAtUtc = now,
+            IsManuallyEdited = true,
+            GainBasis = ApprovedGainBasis.Custom
+        };
+
+        await store.SaveApprovedProfileAsync(mixed, cancellationToken);
+        return mixed;
     }
 
     public async Task<string> ExportAsync(

@@ -443,4 +443,68 @@ public sealed class ProfilesViewModelTests
         Assert.Empty(service.RestoreCalls);
         Assert.False(vm.RevertRevisionCommand.CanExecute(null));
     }
+
+    // ---- Mixing -------------------------------------------------------
+
+    [Fact]
+    public async Task Mix_IsUnavailableUntilTwoDifferentProfilesAndATargetAreChosen()
+    {
+        var (vm, _) = Create(
+            Samples.Approved("p1", "valorant"),
+            Samples.Approved("p2", "cs2", minutesAgo: 10));
+        await vm.RefreshAsync();
+
+        Assert.False(vm.CanMix);
+
+        vm.MixFirstProfile = vm.Profiles.Single(x => x.GameId == "valorant");
+        vm.MixSecondProfile = vm.MixFirstProfile;
+        Assert.False(vm.CanMix);
+
+        vm.MixSecondProfile = vm.Profiles.Single(x => x.GameId == "cs2");
+        vm.MixTargetGameId = "cs2";
+        Assert.False(vm.CanMix);
+
+        vm.MixTargetGameId = "valorant-mixed";
+        Assert.True(vm.CanMix);
+    }
+
+    [Fact]
+    public async Task Mix_UsesTheServiceAndSelectsTheNewProfile()
+    {
+        var (vm, service) = Create(
+            Samples.Approved("p1", "valorant", sector0Gain: 1.0),
+            Samples.Approved("p2", "cs2", minutesAgo: 10, sector0Gain: 0.8));
+        await vm.RefreshAsync();
+        vm.MixFirstProfile = vm.Profiles.Single(x => x.GameId == "valorant");
+        vm.MixSecondProfile = vm.Profiles.Single(x => x.GameId == "cs2");
+        vm.MixWeight = 0.25;
+        vm.MixTargetGameId = "valorant-mixed";
+
+        await vm.MixProfilesAsync();
+
+        var call = Assert.Single(service.MixCalls);
+        Assert.Equal(("valorant", "cs2", 0.25, "valorant-mixed"), call);
+        Assert.Equal(string.Empty, vm.MixTargetGameId);
+        Assert.Equal("valorant-mixed", vm.SelectedProfile?.GameId);
+        Assert.Contains("Mixed", vm.StatusMessage);
+        Assert.Equal(0.85, vm.SelectedProfile!.Profile.DirectionalGains[0], 6);
+    }
+
+    [Fact]
+    public async Task Mix_Failure_IsReportedWithoutASuccessMessage()
+    {
+        var (vm, service) = Create(
+            Samples.Approved("p1", "valorant"),
+            Samples.Approved("p2", "cs2", minutesAgo: 10));
+        service.MixFailure = new IOException("db unreadable");
+        await vm.RefreshAsync();
+        vm.MixFirstProfile = vm.Profiles.Single(x => x.GameId == "valorant");
+        vm.MixSecondProfile = vm.Profiles.Single(x => x.GameId == "cs2");
+        vm.MixTargetGameId = "mixed";
+
+        await vm.MixProfilesAsync();
+
+        Assert.Equal("db unreadable", vm.ErrorMessage);
+        Assert.False(vm.HasStatusMessage);
+    }
 }

@@ -300,6 +300,78 @@ public sealed class ProfileExportAndRevisionTests : IDisposable
             () => Service.CloneProfileAsync("cs2", "cs2-casual"));
     }
 
+    // ---- Mix ------------------------------------------------------------
+
+    [Fact]
+    public async Task Mix_BlendsGainsByWeightIntoANewProfile()
+    {
+        await SeedAsync(
+            Approved("prf_a", "valorant", 0.90, 1.20, 0),
+            Approved("prf_b", "cs2", 0.70, 0.80, 1));
+
+        var mixed = await Service.MixProfilesAsync(
+            "valorant",
+            "cs2",
+            0.25,
+            "valorant-mixed");
+
+        Assert.Equal("valorant-mixed", mixed.GameId);
+        Assert.True(mixed.IsManuallyEdited);
+        Assert.Equal(ApprovedGainBasis.Custom, mixed.GainBasis);
+
+        // 25% of the first profile and 75% of the second.
+        Assert.Equal(0.90 * 0.25 + 0.70 * 0.75, mixed.Profile.DirectionalGains[0], 6);
+        Assert.Equal(1.20 * 0.25 + 0.80 * 0.75, mixed.Profile.DirectionalGains[1], 6);
+        Assert.Equal(1.00, mixed.Profile.DirectionalGains[2], 6);
+
+        var saved = await Service.GetProfileAsync("valorant-mixed");
+        Assert.Equal(mixed.Id, saved?.Id);
+
+        // The two sources are untouched.
+        Assert.Equal(0.90, (await Service.GetProfileAsync("valorant"))?.Profile.DirectionalGains[0]);
+        Assert.Equal(0.70, (await Service.GetProfileAsync("cs2"))?.Profile.DirectionalGains[0]);
+    }
+
+    [Fact]
+    public async Task Mix_EndpointsReproduceTheChosenProfile()
+    {
+        await SeedAsync(
+            Approved("prf_a", "valorant", 0.90, 1.20, 0),
+            Approved("prf_b", "cs2", 0.70, 0.80, 1));
+
+        var allFirst = await Service.MixProfilesAsync("valorant", "cs2", 1, "all-first");
+        var allSecond = await Service.MixProfilesAsync("valorant", "cs2", 0, "all-second");
+
+        Assert.Equal(0.90, allFirst.Profile.DirectionalGains[0], 6);
+        Assert.Equal(1.20, allFirst.Profile.DirectionalGains[1], 6);
+        Assert.Equal(0.70, allSecond.Profile.DirectionalGains[0], 6);
+        Assert.Equal(0.80, allSecond.Profile.DirectionalGains[1], 6);
+    }
+
+    [Fact]
+    public async Task Mix_RejectsAnInvalidWeightOrDuplicateTarget()
+    {
+        await SeedAsync(
+            Approved("prf_a", "valorant", 0.90, 1.20, 0),
+            Approved("prf_b", "cs2", 0.70, 0.80, 1));
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            () => Service.MixProfilesAsync("valorant", "cs2", 1.5, "target"));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Service.MixProfilesAsync("valorant", "cs2", 0.5, "valorant"));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => Service.MixProfilesAsync("valorant", "VALORANT", 0.5, "target"));
+    }
+
+    [Fact]
+    public async Task Mix_NeedsBothApprovedSources()
+    {
+        await SeedAsync(Approved("prf_a", "valorant", 0.90, 1.20, 0));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => Service.MixProfilesAsync("valorant", "cs2", 0.5, "mixed"));
+    }
+
     public void Dispose()
     {
         try

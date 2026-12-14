@@ -688,6 +688,14 @@ public sealed class SettingsTransformationTests : IDisposable
             string newGameId,
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
+
+        public Task<ApprovedProfile> MixProfilesAsync(
+            string firstGameId,
+            string secondGameId,
+            double firstWeight,
+            string newGameId,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
     }
 
     private sealed class FakeAdapter(bool available) : IInputTransformationAdapter

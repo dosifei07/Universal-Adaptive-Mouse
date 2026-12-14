@@ -60,6 +60,14 @@ public sealed record UamTheme
 
     public required string TextMuted { get; init; }
 
+    /// <summary>
+    /// Colour of the labels that sit next to inputs and colour fields. Kept
+    /// separate from the general muted text so a user can make form labels
+    /// stand out without changing every caption in the app. Older custom
+    /// palettes that predate this token fall back to <see cref="TextMuted"/>.
+    /// </summary>
+    public string InputLabel { get; init; } = string.Empty;
+
     public required string Success { get; init; }
 
     public required string SuccessSoft { get; init; }
@@ -116,6 +124,11 @@ public sealed record UamTheme
         yield return TextPrimary;
         yield return TextSecondary;
         yield return TextMuted;
+        if (!string.IsNullOrWhiteSpace(InputLabel))
+        {
+            yield return InputLabel;
+        }
+
         yield return Success;
         yield return SuccessSoft;
         yield return Warning;
