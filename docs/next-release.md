@@ -1,6 +1,6 @@
 # What the next release needs
 
-This page lists the work that v1.2.3 leaves open and the reason it matters. It is
+This page lists the work that v1.2.4 leaves open and the reason it matters. It is
 a plan, not a record of done work: nothing here is implemented unless the item
 says so. Read [`release-readiness.md`](release-readiness.md) for the state of the
 published build and [`architecture.md`](architecture.md) for how the current code
@@ -49,7 +49,7 @@ a copy of the previous release's `uam.db` open with no lost rows.
 ## 2. Code signing and update story
 
 **Today:** both artifacts are unsigned. Windows shows a SmartScreen warning for
-`UAM-1.2.3-win-x64.exe`, and there is no update check and no auto-update. The
+`UAM-1.2.4-win-x64.exe`, and there is no update check and no auto-update. The
 `.deb` is also unsigned; it installs because `dpkg` does not require a signature
 for a local file.
 
@@ -89,7 +89,7 @@ in both workflows. These are the current majors; the inputs used
 
 1. Commit the bump and let `build.yml` run on `main` to prove both jobs on the
    new runtimes.
-2. Run `release.yml` end-to-end with `workflow_dispatch` on tag `v1.2.3`, and
+2. Run `release.yml` end-to-end with `workflow_dispatch` on tag `v1.2.4`, and
    compare its artifacts with the published ones. If the CI build differs from
    the local build, publish the CI artifacts and regenerate the README block with
    `scripts/update-readme-artifacts.sh` from those files. The point is that the

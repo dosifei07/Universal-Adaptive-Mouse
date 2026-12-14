@@ -114,20 +114,20 @@ Deliberately not included yet:
 ---
 
 <!-- release-artifacts:start -->
-## Download and install (v1.2.3)
+## Download and install (v1.2.4)
 
-The v1.2.3 desktop binaries are published at
-**[github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.3](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.3)**:
+The v1.2.4 desktop binaries are published at
+**[github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.4](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.4)**:
 
 | Platform | Asset | Size |
 | --- | --- | --- |
-| Windows 10/11 x64 | `UAM-1.2.3-win-x64.exe` | 51 MB |
-| Linux x64 (Debian/Ubuntu/Kali) | `uam_1.2.3_amd64.deb` | 34 MB |
+| Windows 10/11 x64 | `UAM-1.2.4-win-x64.exe` | 51 MB |
+| Linux x64 (Debian/Ubuntu/Kali) | `uam_1.2.4_amd64.deb` | 34 MB |
 
 `SHA256SUMS.txt` ships beside them and checks out on the published files:
 
 ```bash
-sha256sum -c SHA256SUMS.txt   # 36f09ab6… UAM-1.2.3-win-x64.exe, 6fa1656d… uam_1.2.3_amd64.deb
+sha256sum -c SHA256SUMS.txt   # b966a206… UAM-1.2.4-win-x64.exe, aa047704… uam_1.2.4_amd64.deb
 ```
 <!-- release-artifacts:end -->
 
@@ -145,8 +145,8 @@ explicitly.
 ### Linux (Debian/Ubuntu/Kali)
 
 ```bash
-sudo apt install ./uam_1.2.3_amd64.deb
-# or: sudo dpkg -i ./uam_1.2.3_amd64.deb
+sudo apt install ./uam_1.2.4_amd64.deb
+# or: sudo dpkg -i ./uam_1.2.4_amd64.deb
 
 uam                # or launch "Universal Adaptive Mouse" from the menu
 ```
@@ -176,7 +176,7 @@ place.
 No macOS build is published. The binaries are **unsigned** and have no
 auto-update. The CLI (`UAM.Cli`) and the research tools (`UAM.Research`) are not
 packaged; build them from source as described below. Both artifacts were built
-from the `v1.2.3` tag; see
+from the `v1.2.4` tag; see
 [`docs/release-readiness.md`](docs/release-readiness.md) for what was verified
 and which release gates (CI) are still open.
 
@@ -808,7 +808,8 @@ docs/
 | v0.5 | Input sandbox independent of games and anti-cheat (delivered as the platform-neutral `UAM.Input` layer in v1.0) |
 | v1.0 | Stable release: experimental opt-in for Aimlabs canonical imports, platform-neutral input layer with three operating modes, no OS hook or automatic transformation |
 | v1.2.3 | Custom themes with a colour picker and import/export, profile mixing, import size and observation limits, Linux uinput fix, per-user data folder, release automation |
-| next | Formal EF migrations, code signing and an update story, headless UI tests in CI, leave-one-game prior, per-player speed bands, automatic game detection. See [`docs/next-release.md`](docs/next-release.md) |
+| v1.2.4 | EF Core migrations with an adopted baseline, a refusal of databases from newer builds, and a leave-one-game prior for the optimizer |
+| next | Code signing and an update story, headless UI tests in CI, per-player speed bands, automatic game detection. See [`docs/next-release.md`](docs/next-release.md) |
 
 ### Aimlabs research questions
 

@@ -1,6 +1,8 @@
 # Release notes
 
-## Unreleased — Database migrations
+## v1.2.4 — Database migrations and a leave-one-game prior
+
+Released 2026-12-14.
 
 - The optimizer's player prior is a leave-one-game prior. `AnalysisResult` now
   carries `PriorModel`, built from the player's other games only, and
@@ -16,6 +18,11 @@
   additive statements, then records the baseline as applied instead of running
   it. A new file is created by `MigrateAsync`. A later destructive change is now
   a migration rather than hand-written SQL.
+- A database written by a newer build is refused, not read. If the file records a
+  migration id this build does not know, the open stops with
+  `DatabaseNewerThanBuildException`, which names the id, before any read, write or
+  migration. The message tells the user to open the file with the newer build, or
+  to move it aside and restore an earlier copy.
 - `Microsoft.EntityFrameworkCore.Design` is a build-time package only. Tooling
   finds the context through `UamDbContextFactory`.
 - An adopted file is checked against the model before the baseline is stamped.
