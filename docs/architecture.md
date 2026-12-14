@@ -88,14 +88,26 @@ separate from domain records so database concerns cannot leak into the engine.
 - `ImportRecords` stores one row per imported document identity
   (`Provider`, `SourceSessionId`, `ContentHash`), with `LastImportedAtUtc` and
   `ImportCount`. Re-imports touch this row and never re-write observations.
-- The schema is created with `EnsureCreated`, then `InitializeAsync` applies
-  additive `CREATE TABLE IF NOT EXISTS` statements so an existing v0.2 `uam.db`
-  opens and gains `ImportRecords`.
+- The schema is built by EF migrations in `src/UAM.Data/Migrations/`. The first
+  migration, `InitialCreate`, is the baseline: it has every table, column and
+  index the model has today. `TrainingStore.InitializeAsync` creates a new file
+  with `Database.MigrateAsync`, and a later change is one more migration.
+- A database written before the migrations existed has no
+  `__EFMigrationsHistory` table. `InitializeAsync` repairs it with the additive
+  statements it always used, then records the baseline as applied, so no table is
+  created twice and no row is rewritten. Only that repair path is hand-written
+  SQL, and it goes away when support for pre-migration files goes away.
+- The model is checked against the file before the baseline is recorded. Every
+  table and column the model needs must be there. A half-repaired file fails with
+  an `InvalidOperationException` that names the missing items, and nothing is
+  stamped, so the gap cannot be hidden by the baseline being marked as applied.
+- `dotnet ef` builds the context through `UamDbContextFactory`, which needs no
+  app start and no data services. `UAM_DESIGN_DB` chooses its throwaway file.
 
 ### Data compatibility contract
 
-This is the migration contract in place of formal EF migrations. It covers local,
-single-user databases written by released builds.
+This contract covers local, single-user databases written by released builds. A
+new schema change is an EF migration; the rules below still apply to it.
 
 - **Supported range.** Every database written by v0.2 or later opens with the
   current build. Opening only adds tables and columns; it never drops, renames or

@@ -1,6 +1,8 @@
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using UAM.Core.Models;
 using UAM.Core.Serialization;
 using UAM.Core.Validation;
@@ -60,13 +62,135 @@ public sealed class TrainingStore : IAsyncDisposable
         _validator = validator ?? new ObservationValidator();
     }
 
+    /// <summary>
+    /// Brings the database to the schema of this build. A new file is created
+    /// by the migrations in <c>Migrations/</c>. A file written before those
+    /// migrations existed is repaired with additive statements and then
+    /// stamped as already at the baseline, so no table is created twice and no
+    /// row is rewritten.
+    /// </summary>
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
-        await _db.Database.EnsureCreatedAsync(cancellationToken);
+        if ((await GetTableNamesAsync(cancellationToken)).Count == 0)
+        {
+            await _db.Database.MigrateAsync(cancellationToken);
+            return;
+        }
 
-        // EnsureCreated only creates a brand-new database. Existing UAM
-        // databases need additive columns/tables, so these upgrade statements
-        // keep old files usable without a destructive migration.
+        var history = _db.Database.GetService<IHistoryRepository>();
+
+        if (!await history.ExistsAsync(cancellationToken))
+        {
+            await RepairPreMigrationSchemaAsync(cancellationToken);
+
+            // Stamping the baseline is a promise that the file already looks
+            // like the baseline. If a repair did not finish, the promise is
+            // false, and MigrateAsync would never create the missing part.
+            await EnsureBaselineShapeAsync(cancellationToken);
+
+            await MarkBaselineAppliedAsync(history, cancellationToken);
+        }
+
+        await _db.Database.MigrateAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Compares the file with the model before the baseline is recorded as
+    /// applied. A table or column the model needs and the file does not have
+    /// means the additive repair could not finish, so the open stops with a
+    /// message naming the gap instead of claiming a schema the file lacks.
+    /// </summary>
+    private async Task EnsureBaselineShapeAsync(
+        CancellationToken cancellationToken)
+    {
+        var missing = new List<string>();
+
+        foreach (var entity in _db.Model.GetEntityTypes())
+        {
+            var table = entity.GetTableName();
+
+            if (string.IsNullOrEmpty(table))
+            {
+                continue;
+            }
+
+            var columns = await GetTableColumnsAsync(table, cancellationToken);
+
+            if (columns.Count == 0)
+            {
+                missing.Add(table);
+                continue;
+            }
+
+            foreach (var property in entity.GetProperties())
+            {
+                var column = property.GetColumnName();
+
+                if (!string.IsNullOrEmpty(column) && !columns.Contains(column))
+                {
+                    missing.Add($"{table}.{column}");
+                }
+            }
+        }
+
+        if (missing.Count == 0)
+        {
+            return;
+        }
+
+        const int shown = 10;
+
+        var detail = string.Join(", ", missing.Take(shown));
+
+        if (missing.Count > shown)
+        {
+            detail += $", and {missing.Count - shown} more";
+        }
+
+        throw new InvalidOperationException(
+            "This database is older than this build and its upgrade did not " +
+            "complete: " + detail + ". It was not marked as migrated, so the " +
+            "missing part is not silently skipped. Start from a backup, or use " +
+            "a build whose upgrade handles this file.");
+    }
+
+    /// <summary>
+    /// Records the first migration as applied without running it. Every table it
+    /// would create is already present, so running it would fail on the first
+    /// CREATE TABLE.
+    /// </summary>
+    private async Task MarkBaselineAppliedAsync(
+        IHistoryRepository history,
+        CancellationToken cancellationToken)
+    {
+        var baseline = _db.Database.GetMigrations().FirstOrDefault();
+
+        if (baseline is null)
+        {
+            return;
+        }
+
+        await _db.Database.ExecuteSqlRawAsync(
+            history.GetCreateIfNotExistsScript(),
+            cancellationToken);
+
+        await _db.Database.ExecuteSqlRawAsync(
+            history.GetInsertScript(
+                new HistoryRow(baseline, ProductInfo.GetVersion())),
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// The pre-migration upgrade path: additive tables, columns and indexes.
+    /// It runs only for a database with no migrations history, and only after
+    /// <see cref="DatabaseMaintenanceService"/> has copied a different-version
+    /// file. It never drops, renames or rewrites a row.
+    /// </summary>
+    private async Task RepairPreMigrationSchemaAsync(
+        CancellationToken cancellationToken)
+    {
+        // Additive table and column statements keep old files usable without a
+        // destructive change.
         foreach (var sql in SchemaCreateStatements)
         {
             await _db.Database.ExecuteSqlRawAsync(sql, cancellationToken);
@@ -230,6 +354,34 @@ public sealed class TrainingStore : IAsyncDisposable
             ON "ProfileRevisions" ("CreatedAtUtc");
         """
     ];
+
+    private async Task<HashSet<string>> GetTableNamesAsync(
+        CancellationToken cancellationToken)
+    {
+        var connection = _db.Database.GetDbConnection();
+
+        if (connection.State != System.Data.ConnectionState.Open)
+        {
+            await connection.OpenAsync(cancellationToken);
+        }
+
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            "SELECT name FROM sqlite_master " +
+            "WHERE type = 'table' AND name NOT LIKE 'sqlite_%';";
+
+        var tables = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        await using var reader = await command.ExecuteReaderAsync(
+            cancellationToken);
+
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            tables.Add(reader.GetString(0));
+        }
+
+        return tables;
+    }
 
     private async Task<HashSet<string>> GetTableColumnsAsync(
         string table,

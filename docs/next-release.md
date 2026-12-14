@@ -8,7 +8,7 @@ works.
 
 | Item | Why it matters | Size | Blocked by |
 | --- | --- | --- | --- |
-| [1. Formal database migrations](#1-formal-database-migrations) | Public distribution needs a schema path that is not hand-written SQL | large | `Microsoft.EntityFrameworkCore.Design` must be restorable |
+| [1. Formal database migrations](#1-formal-database-migrations) | **Baseline done.** A later schema change must be a migration, not hand-written SQL | medium | nothing for the baseline; a destructive change still needs its own migration |
 | [2. Code signing and update story](#2-code-signing-and-update-story) | An unsigned Windows `.exe` warns SmartScreen, so many users stop | large | a signing certificate, and a network design decision |
 | [3. CI and tooling hygiene](#3-ci-and-tooling-hygiene) | Deprecated action runtimes; the README checksums come from a local build | small | nothing but a dispatch |
 | [4. Headless UI tests](#4-headless-ui-tests) | The Xvfb checks ran by hand and are not in CI | medium | `Avalonia.Headless` must be restorable |
@@ -17,34 +17,32 @@ works.
 
 ## 1. Formal database migrations
 
-**Today:** `TrainingStore.InitializeAsync` calls `EnsureCreatedAsync`, then runs
-additive `CREATE TABLE IF NOT EXISTS` and `ALTER TABLE ... ADD COLUMN`
-statements. [`architecture.md`](architecture.md) writes this down as the data
-compatibility contract, and the README names formal migrations as a requirement
-before public distribution. This works for additive changes only. A rename, a
-type change or a dropped column has no path at all today.
+**Done:** `src/UAM.Data/Migrations/InitialCreate` is the baseline, and
+`TrainingStore.InitializeAsync` creates a new file with `Database.MigrateAsync`.
+An existing file without `__EFMigrationsHistory` is repaired with the additive
+statements, then stamped as already at the baseline, so no table is created
+twice and no row is rewritten. Before the stamp, every table and column the model
+needs is checked against the file: a half-repaired file throws an
+`InvalidOperationException` that names the missing items and records nothing.
+`DatabaseMigrationTests` covers a new file, an adopted pre-migration file, the
+old duplicate-import repair and that refusal. A real v1.2.3
+`uam.db` (written by the published binary) opened with 2 observations kept and
+one history row. The `uam.db.version` marker and the before-upgrade copy are
+unchanged, because a migration is not a substitute for the copy.
 
-**What to do:**
+**Still open:**
 
-1. Add `Microsoft.EntityFrameworkCore.Design` as a build-time package to
-   `UAM.Data`, and enable `dotnet ef migrations`.
-2. Add a baseline migration that matches the current schema exactly, so an
-   existing `uam.db` is adopted without a rewrite. The four existing upgrade
-   tests (`VersionThreeDatabase_OpensAndReceivesAdditiveColumns`,
-   `LegacyObservationsWithoutExclusionColumn_KeepOldRowsAndAdmitATag` and the
-   `DatabaseBackupTests` cases) must keep passing against the same fixtures.
-3. Replace `EnsureCreated` plus the hand-written statements with
-   `Database.MigrateAsync`, and keep the `uam.db.version` marker and the
-   before-upgrade copy in `DatabaseMaintenanceService` as they are. A migration
-   is not a substitute for the copy.
-4. Add a test that opens each released fixture database (v0.2, v0.3, current) and
-   shows `MigrateAsync` reaching the same schema version.
-5. Decide the failure path for a database that is newer than the build. Today an
-   older build reads only the columns it knows; with migrations it must refuse
-   loudly instead of migrating down. There is no down-migration.
+1. Decide the failure path for a database **newer** than the build. An older
+   build reads only the columns it knows; with migrations it must refuse loudly
+   instead of failing somewhere in the middle. There is no down-migration.
+2. Retire the hand-written repair statements and the unique-index cleanup when
+   support for pre-migration files ends. Until then they run only on the
+   adoption path.
+3. Keep `scripts/package.sh` and the release workflow honest: a schema change
+   must bump the version, because the before-upgrade copy is keyed by it.
 
-**Verify:** the whole suite passes, and a copy of a real v1.2.3 `uam.db` opens
-with no lost rows after a manual launch.
+**Verify for a new migration:** the whole suite passes, and both a fresh file and
+a copy of the previous release's `uam.db` open with no lost rows.
 
 ## 2. Code signing and update story
 

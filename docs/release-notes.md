@@ -1,5 +1,23 @@
 # Release notes
 
+## Unreleased — Database migrations
+
+- The SQLite schema is now built by EF migrations. `InitialCreate` is the
+  baseline and matches the schema v1.2.3 writes, so a database from any released
+  build opens with every row kept: the first open repairs the old file with the
+  additive statements, then records the baseline as applied instead of running
+  it. A new file is created by `MigrateAsync`. A later destructive change is now
+  a migration rather than hand-written SQL.
+- `Microsoft.EntityFrameworkCore.Design` is a build-time package only. Tooling
+  finds the context through `UamDbContextFactory`.
+- An adopted file is checked against the model before the baseline is stamped.
+  If a table or column is still missing, the open fails with a message that names
+  it and nothing is recorded, so a half-repaired file cannot look migrated.
+- Four tests cover the path: a new file is built by the baseline, a pre-migration
+  file is adopted with its rows and gains the new tables and columns, old
+  duplicate import records still collapse to one per identity, and a file with a
+  dropped column stops before the baseline is stamped.
+
 ## v1.2.3 — Theme polish, profile mixing and import limits
 
 Released 2026-12-14.

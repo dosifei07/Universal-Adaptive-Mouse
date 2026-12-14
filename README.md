@@ -99,7 +99,7 @@ Implemented through v0.3:
   sessions is larger than the session spread. Otherwise it shows as flat.
   `UAM.Cli progress` prints the same trend from the same database, as text or
   JSON.
-- 961 automated tests across five test projects, covering the engine,
+- 965 automated tests across five test projects, covering the engine,
 
 Deliberately not included yet:
 
@@ -408,8 +408,8 @@ dotnet build
 dotnet test
 ```
 
-`dotnet test UAM.slnx` currently passes 961 tests: 89 in
-`UAM.AdaptiveEngine.Tests`, 24 in `UAM.Cli.Tests`, 643 in
+`dotnet test UAM.slnx` currently passes 965 tests: 89 in
+`UAM.AdaptiveEngine.Tests`, 24 in `UAM.Cli.Tests`, 647 in
 `UAM.Desktop.Tests`, 135 in `UAM.Research.Tests`, and 70 in
 `UAM.Input.Tests`. See [`docs/release-readiness.md`](docs/release-readiness.md)
 for the release review and its remaining open gates.
@@ -732,9 +732,11 @@ docs/
   games; this is acceptable for v0.1 but should become an explicit leave-one-game
   prior design later.
 - Speed bands are global defaults, not calibrated per player.
-- SQLite schema creation uses `EnsureCreated` plus additive `CREATE TABLE IF NOT
-  EXISTS` upgrades, so an older `uam.db` still opens. Formal migrations are still
-  required before public distribution.
+- SQLite schema creation uses EF migrations with `InitialCreate` as the
+  baseline. A database written before the migrations existed is still adopted
+  without a rewrite: it is repaired with additive statements and stamped as
+  already at the baseline. The unique-index repair for old duplicate import
+  records runs only on that adoption path.
 - Import identity uses the document's provider, source session id, and SHA-256
   content hash. Editing provenance fields creates a new document identity.
 - UAM Lab measures 2D pointer flicks on a flat canvas. It is **not** first-person
