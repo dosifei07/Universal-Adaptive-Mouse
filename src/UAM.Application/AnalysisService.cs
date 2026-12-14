@@ -9,6 +9,14 @@ public sealed record AnalysisResult
 {
     public required PlayerModel GlobalModel { get; init; }
 
+    /// <summary>
+    /// The player-level prior used by the optimizer: every game except the
+    /// selected one. The selected game's own rows are deliberately absent, so
+    /// they cannot count twice — once as the game's estimate and once as the
+    /// prior. Empty when no other game has data.
+    /// </summary>
+    public required PlayerModel PriorModel { get; init; }
+
     public required PlayerModel GameModel { get; init; }
 
     public string? GameId { get; init; }
@@ -102,21 +110,30 @@ public sealed class AnalysisService : IAnalysisService
             : gameId;
 
         PlayerModel gameModel;
+        PlayerModel priorModel;
 
         if (selectedGame is null)
         {
             gameModel = PlayerModel.Empty(_options.PlayerId);
+            priorModel = globalReport.Model;
         }
         else
         {
             gameModel = _analyzer.Analyze(
                 _options.PlayerId,
                 observations.Where(x => x.GameId == selectedGame));
+
+            // Leave-one-game prior: the selected game must not inform its own
+            // baseline, or its rows would count twice in the blend.
+            priorModel = _analyzer.Analyze(
+                _options.PlayerId,
+                observations.Where(x => x.GameId != selectedGame));
         }
 
         return new AnalysisResult
         {
             GlobalModel = globalReport.Model,
+            PriorModel = priorModel,
             GameModel = gameModel,
             GameId = selectedGame,
             TotalObservations = observations.Count,

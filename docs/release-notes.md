@@ -2,6 +2,14 @@
 
 ## Unreleased — Database migrations
 
+- The optimizer's player prior is a leave-one-game prior. `AnalysisResult` now
+  carries `PriorModel`, built from the player's other games only, and
+  `OptimizationService` blends against that instead of the all-games model. The
+  selected game's rows therefore count once. With a single game the prior is
+  empty and the game's estimate is used alone. The analysis page and the CLI
+  table still show the all-games model, and the CLI prints how many games the
+  prior used.
+
 - The SQLite schema is now built by EF migrations. `InitialCreate` is the
   baseline and matches the schema v1.2.3 writes, so a database from any released
   build opens with every row kept: the first open repairs the old file with the

@@ -50,9 +50,9 @@ PerformanceAnalyzer       AnalysisReport
         └── SpeedEstimate[3]
         │
         ▼
-PlayerModel (global) ──┐
-                       ├──► OptimizationEngine ──► OptimizationRecommendation
-PlayerModel (game)  ───┘                              │
+PlayerModel (other games) ──┐
+                            ├──► OptimizationEngine ──► OptimizationRecommendation
+PlayerModel (game)  ────────┘                         │
                                                       ├── IsActionable?
                                                       ├── RequiresApproval?
                                                       ▼
@@ -76,6 +76,30 @@ PlayerModel (game)  ───┘                              │
 6. Invalid observations never influence a model and are never persisted.
 7. Analysis is deterministic for a fixed set of observations and options, except
    for timestamps recorded as metadata.
+8. The optimizer's player prior never includes the selected game's rows.
+
+## Leave-one-game prior
+
+`AnalysisResult` carries three models: the all-games `GlobalModel`, the
+selected game's `GameModel`, and the `PriorModel` that the optimizer uses.
+
+```text
+all observations ──► PerformanceAnalyzer ──► GlobalModel   (display only)
+selected game    ──► PerformanceAnalyzer ──► GameModel
+other games      ──► PerformanceAnalyzer ──► PriorModel    (optimizer input)
+```
+
+- `AnalysisService` builds `PriorModel` from the player's rows where `GameId` is
+  not the selected game. The selected game's own rows are absent, so they cannot
+  count twice — once in the game's estimate and once in the prior.
+- `OptimizationService` passes `PriorModel` to `OptimizationEngine`, never
+  `GlobalModel`. `GlobalModel` stays as it was and the analysis page still shows
+  it, so the all-games figure on screen and the optimizer input are different
+  values by design.
+- With no selected game, `PriorModel` is the all-games model. With one game,
+  `PriorModel` is empty and the game's estimate is used alone.
+- `AnalysisResult.PriorModel` is required, so every caller and fixture must set
+  it. `LeaveOneGamePriorTests` covers the exclusion and the empty prior.
 
 ## Persistence
 
@@ -115,8 +139,13 @@ new schema change is an EF migration; the rules below still apply to it.
   `LegacyObservationsWithoutExclusionColumn_KeepOldRowsAndAdmitATag` cover the
   path.
 - **A release that needs a destructive change must ship a migration and a version
-  bump.** There is no down-migration: an older build refuses nothing but reads
-  only the columns it knows, so a downgrade is unsupported and undocumented.
+  bump.** There is no down-migration, so a downgrade is unsupported.
+- **A database written by a newer build is refused.** If the file records a
+  migration id this build does not know, `TrainingStore.InitializeAsync` throws
+  `DatabaseNewerThanBuildException` (an `InvalidOperationException`) with the id
+  in the message, before any read, write or migration. A partial read of a
+  changed column is worse than a clear stop. The user is told to open the file
+  with the newer build, or to move it aside and restore an earlier copy.
 - **A copy is written before a different version opens the file.** `uam.db.version`
   beside the database names the last build that opened it. On the first start of a
   build with a different version, `DatabaseMaintenanceService.EnsureUpgradeBackup`

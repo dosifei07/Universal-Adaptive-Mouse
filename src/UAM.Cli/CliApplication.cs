@@ -243,9 +243,22 @@ internal static class CliApplication
             ? analyzer.Analyze(playerId, gameObservations)
             : PlayerModel.Empty(playerId);
 
+        // Leave-one-game prior: the selected game's rows are not allowed to
+        // inform its own baseline, or they would count twice in the blend.
+        var priorObservations = observations
+            .Where(x => x.GameId != gameId)
+            .ToList();
+
+        var priorModel = priorObservations.Count > 0
+            ? analyzer.Analyze(playerId, priorObservations)
+            : PlayerModel.Empty(playerId);
+
         Console.WriteLine($"Game:                {gameId}");
         Console.WriteLine(
             $"Game observations:   {gameModel.DirectionalEstimates.Sum(x => x.SampleCount)}");
+        Console.WriteLine(
+            $"Prior games:         " +
+            $"{priorObservations.Select(x => x.GameId).Distinct().Count()}");
 
         PrintDirectionalAnalysis(analysis.Model);
         PrintSpeedAnalysis(analysis.Model);
@@ -254,7 +267,7 @@ internal static class CliApplication
 
         var recommendation = engine.BuildRecommendation(
             gameId,
-            analysis.Model,
+            priorModel,
             gameModel);
 
         PrintRecommendation(recommendation);

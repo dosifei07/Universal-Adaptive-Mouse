@@ -71,13 +71,21 @@ public sealed class TrainingStore : IAsyncDisposable
     /// </summary>
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
+        var history = _db.Database.GetService<IHistoryRepository>();
+
+        // A file that another, newer build migrated is refused before anything
+        // is read. There is no down-migration, and a partial read of a changed
+        // column is worse than a clear stop.
+        if (await history.ExistsAsync(cancellationToken))
+        {
+            await RefuseNewerDatabaseAsync(history, cancellationToken);
+        }
+
         if ((await GetTableNamesAsync(cancellationToken)).Count == 0)
         {
             await _db.Database.MigrateAsync(cancellationToken);
             return;
         }
-
-        var history = _db.Database.GetService<IHistoryRepository>();
 
         if (!await history.ExistsAsync(cancellationToken))
         {
@@ -92,6 +100,47 @@ public sealed class TrainingStore : IAsyncDisposable
         }
 
         await _db.Database.MigrateAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Stops when the file records a migration this build does not contain. The
+    /// ids come from the file, so a newer build is the only way to get one.
+    /// </summary>
+    private async Task RefuseNewerDatabaseAsync(
+        IHistoryRepository history,
+        CancellationToken cancellationToken)
+    {
+        var known = new HashSet<string>(
+            _db.Database.GetMigrations(),
+            StringComparer.Ordinal);
+
+        var applied = await history.GetAppliedMigrationsAsync(cancellationToken);
+
+        var unknown = applied
+            .Select(x => x.MigrationId)
+            .Where(id => !known.Contains(id))
+            .ToList();
+
+        if (unknown.Count == 0)
+        {
+            return;
+        }
+
+        const int shown = 3;
+
+        var detail = string.Join(", ", unknown.Take(shown));
+
+        if (unknown.Count > shown)
+        {
+            detail += $", and {unknown.Count - shown} more";
+        }
+
+        throw new DatabaseNewerThanBuildException(
+            "This uam.db was written by a newer build of UAM: it records the " +
+            "schema change " + detail + ", which this build does not know. " +
+            "Nothing was read or changed. Open the file with the newer build. " +
+            "To use this build, move the file aside first and restore an " +
+            "earlier copy from a backup.");
     }
 
     /// <summary>

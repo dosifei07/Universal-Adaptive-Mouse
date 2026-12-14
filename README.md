@@ -99,7 +99,7 @@ Implemented through v0.3:
   sessions is larger than the session spread. Otherwise it shows as flat.
   `UAM.Cli progress` prints the same trend from the same database, as text or
   JSON.
-- 965 automated tests across five test projects, covering the engine,
+- 968 automated tests across five test projects, covering the engine,
 
 Deliberately not included yet:
 
@@ -408,8 +408,8 @@ dotnet build
 dotnet test
 ```
 
-`dotnet test UAM.slnx` currently passes 965 tests: 89 in
-`UAM.AdaptiveEngine.Tests`, 24 in `UAM.Cli.Tests`, 647 in
+`dotnet test UAM.slnx` currently passes 968 tests: 89 in
+`UAM.AdaptiveEngine.Tests`, 24 in `UAM.Cli.Tests`, 650 in
 `UAM.Desktop.Tests`, 135 in `UAM.Research.Tests`, and 70 in
 `UAM.Input.Tests`. See [`docs/release-readiness.md`](docs/release-readiness.md)
 for the release review and its remaining open gates.
@@ -728,9 +728,10 @@ docs/
 
 - The optimization math is a prototype, not a validated aiming algorithm.
 - Confidence currently uses sample count only, not dispersion or tracking quality.
-- The global model includes the selected game's observations as well as other
-  games; this is acceptable for v0.1 but should become an explicit leave-one-game
-  prior design later.
+- The optimizer's player prior is a leave-one-game prior: it is built from the
+  player's other games only, so the selected game cannot count twice in the
+  blend. With a single game there is no prior, and the game's own estimate is
+  used alone. The analysis page still shows the all-games model for comparison.
 - Speed bands are global defaults, not calibrated per player.
 - SQLite schema creation uses EF migrations with `InitialCreate` as the
   baseline. A database written before the migrations existed is still adopted

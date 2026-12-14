@@ -182,6 +182,53 @@ public sealed class DatabaseMigrationTests : IDisposable
         Assert.Empty(await ReadAppliedMigrationsAsync(path));
     }
 
+    [Fact]
+    public async Task NewerDatabase_IsRefusedBeforeAnythingIsRead()
+    {
+        var path = NewDatabasePath("newer.db");
+
+        await using (var store = new TrainingStore(path))
+        {
+            await store.InitializeAsync();
+        }
+
+        // A migration this build does not have can only come from a newer
+        // build, so the file is treated as newer than the code.
+        await using (var connection = new SqliteConnection(
+                         new SqliteConnectionStringBuilder
+                         {
+                             DataSource = path
+                         }.ToString()))
+        {
+            await connection.OpenAsync();
+            await ExecuteAsync(
+                connection,
+                """
+                INSERT INTO "__EFMigrationsHistory"
+                    ("MigrationId", "ProductVersion")
+                VALUES
+                    ('20990101000000_FromTheFuture', '99.0.0');
+                """);
+        }
+
+        await using (var store = new TrainingStore(path))
+        {
+            var error = await Assert.ThrowsAsync<DatabaseNewerThanBuildException>(
+                () => store.InitializeAsync());
+
+            Assert.Contains(
+                "20990101000000_FromTheFuture",
+                error.Message,
+                StringComparison.Ordinal);
+            Assert.Contains("newer build", error.Message, StringComparison.Ordinal);
+            Assert.IsAssignableFrom<InvalidOperationException>(error);
+        }
+
+        // Nothing was applied or removed: the baseline row and the unknown row
+        // are both still recorded.
+        Assert.Equal(2, (await ReadAppliedMigrationsAsync(path)).Count);
+    }
+
     private static async Task<HashSet<string>> ReadTableNamesAsync(string path)
     {
         return await ReadStringsAsync(

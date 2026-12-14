@@ -11,8 +11,8 @@ works.
 | [1. Formal database migrations](#1-formal-database-migrations) | **Baseline done.** A later schema change must be a migration, not hand-written SQL | medium | nothing for the baseline; a destructive change still needs its own migration |
 | [2. Code signing and update story](#2-code-signing-and-update-story) | An unsigned Windows `.exe` warns SmartScreen, so many users stop | large | a signing certificate, and a network design decision |
 | [3. CI and tooling hygiene](#3-ci-and-tooling-hygiene) | Deprecated action runtimes; the README checksums come from a local build | small | nothing but a dispatch |
-| [4. Headless UI tests](#4-headless-ui-tests) | The Xvfb checks ran by hand and are not in CI | medium | `Avalonia.Headless` must be restorable |
-| [5. Model correctness](#5-model-correctness) | Two known biases in the optimizer | medium | study data for the second one |
+| [4. Headless UI tests](#4-headless-ui-tests) | Tried and backed out: the platform start is not stable in this test host | medium | a stable session bootstrap, or the XUnit package and xunit v3 |
+| [5. Model correctness](#5-model-correctness) | **First half done** (leave-one-game prior). Speed bands are still global defaults | medium | study data for speed bands |
 | [6. Game detection and aim claims](#6-game-detection-and-validated-aim-claims) | Users guess the game id; the aim claim is untested | large | the v0.4 protocol must be registered and run |
 
 ## 1. Formal database migrations
@@ -30,15 +30,17 @@ old duplicate-import repair and that refusal. A real v1.2.3
 one history row. The `uam.db.version` marker and the before-upgrade copy are
 unchanged, because a migration is not a substitute for the copy.
 
+A database **newer** than the build is now refused, not read: an applied
+migration id this build does not know throws `DatabaseNewerThanBuildException`
+with the id in the message, before any read, write or migration. A test adds a
+future id to a migrated file and checks the refusal.
+
 **Still open:**
 
-1. Decide the failure path for a database **newer** than the build. An older
-   build reads only the columns it knows; with migrations it must refuse loudly
-   instead of failing somewhere in the middle. There is no down-migration.
-2. Retire the hand-written repair statements and the unique-index cleanup when
+1. Retire the hand-written repair statements and the unique-index cleanup when
    support for pre-migration files ends. Until then they run only on the
    adoption path.
-3. Keep `scripts/package.sh` and the release workflow honest: a schema change
+2. Keep `scripts/package.sh` and the release workflow honest: a schema change
    must bump the version, because the before-upgrade copy is keyed by it.
 
 **Verify for a new migration:** the whole suite passes, and both a fresh file and
@@ -101,28 +103,48 @@ in both workflows. These are the current majors; the inputs used
 packaged launch were checked by hand under Xvfb. No test covers them, so a later
 change can break them silently.
 
-**What to do:**
+**Tried and backed out.** `Avalonia.Headless` 12.2.0 was added to
+`tests/UAM.Desktop.Tests` with a `ColorPickerControlTests` that drove the picker
+through `HeadlessUnitTestSession`. Run alone it passed; run as part of the whole
+solution it failed about one time in three, inside
+`AvaloniaHeadlessPlatform.Initialize`:
 
-1. Add `Avalonia.Headless.XUnit` (or `.NUnit`) to `tests/UAM.Desktop.Tests`
-   together with the matching `Avalonia.Headless` package. This needs a package
-   restore; it was deferred only because the local NuGet cache lacks them.
-2. Port the manual checks as tests: colour picker drag changes the hex field and
-   the live preview; a custom theme saves and reloads; the contrast warning
-   appears at low contrast; mixing two profiles writes one profile with
-   `IsManuallyEdited`; backup writes a file.
-3. Give `build.yml` a Linux job that runs these tests, so the Xvfb step becomes
-   CI work. Keep the Windows job as it is.
+```
+System.InvalidOperationException: The calling thread cannot access this object
+because a different thread owns it.
+  at Avalonia.Rendering.DefaultRenderLoop.Add(IRenderLoopTask i)
+  at Avalonia.Headless.AvaloniaHeadlessPlatform.Initialize(...)
+```
+
+One session for the process, one session per test, and a single test method all
+showed the same failure, so the trigger is the platform start, not the test body.
+A flaky test is worse than a manual check, so the package and the test were
+removed and no test count changed.
+
+`Avalonia.Headless.XUnit` is also not a drop-in: its 12.2.0 build depends on
+xunit v3 and collides with the xunit 2.9.3 the projects use, so it needs a test
+project on xunit v3 first.
+
+**What would unblock it:**
+
+1. Move `tests/UAM.Desktop.Tests` to xunit v3 and use `Avalonia.Headless.XUnit`,
+   which runs each test on the platform's own dispatch loop by construction.
+2. Or find the code that binds `Dispatcher.UIThread` before the headless start
+   and keep it off the test path.
+3. Then port the manual checks: picker drag changes hex and preview, a custom
+   theme saves and reloads, the contrast warning appears at low contrast, mixing
+   two profiles writes one profile with `IsManuallyEdited`.
 4. Keep at most one screenshot check per view. A headless render test proves the
    layout loads, not that it looks right.
 
 ## 5. Model correctness
 
-**a. Leave-one-game prior.** The global model that informs a game's
-recommendation today includes that same game's observations. That double-counts
-the game. Compute the prior from the other games only, and state the fallback
-when there is no other game with data (a flat prior, or the global mean with a
-note in the UI). `src/UAM.Analytics/LeaveOneSessionOut.cs` is the nearest
-existing idea and is the pattern to follow.
+**a. Leave-one-game prior — done.** `AnalysisResult.PriorModel` holds the model
+built from every game except the selected one, and `OptimizationService` passes
+it to the engine. The all-games model stays as `GlobalModel` for the analysis
+page and the CLI table. With a single game the prior is empty, so the blend takes
+the game's estimate alone instead of averaging it with itself.
+`LeaveOneGamePriorTests` pins both cases.
 
 **b. Per-player speed-band calibration.** Speed bands are global defaults.
 Calibrate them from the player's own sessions once there are enough of them, and

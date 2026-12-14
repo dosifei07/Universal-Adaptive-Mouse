@@ -77,9 +77,11 @@ public sealed class OptimizationService : IOptimizationService
                 "generating a recommendation.");
         }
 
+        // The prior holds the other games only. Passing the all-games model
+        // here would count the selected game twice.
         var recommendation = _engine.BuildRecommendation(
             analysis.GameId,
-            analysis.GlobalModel,
+            analysis.PriorModel,
             analysis.GameModel);
 
         await using var store = await _storeFactory.CreateAsync(cancellationToken);

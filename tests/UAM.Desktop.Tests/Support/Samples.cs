@@ -157,6 +157,9 @@ internal static class Samples
         return new AnalysisResult
         {
             GlobalModel = model,
+            PriorModel = gameId is null
+                ? PlayerModel.Empty("player-001")
+                : model,
             GameModel = model,
             GameId = gameId,
             TotalObservations = hasData ? 410 : 0,

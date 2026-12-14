@@ -158,6 +158,7 @@ public sealed class AnalysisViewModelTests
         service.Handler = (_, _) => Task.FromResult(new AnalysisResult
         {
             GlobalModel = model,
+            PriorModel = model,
             GameModel = model,
             GameId = "valorant",
             TotalObservations = 20,
