@@ -79,12 +79,6 @@ for a local file.
 
 ## 3. CI and tooling hygiene
 
-**Part done in the tree (not yet committed):** `actions/checkout@v4` →
-`@v7`, `actions/setup-dotnet@v4` → `@v6`, `actions/upload-artifact@v4` → `@v7`
-in both workflows. These are the current majors; the inputs used
-(`dotnet-version`, `path`, `name`, `if-no-files-found`, `ref`) did not change.
-`softprops/action-gh-release@v2` is unchanged.
-
 **Done in v1.2.4:** `build.yml` ran on `main` with the new action majors, and
 `release.yml` ran end to end on the `v1.2.4` tag. It failed first with exit 126
 because `scripts/package.sh` was committed without the executable bit; the mode
