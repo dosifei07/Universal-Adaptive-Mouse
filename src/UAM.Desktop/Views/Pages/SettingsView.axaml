@@ -264,6 +264,19 @@
 
             <Border Classes="card">
                 <StackPanel Spacing="10">
+                    <TextBlock Text="Updates" FontSize="17" FontWeight="SemiBold" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="UAM does not check for updates by itself and does not connect to the internet. Releases are published on GitHub." />
+                    <Button Content="Check for updates" Classes="ghost"
+                            HorizontalAlignment="Left"
+                            Click="OnCheckForUpdates" />
+                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                               Text="Opens the GitHub releases page in your browser. UAM sends no data and downloads nothing." />
+                </StackPanel>
+            </Border>
+
+            <Border Classes="card">
+                <StackPanel Spacing="10">
                     <TextBlock Text="Identity" FontSize="17" FontWeight="SemiBold" />
                     <Grid ColumnDefinitions="200,*" RowDefinitions="Auto,Auto">
                         <TextBlock Grid.Row="0" Grid.Column="0" Classes="muted" Text="Player id" />

@@ -144,6 +144,37 @@ public partial class SettingsView : UserControl
         }
     }
 
+    private const string ReleasesUrl =
+        "https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/latest";
+
+    /// <summary>
+    /// Opens the releases page in the default browser. The app has no network
+    /// client, so this only hands the URL to the operating system.
+    /// </summary>
+    private void OnCheckForUpdates(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel is not { } viewModel)
+        {
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = ReleasesUrl,
+                UseShellExecute = true
+            });
+
+            viewModel.ReportStatus("Opened the releases page in your browser.");
+        }
+        catch (Exception exception)
+        {
+            viewModel.ReportActionFailure(
+                $"Could not open the releases page: {exception.Message}");
+        }
+    }
+
     private async void OnBackupDatabase(object? sender, RoutedEventArgs e)
     {
         if (ViewModel is not { } viewModel)
