@@ -1,7 +1,6 @@
 using UAM.Analytics;
 using UAM.Core.Models;
 using UAM.Core.Validation;
-using UAM.Data;
 
 namespace UAM.Application;
 
@@ -62,85 +61,91 @@ public sealed class AnalysisService : IAnalysisService
         _options = options;
     }
 
-    public async Task<IReadOnlyList<string>> GetGamesAsync(
+    public Task<IReadOnlyList<string>> GetGamesAsync(
         CancellationToken cancellationToken = default)
     {
-        await using var store = await _storeFactory.CreateAsync(cancellationToken);
-        return await GetIncludedGamesAsync(store, cancellationToken);
+        // Only games with at least one usable observation are offered, so the
+        // optimization page cannot recommend from entirely excluded data.
+        return _storeFactory.ReadAsync(
+            "included-games",
+            (store, token) => store.GetIncludedGameIdsAsync(token),
+            cancellationToken);
     }
 
-    /// <summary>
-    /// The stored games that still have at least one usable observation. A
-    /// game whose every row is tagged is not offered, so the optimization page
-    /// cannot generate a recommendation from data that has been excluded.
-    /// </summary>
-    private static async Task<IReadOnlyList<string>> GetIncludedGamesAsync(
-        TrainingStore store,
-        CancellationToken cancellationToken)
-    {
-        var games = await store.GetGameIdsAsync(cancellationToken);
-        var observations = await store.LoadObservationsAsync(
-            cancellationToken: cancellationToken);
-        var included = observations
-            .Where(x => !x.IsExcluded())
-            .Select(x => x.GameId)
-            .ToHashSet(StringComparer.Ordinal);
-
-        return games.Where(included.Contains).ToList();
-    }
-
-    public async Task<AnalysisResult> AnalyzeAsync(
+    public Task<AnalysisResult> AnalyzeAsync(
         string? gameId = null,
         CancellationToken cancellationToken = default)
     {
-        await using var store = await _storeFactory.CreateAsync(cancellationToken);
-
-        var games = await GetIncludedGamesAsync(store, cancellationToken);
-        var observations = (await store.LoadObservationsAsync(
-                cancellationToken: cancellationToken))
-            .Where(x => !x.IsExcluded())
-            .ToList();
-
-        var globalReport = _analyzer.AnalyzeWithDiagnostics(
-            _options.PlayerId,
-            observations);
-
-        var selectedGame = string.IsNullOrWhiteSpace(gameId)
-            ? games.FirstOrDefault()
+        var requestedKey = string.IsNullOrWhiteSpace(gameId)
+            ? string.Empty
             : gameId;
 
-        PlayerModel gameModel;
-        PlayerModel priorModel;
+        return _storeFactory.CachedAsync(
+            $"analysis:{_options.PlayerId}:{requestedKey}",
+            async token =>
+            {
+                var games = await GetGamesAsync(token).ConfigureAwait(false);
+                var observations = (await _storeFactory
+                        .GetObservationsAsync(token)
+                        .ConfigureAwait(false))
+                    .Where(x => !x.IsExcluded())
+                    .ToList();
 
-        if (selectedGame is null)
-        {
-            gameModel = PlayerModel.Empty(_options.PlayerId);
-            priorModel = globalReport.Model;
-        }
-        else
-        {
-            gameModel = _analyzer.Analyze(
-                _options.PlayerId,
-                observations.Where(x => x.GameId == selectedGame));
+                var globalReport = await AnalysisSnapshots.GetGlobalReportAsync(
+                        _storeFactory,
+                        _options.PlayerId,
+                        token)
+                    .ConfigureAwait(false);
 
-            // Leave-one-game prior: the selected game must not inform its own
-            // baseline, or its rows would count twice in the blend.
-            priorModel = _analyzer.Analyze(
-                _options.PlayerId,
-                observations.Where(x => x.GameId != selectedGame));
-        }
+                var selectedGame = string.IsNullOrWhiteSpace(gameId)
+                    ? games.FirstOrDefault()
+                    : gameId;
 
-        return new AnalysisResult
-        {
-            GlobalModel = globalReport.Model,
-            PriorModel = priorModel,
-            GameModel = gameModel,
-            GameId = selectedGame,
-            TotalObservations = observations.Count,
-            AcceptedCount = globalReport.AcceptedCount,
-            RejectedCount = globalReport.RejectedCount,
-            Rejections = globalReport.Rejections,
-            AvailableGames = games
-        };
+                PlayerModel gameModel;
+                PlayerModel priorModel;
+
+                if (selectedGame is null)
+                {
+                    gameModel = PlayerModel.Empty(_options.PlayerId);
+                    priorModel = globalReport.Model;
+                }
+                else if (games.Count == 1 &&
+                         string.Equals(games[0], selectedGame, StringComparison.Ordinal) &&
+                         observations.All(x => x.GameId == selectedGame))
+                {
+                    // With a single game every included row is in the game
+                    // model, so re-analyzing the same rows would only repeat
+                    // the global pass. The prior has no other-game rows.
+                    gameModel = globalReport.Model;
+                    priorModel = PlayerModel.Empty(_options.PlayerId);
+                }
+                else
+                {
+                    gameModel = _analyzer.Analyze(
+                        _options.PlayerId,
+                        observations.Where(x => x.GameId == selectedGame));
+
+                    // Leave-one-game prior: the selected game must not inform
+                    // its own baseline, or its rows would count twice in the
+                    // blend.
+                    priorModel = _analyzer.Analyze(
+                        _options.PlayerId,
+                        observations.Where(x => x.GameId != selectedGame));
+                }
+
+                return new AnalysisResult
+                {
+                    GlobalModel = globalReport.Model,
+                    PriorModel = priorModel,
+                    GameModel = gameModel,
+                    GameId = selectedGame,
+                    TotalObservations = observations.Count,
+                    AcceptedCount = globalReport.AcceptedCount,
+                    RejectedCount = globalReport.RejectedCount,
+                    Rejections = globalReport.Rejections,
+                    AvailableGames = games
+                };
+            },
+            cancellationToken);
     }
 }

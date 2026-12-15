@@ -178,24 +178,24 @@
       "uam.adaptiveengine": {
         "type": "Project",
         "dependencies": {
-          "UAM.Analytics": "[1.2.3, )",
-          "UAM.Core": "[1.2.3, )"
+          "UAM.Analytics": "[1.2.4, )",
+          "UAM.Core": "[1.2.4, )"
         }
       },
       "uam.analytics": {
         "type": "Project",
         "dependencies": {
-          "UAM.Core": "[1.2.3, )"
+          "UAM.Core": "[1.2.4, )"
         }
       },
       "uam.application": {
         "type": "Project",
         "dependencies": {
-          "UAM.AdaptiveEngine": "[1.2.3, )",
-          "UAM.Analytics": "[1.2.3, )",
-          "UAM.Core": "[1.2.3, )",
-          "UAM.Data": "[1.2.3, )",
-          "UAM.Input": "[1.2.3, )"
+          "UAM.AdaptiveEngine": "[1.2.4, )",
+          "UAM.Analytics": "[1.2.4, )",
+          "UAM.Core": "[1.2.4, )",
+          "UAM.Data": "[1.2.4, )",
+          "UAM.Input": "[1.2.4, )"
         }
       },
       "uam.core": {
@@ -205,27 +205,20 @@
         "type": "Project",
         "dependencies": {
           "Microsoft.EntityFrameworkCore.Sqlite": "[10.0.15, )",
-          "UAM.Core": "[1.2.3, )"
+          "UAM.Core": "[1.2.4, )"
         }
       },
       "uam.desktop.shared": {
         "type": "Project",
         "dependencies": {
-          "UAM.Core": "[1.2.3, )"
+          "UAM.Core": "[1.2.4, )"
         }
       },
       "uam.input": {
         "type": "Project",
         "dependencies": {
-          "UAM.Core": "[1.2.3, )"
+          "UAM.Core": "[1.2.4, )"
         }
-      }
-    },
-    "net10.0/linux-x64": {
-      "SQLitePCLRaw.lib.e_sqlite3": {
-        "type": "Transitive",
-        "resolved": "2.1.13",
-        "contentHash": "D2UAuiGxFYBqeRXjjjGgvJ5UQifzn6wefmSqeKU7XcNGKLbJRP6X7kcPZ6opOBJGdCIlgbSxTvDpBbLvsN594A=="
       }
     }
   }

@@ -52,14 +52,18 @@ public sealed class OptimizationService : IOptimizationService
         _options = options;
     }
 
-    public async Task<IReadOnlyList<StoredRecommendation>> GetRecommendationsAsync(
+    public Task<IReadOnlyList<StoredRecommendation>> GetRecommendationsAsync(
         RecommendationStatus? status = null,
         CancellationToken cancellationToken = default)
     {
-        await using var store = await _storeFactory.CreateAsync(cancellationToken);
-        return await store.GetRecommendationsAsync(
-            status,
-            cancellationToken: cancellationToken);
+        var key = $"recommendations:{status}:{string.Empty}";
+
+        return _storeFactory.ReadAsync(
+            key,
+            (store, token) => store.GetRecommendationsAsync(
+                status,
+                cancellationToken: token),
+            cancellationToken);
     }
 
     public async Task<StoredRecommendation> GenerateAsync(

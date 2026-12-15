@@ -1,7 +1,26 @@
-using UAM.Analytics;
 using UAM.Core.Models;
 
 namespace UAM.Application;
+
+/// <summary>
+/// Lightweight database counts used by pages that do not need the analyzed
+/// model. Kept in the application layer so view models never see the data
+/// layer's storage records.
+/// </summary>
+public sealed record DashboardCounts
+{
+    public int SessionCount { get; init; }
+
+    public int ObservationCount { get; init; }
+
+    public int GameCount { get; init; }
+
+    public int ApprovedProfileCount { get; init; }
+
+    public int PendingRecommendationCount { get; init; }
+
+    public DateTime? LastObservationUtc { get; init; }
+}
 
 public sealed record DashboardSummary
 {
@@ -32,6 +51,13 @@ public interface IDashboardService
 {
     Task<DashboardSummary> GetSummaryAsync(
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lightweight counts for pages that do not need the analyzed model, such
+    /// as Settings. Reading the model requires loading every observation.
+    /// </summary>
+    Task<DashboardCounts> GetCountsAsync(
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -42,7 +68,6 @@ public sealed class DashboardService : IDashboardService
 {
     private readonly TrainingStoreFactory _storeFactory;
     private readonly UamApplicationOptions _options;
-    private readonly PerformanceAnalyzer _analyzer = new();
 
     public DashboardService(
         TrainingStoreFactory storeFactory,
@@ -52,41 +77,83 @@ public sealed class DashboardService : IDashboardService
         _options = options;
     }
 
-    public async Task<DashboardSummary> GetSummaryAsync(
+    public Task<DashboardCounts> GetCountsAsync(
         CancellationToken cancellationToken = default)
     {
-        await using var store = await _storeFactory.CreateAsync(cancellationToken);
+        return _storeFactory.ReadAsync(
+            "dashboard-counts",
+            async (store, token) =>
+            {
+                var counts = await store.GetDataCountsAsync(token)
+                    .ConfigureAwait(false);
 
-        var counts = await store.GetDataCountsAsync(cancellationToken);
+                return new DashboardCounts
+                {
+                    SessionCount = counts.SessionCount,
+                    ObservationCount = counts.ObservationCount,
+                    GameCount = counts.GameCount,
+                    ApprovedProfileCount = counts.ApprovedProfileCount,
+                    PendingRecommendationCount =
+                        counts.PendingRecommendationCount,
+                    LastObservationUtc = counts.LastObservationUtc
+                };
+            },
+            cancellationToken);
+    }
 
-        // A tagged session stays stored, but it must not contribute to an
-        // estimate. The observation total is the usable count for the same
-        // reason, so an entirely tagged database reads as empty here.
-        var observations = (await store.LoadObservationsAsync(
-                cancellationToken: cancellationToken))
-            .Where(x => !x.IsExcluded())
-            .ToList();
+    public Task<DashboardSummary> GetSummaryAsync(
+        CancellationToken cancellationToken = default)
+    {
+        return _storeFactory.CachedAsync(
+            $"dashboard-summary:{_options.PlayerId}",
+            async token =>
+            {
+                await using var store = await _storeFactory
+                    .CreateAsync(token)
+                    .ConfigureAwait(false);
 
-        var model = _analyzer.Analyze(_options.PlayerId, observations);
+                var counts = await store.GetDataCountsAsync(token)
+                    .ConfigureAwait(false);
 
-        var pending = await store.GetRecommendationsAsync(
-            RecommendationStatus.Pending,
-            cancellationToken: cancellationToken);
+                // A tagged session stays stored, but it must not contribute to
+                // an estimate. The observation total is the usable count for
+                // the same reason, so an entirely tagged database reads as
+                // empty here.
+                var observations = (await _storeFactory
+                        .GetObservationsAsync(token)
+                        .ConfigureAwait(false))
+                    .Where(x => !x.IsExcluded())
+                    .ToList();
 
-        var profiles = await store.GetApprovedProfilesAsync(cancellationToken);
+                var report = await AnalysisSnapshots.GetGlobalReportAsync(
+                        _storeFactory,
+                        _options.PlayerId,
+                        token)
+                    .ConfigureAwait(false);
+                var model = report.Model;
 
-        return new DashboardSummary
-        {
-            SessionCount = counts.SessionCount,
-            ObservationCount = observations.Count,
-            GameCount = counts.GameCount,
-            ProfileCount = counts.ApprovedProfileCount,
-            PendingApprovalCount = counts.PendingRecommendationCount,
-            LastObservationUtc = counts.LastObservationUtc,
-            DirectionalEstimates = model.DirectionalEstimates,
-            SpeedEstimates = model.SpeedEstimates,
-            PendingRecommendation = pending.FirstOrDefault(),
-            ActiveProfile = profiles.FirstOrDefault()
-        };
+                var pending = await store.GetRecommendationsAsync(
+                    RecommendationStatus.Pending,
+                    cancellationToken: token).ConfigureAwait(false);
+
+                var profiles = await store
+                    .GetApprovedProfilesAsync(token)
+                    .ConfigureAwait(false);
+
+                return new DashboardSummary
+                {
+                    SessionCount = counts.SessionCount,
+                    ObservationCount = observations.Count,
+                    GameCount = counts.GameCount,
+                    ProfileCount = counts.ApprovedProfileCount,
+                    PendingApprovalCount = counts.PendingRecommendationCount,
+                    LastObservationUtc = counts.LastObservationUtc,
+                    DirectionalEstimates = model.DirectionalEstimates,
+                    SpeedEstimates = model.SpeedEstimates,
+                    PendingRecommendation = pending.FirstOrDefault(),
+                    ActiveProfile = profiles.FirstOrDefault()
+                };
+            },
+            cancellationToken);
     }
 }

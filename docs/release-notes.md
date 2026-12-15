@@ -1,5 +1,33 @@
 # Release notes
 
+## Unreleased — Instant page navigation and headless UI tests
+
+- Page navigation no longer stalls the window for about half a second on a
+  large database. Service reads run on worker threads instead of blocking the
+  UI thread, and their results are cached on the shared `TrainingStoreFactory`
+  until the database changes. The fingerprint covers the main file, the WAL
+  and journal, and SQLite's change counter, so a write or exclusion made
+  through another store or the CLI is visible on the next read.
+- Repeated page activation reuses the cached observations, analysis and
+  dashboard summary. Settings asks for lightweight SQL counts instead of
+  building the whole analyzed model, and History and Progress use SQL
+  aggregation (with the in-memory analyzer as a fallback when a session id
+  repeats across groups). Profile, revision, recommendation and game-list
+  reads are cached as well; provider health checks are offloaded without
+  caching because they read authorization files outside the database.
+- Re-opening an already migrated database skips `MigrateAsync`, so a read no
+  longer writes to the WAL. A database from a newer build is still refused
+  before any read or write.
+- `tests/UAM.Desktop.Tests` now runs on xunit v3 with `Avalonia.Headless.XUnit`.
+  Six headless tests cover the colour picker, theme editor save/reload and
+  contrast warning, and profile mixing against SQLite. Servicing a profile
+  selection no longer toggles the page busy flag while revisions load, so edit
+  and export stay enabled.
+- New tests cover cache freshness across stores, SQL progress parity, duplicate
+  session-id fallback and lightweight Settings activation.
+- Full suite: 978 tests (89 engine, 24 CLI, 660 desktop, 135 research, 70
+  input).
+
 ## v1.2.4 — Database migrations and a leave-one-game prior
 
 Released 2026-12-14.

@@ -39,6 +39,21 @@ public sealed record TrainingDataCounts
 }
 
 /// <summary>
+/// One session's scored aggregate, calculated by SQLite for the History
+/// progress panel so a large observation table is not materialized in memory.
+/// </summary>
+public sealed record ProgressSessionAggregate(
+    string SessionId,
+    string GameId,
+    string ScenarioId,
+    DateTime StartedUtc,
+    DateTime EndedUtc,
+    int TrialCount,
+    int HitCount,
+    double MeanAbsoluteErrorRatio,
+    double MeanAcquisitionTimeMs);
+
+/// <summary>
 /// Local SQLite persistence for training sessions. Validation happens before
 /// rows are written, so analysis never has to defend against corrupt storage.
 /// </summary>
@@ -72,13 +87,25 @@ public sealed class TrainingStore : IAsyncDisposable
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
         var history = _db.Database.GetService<IHistoryRepository>();
+        var known = _db.Database.GetMigrations().ToList();
 
         // A file that another, newer build migrated is refused before anything
         // is read. There is no down-migration, and a partial read of a changed
         // column is worse than a clear stop.
         if (await history.ExistsAsync(cancellationToken))
         {
-            await RefuseNewerDatabaseAsync(history, cancellationToken);
+            var applied = await GetAppliedMigrationsOrRefuseNewerAsync(
+                history,
+                known,
+                cancellationToken);
+
+            // Every migration this build knows is already recorded. Skipping
+            // MigrateAsync avoids opening a write transaction (which also
+            // dirties the WAL file) on every short-lived store.
+            if (known.All(id => applied.Contains(id)))
+            {
+                return;
+            }
         }
 
         if ((await GetTableNamesAsync(cancellationToken)).Count == 0)
@@ -103,27 +130,29 @@ public sealed class TrainingStore : IAsyncDisposable
     }
 
     /// <summary>
-    /// Stops when the file records a migration this build does not contain. The
-    /// ids come from the file, so a newer build is the only way to get one.
+    /// Returns the migration ids recorded in the file, and stops when the file
+    /// records a migration this build does not contain. The ids come from the
+    /// file, so a newer build is the only way to get one.
     /// </summary>
-    private async Task RefuseNewerDatabaseAsync(
+    private async Task<HashSet<string>> GetAppliedMigrationsOrRefuseNewerAsync(
         IHistoryRepository history,
+        IReadOnlyCollection<string> known,
         CancellationToken cancellationToken)
     {
-        var known = new HashSet<string>(
-            _db.Database.GetMigrations(),
-            StringComparer.Ordinal);
+        var knownSet = new HashSet<string>(known, StringComparer.Ordinal);
 
         var applied = await history.GetAppliedMigrationsAsync(cancellationToken);
 
         var unknown = applied
             .Select(x => x.MigrationId)
-            .Where(id => !known.Contains(id))
+            .Where(id => !knownSet.Contains(id))
             .ToList();
 
         if (unknown.Count == 0)
         {
-            return;
+            return applied
+                .Select(x => x.MigrationId)
+                .ToHashSet(StringComparer.Ordinal);
         }
 
         const int shown = 3;
@@ -1019,6 +1048,69 @@ public sealed class TrainingStore : IAsyncDisposable
             .ToListAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// Games with at least one observation that is not tagged for exclusion.
+    /// This is the same set the optimization and analysis pages need, read
+    /// with one distinct query instead of materializing every observation.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> GetIncludedGameIdsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        return await _db.Observations
+            .AsNoTracking()
+            .Where(x => x.ExclusionReason == null ||
+                        x.ExclusionReason.Trim() == string.Empty)
+            .Select(x => x.GameId)
+            .Distinct()
+            .OrderBy(x => x)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Computes the scored per-session progress values in SQLite. The service
+    /// maps these rows to <c>SessionProgressPoint</c>; sessions whose id is
+    /// reused across games or scenarios fall back to the in-memory analyzer so
+    /// its grouping rule is preserved.
+    /// </summary>
+    public async Task<IReadOnlyList<ProgressSessionAggregate>>
+        GetProgressSessionAggregatesAsync(
+            string? gameId = null,
+            string? scenarioId = null,
+            CancellationToken cancellationToken = default)
+    {
+        var query = _db.Observations
+            .AsNoTracking()
+            .Where(x => x.Condition == StudyCondition.A &&
+                        x.StudyPhase == StudyPhase.Calibration)
+            .Where(x => !x.IsWarmUp)
+            .Where(x => x.ExclusionReason == null ||
+                        x.ExclusionReason.Trim() == string.Empty);
+
+        if (!string.IsNullOrWhiteSpace(gameId))
+        {
+            query = query.Where(x => x.GameId == gameId);
+        }
+
+        if (scenarioId is not null)
+        {
+            query = query.Where(x => x.ScenarioId == scenarioId);
+        }
+
+        return await query
+            .GroupBy(x => new { x.SessionId, x.GameId, x.ScenarioId })
+            .Select(group => new ProgressSessionAggregate(
+                group.Key.SessionId,
+                group.Key.GameId,
+                group.Key.ScenarioId,
+                group.Min(x => x.TimestampUtc),
+                group.Max(x => x.TimestampUtc),
+                group.Count(),
+                group.Count(x => x.Hit),
+                group.Average(x => Math.Abs(x.SignedErrorRatio)),
+                group.Average(x => x.AcquisitionTimeMs)))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<string>> GetScenarioIdsAsync(
         string? gameId = null,
         CancellationToken cancellationToken = default)
@@ -1041,7 +1133,13 @@ public sealed class TrainingStore : IAsyncDisposable
         CancellationToken cancellationToken = default)
     {
         var sessionCount = await _db.Sessions.CountAsync(cancellationToken);
-        var observationCount = await _db.Observations.CountAsync(cancellationToken);
+
+        // Excluded rows stay stored for the record but do not contribute to
+        // usable training data, matching the dashboard summary's total.
+        var observationCount = await _db.Observations
+            .CountAsync(
+                x => x.ExclusionReason == null || x.ExclusionReason == string.Empty,
+                cancellationToken);
         var gameCount = await _db.Sessions
             .Select(x => x.GameId)
             .Distinct()

@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Avalonia;
+using Avalonia.Headless.XUnit;
 using UAM.Application;
 using UAM.Core.Models;
 using UAM.Desktop.Controls;
@@ -21,7 +22,7 @@ public sealed class V04LabCanvasLifetimeTests
 {
     private const string ConfinedDetail = "X11 pointer capture and recentre.";
 
-    [Fact]
+    [AvaloniaFact]
     public void AttachAndDetachRepeatedlyLeavesExactlyOneSubscription()
     {
         var lab = RunningLab();
@@ -44,7 +45,7 @@ public sealed class V04LabCanvasLifetimeTests
         Assert.Equal(1, SubscriberCount(lab, canvas));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void ADetachedCanvasTakesNoPartInARunningSession()
     {
         var lab = RunningLab();
@@ -70,7 +71,7 @@ public sealed class V04LabCanvasLifetimeTests
         Detach(detached);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void ReattachingMidSessionJoinsItWithoutTagging()
     {
         var lab = RunningLab();
@@ -94,7 +95,7 @@ public sealed class V04LabCanvasLifetimeTests
         Detach(canvas);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void DetachingWhileConfinementIsActiveStillTagsTheBlock()
     {
         var lab = RunningLab();

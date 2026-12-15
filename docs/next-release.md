@@ -11,7 +11,7 @@ works.
 | [1. Formal database migrations](#1-formal-database-migrations) | **Baseline done.** A later schema change must be a migration, not hand-written SQL | medium | nothing for the baseline; a destructive change still needs its own migration |
 | [2. Code signing and update story](#2-code-signing-and-update-story) | An unsigned Windows `.exe` warns SmartScreen, so many users stop | large | a signing certificate, and a network design decision |
 | [3. CI and tooling hygiene](#3-ci-and-tooling-hygiene) | Deprecated action runtimes; the README checksums come from a local build | small | nothing but a dispatch |
-| [4. Headless UI tests](#4-headless-ui-tests) | Tried and backed out: the platform start is not stable in this test host | medium | a stable session bootstrap, or the XUnit package and xunit v3 |
+| [4. Headless UI tests](#4-headless-ui-tests) | **Done.** Six headless tests cover the picker, theme editor and profile mixing | medium | nothing |
 | [5. Model correctness](#5-model-correctness) | **First half done** (leave-one-game prior). Speed bands are still global defaults | medium | study data for speed bands |
 | [6. Game detection and aim claims](#6-game-detection-and-validated-aim-claims) | Users guess the game id; the aim claim is untested | large | the v0.4 protocol must be registered and run |
 
@@ -102,43 +102,39 @@ files, and `sha256sum -c` passes on both.
 
 ## 4. Headless UI tests
 
-**Today:** the picker, theme save, contrast warning, mixing, backup and the
-packaged launch were checked by hand under Xvfb. No test covers them, so a later
-change can break them silently.
+**Done.** `tests/UAM.Desktop.Tests` now runs on xunit v3 (3.2.2) with
+`Avalonia.Headless` and `Avalonia.Headless.XUnit` 12.2.0. The earlier flake had
+two causes, not one:
 
-**Tried and backed out.** `Avalonia.Headless` 12.2.0 was added to
-`tests/UAM.Desktop.Tests` with a `ColorPickerControlTests` that drove the picker
-through `HeadlessUnitTestSession`. Run alone it passed; run as part of the whole
-solution it failed about one time in three, inside
-`AvaloniaHeadlessPlatform.Initialize`:
+1. Any `AvaloniaObject` captures `Dispatcher.CurrentDispatcher` when it is
+   constructed. Two ordinary test classes (`V04LabCanvasLifetimeTests` and
+   `V04LabConfinementTagTests`) built `LabCanvasControl` on xunit worker threads,
+   which could bind `Dispatcher.UIThread` to that thread before the headless
+   platform started; `DefaultRenderLoop.Add` then failed `VerifyAccess`. Both
+   classes now use `[AvaloniaFact]`, so every Avalonia control is created on the
+   dispatch thread.
+2. The headless XUnit integration defaults to a per-test Application. The
+   headless tests share one Application per assembly
+   (`[AvaloniaTestIsolation(AvaloniaTestIsolationLevel.PerAssembly)]`), and the
+   test app boots the real `App` resources. The profile-mixing test waits for
+   real SQLite work by pumping a `DispatcherFrame` instead of being an `async`
+   xunit test, so its continuations cannot resume on a pool thread.
 
-```
-System.InvalidOperationException: The calling thread cannot access this object
-because a different thread owns it.
-  at Avalonia.Rendering.DefaultRenderLoop.Add(IRenderLoopTask i)
-  at Avalonia.Headless.AvaloniaHeadlessPlatform.Initialize(...)
-```
+`Support/HeadlessTestApp.cs` holds the builder and wait helper; `xUnit1051` is
+suppressed in the test project because existing tests do not pass `TestContext`
+tokens. The tests cover:
 
-One session for the process, one session per test, and a single test method all
-showed the same failure, so the trigger is the platform start, not the test body.
-A flaky test is worse than a manual check, so the package and the test were
-removed and no test count changed.
+- `ColorPickerHeadlessTests`: dragging the saturation/value square and the hue
+  strip changes the hex and fires `ColorChanged`.
+- `ThemeEditorHeadlessTests`: an edit updates the live preview, a low-contrast
+  input-label colour shows the advisory warning with the measured ratio, and
+  Save writes `uam.themes.json` and a new editor reloads the palette.
+- `ProfilesHeadlessTests`: the real Profiles page against SQLite mixes two
+  profiles and stores the result with `IsManuallyEdited = true`.
 
-`Avalonia.Headless.XUnit` is also not a drop-in: its 12.2.0 build depends on
-xunit v3 and collides with the xunit 2.9.3 the projects use, so it needs a test
-project on xunit v3 first.
-
-**What would unblock it:**
-
-1. Move `tests/UAM.Desktop.Tests` to xunit v3 and use `Avalonia.Headless.XUnit`,
-   which runs each test on the platform's own dispatch loop by construction.
-2. Or find the code that binds `Dispatcher.UIThread` before the headless start
-   and keep it off the test path.
-3. Then port the manual checks: picker drag changes hex and preview, a custom
-   theme saves and reloads, the contrast warning appears at low contrast, mixing
-   two profiles writes one profile with `IsManuallyEdited`.
-4. Keep at most one screenshot check per view. A headless render test proves the
-   layout loads, not that it looks right.
+The suite was run 30 times standalone under load and 4 times as the whole
+solution with no failures. Xvfb remains the check for full-window layout, file
+dialogs and the packaged launch; a headless test cannot replace those.
 
 ## 5. Model correctness
 

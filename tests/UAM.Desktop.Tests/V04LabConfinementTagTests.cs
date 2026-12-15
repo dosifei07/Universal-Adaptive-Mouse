@@ -1,3 +1,4 @@
+using Avalonia.Headless.XUnit;
 using UAM.Application;
 using UAM.Core.Models;
 using UAM.Desktop.Controls;
@@ -22,7 +23,7 @@ public sealed class V04LabConfinementTagTests
     /// block opens — SessionId changes, the surface resets, the session state
     /// is updated — and only then does the attached canvas begin confinement.
     /// </summary>
-    [Fact]
+    [AvaloniaFact]
     public async Task ASessionThatStartsWhileTheCanvasIsDetachedIsLeftUntagged()
     {
         var service = new CapturingLabService();
@@ -50,7 +51,7 @@ public sealed class V04LabConfinementTagTests
     /// Ending confinement that was never started is a no-op for tagging even
     /// with a block running: the canvas cleans up, but no failure happened.
     /// </summary>
-    [Fact]
+    [AvaloniaFact]
     public void EndingConfinementThatWasNeverStartedLeavesARunningBlockUntagged()
     {
         var service = new CapturingLabService();
@@ -78,7 +79,7 @@ public sealed class V04LabConfinementTagTests
     /// reports: losing focus, the canvas leaving the visual tree, the pointer
     /// being seen outside the canvas, and a failed warp.
     /// </summary>
-    [Fact]
+    [AvaloniaFact]
     public void EndingConfinementThatWasRunningReportsTheFailure()
     {
         var reasons = new[]
@@ -110,7 +111,7 @@ public sealed class V04LabConfinementTagTests
     /// is reported where it happens; a later end has nothing running and must
     /// not report again.
     /// </summary>
-    [Fact]
+    [AvaloniaFact]
     public void ARefusedStartIsReportedOnceAndNotAgainWhenItEnds()
     {
         var state = new LabPointerConfinementState();

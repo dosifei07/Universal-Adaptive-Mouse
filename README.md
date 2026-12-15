@@ -99,7 +99,7 @@ Implemented through v0.3:
   sessions is larger than the session spread. Otherwise it shows as flat.
   `UAM.Cli progress` prints the same trend from the same database, as text or
   JSON.
-- 968 automated tests across five test projects, covering the engine,
+- 978 automated tests across five test projects, covering the engine,
 
 Deliberately not included yet:
 
@@ -408,8 +408,8 @@ dotnet build
 dotnet test
 ```
 
-`dotnet test UAM.slnx` currently passes 968 tests: 89 in
-`UAM.AdaptiveEngine.Tests`, 24 in `UAM.Cli.Tests`, 650 in
+`dotnet test UAM.slnx` currently passes 978 tests: 89 in
+`UAM.AdaptiveEngine.Tests`, 24 in `UAM.Cli.Tests`, 660 in
 `UAM.Desktop.Tests`, 135 in `UAM.Research.Tests`, and 70 in
 `UAM.Input.Tests`. See [`docs/release-readiness.md`](docs/release-readiness.md)
 for the release review and its remaining open gates.
@@ -809,7 +809,7 @@ docs/
 | v1.0 | Stable release: experimental opt-in for Aimlabs canonical imports, platform-neutral input layer with three operating modes, no OS hook or automatic transformation |
 | v1.2.3 | Custom themes with a colour picker and import/export, profile mixing, import size and observation limits, Linux uinput fix, per-user data folder, release automation |
 | v1.2.4 | EF Core migrations with an adopted baseline, a refusal of databases from newer builds, and a leave-one-game prior for the optimizer |
-| next | Code signing and an update story, headless UI tests in CI, per-player speed bands, automatic game detection. See [`docs/next-release.md`](docs/next-release.md) |
+| next | Code signing and an update story, per-player speed bands, automatic game detection. See [`docs/next-release.md`](docs/next-release.md) |
 
 ### Aimlabs research questions
 

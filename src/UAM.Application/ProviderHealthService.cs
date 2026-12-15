@@ -64,34 +64,43 @@ public sealed class ProviderHealthService : IProviderHealthService
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
-    public async Task<IReadOnlyList<ProviderStatusSnapshot>> GetStatusesAsync(
+    public Task<IReadOnlyList<ProviderStatusSnapshot>> GetStatusesAsync(
         CancellationToken cancellationToken = default)
     {
-        await using var store = await _storeFactory.CreateAsync(cancellationToken);
-        var imports = await store.GetImportRecordsAsync(
-            cancellationToken: cancellationToken);
-
-        var importedProviders = imports
-            .Select(x => x.Provider)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-
-        return ProviderRegistry.All
-            .Select(provider =>
+        return _storeFactory.OffloadAsync<IReadOnlyList<ProviderStatusSnapshot>>(
+            async token =>
             {
-                var authorization = FindAuthorization(
-                    provider,
-                    out var failureDetail);
+                await using var store = await _storeFactory
+                    .CreateAsync(token)
+                    .ConfigureAwait(false);
 
-                return Describe(
-                    provider,
-                    importedProviders.Contains(provider.Id),
-                    authorization,
-                    failureDetail,
-                    now);
-            })
-            .ToList();
+                var imports = await store
+                    .GetImportRecordsAsync(cancellationToken: token)
+                    .ConfigureAwait(false);
+
+                var importedProviders = imports
+                    .Select(x => x.Provider)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+                var now = _timeProvider.GetUtcNow().UtcDateTime;
+
+                return ProviderRegistry.All
+                    .Select(provider =>
+                    {
+                        var authorization = FindAuthorization(
+                            provider,
+                            out var failureDetail);
+
+                        return Describe(
+                            provider,
+                            importedProviders.Contains(provider.Id),
+                            authorization,
+                            failureDetail,
+                            now);
+                    })
+                    .ToList();
+            },
+            cancellationToken);
     }
 
     private static ProviderStatusSnapshot Describe(

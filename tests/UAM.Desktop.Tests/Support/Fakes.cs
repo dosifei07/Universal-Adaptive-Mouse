@@ -11,12 +11,45 @@ internal sealed class FakeDashboardService : IDashboardService
     public Func<CancellationToken, Task<DashboardSummary>> Handler { get; set; } =
         _ => Task.FromResult(Samples.EmptyDashboard());
 
+    public Func<CancellationToken, Task<DashboardCounts>>? CountsHandler { get; set; }
+
     public int Calls { get; private set; }
+
+    public int CountsCalls { get; private set; }
 
     public Task<DashboardSummary> GetSummaryAsync(CancellationToken cancellationToken = default)
     {
         Calls++;
         return Handler(cancellationToken);
+    }
+
+    public Task<DashboardCounts> GetCountsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        CountsCalls++;
+
+        if (CountsHandler is not null)
+        {
+            return CountsHandler(cancellationToken);
+        }
+
+        return LoadCountsFromHandlerAsync(cancellationToken);
+    }
+
+    private async Task<DashboardCounts> LoadCountsFromHandlerAsync(
+        CancellationToken cancellationToken)
+    {
+        var summary = await Handler(cancellationToken);
+
+        return new DashboardCounts
+        {
+            SessionCount = summary.SessionCount,
+            ObservationCount = summary.ObservationCount,
+            GameCount = summary.GameCount,
+            PendingRecommendationCount = summary.PendingApprovalCount,
+            ApprovedProfileCount = summary.ProfileCount,
+            LastObservationUtc = summary.LastObservationUtc
+        };
     }
 }
 

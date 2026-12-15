@@ -87,6 +87,33 @@ public sealed class SettingsViewModelTests
     }
 
     [Fact]
+    public async Task Activation_UsesLightweightCountsWithoutBuildingTheSummary()
+    {
+        var service = new FakeDashboardService
+        {
+            CountsHandler = _ => Task.FromResult(new DashboardCounts
+            {
+                SessionCount = 3,
+                ObservationCount = 1200,
+                GameCount = 2,
+                ApprovedProfileCount = 1,
+                PendingRecommendationCount = 0
+            }),
+            Handler = _ => throw new InvalidOperationException(
+                "Settings must not request the analyzed dashboard summary.")
+        };
+        var vm = new SettingsViewModel(Options, service);
+
+        await vm.OnActivatedAsync();
+
+        Assert.Equal(1, service.CountsCalls);
+        Assert.Equal(0, service.Calls);
+        Assert.True(vm.IsDatabaseReachable);
+        Assert.Equal("3", vm.SessionCountText);
+        Assert.Equal("1200", new string(vm.ObservationCountText.Where(char.IsDigit).ToArray()));
+    }
+
+    [Fact]
     public async Task UnreachableDatabase_ReportsUnavailableAndShowsNoCounts()
     {
         var service = new FakeDashboardService

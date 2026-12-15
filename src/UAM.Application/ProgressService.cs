@@ -40,29 +40,81 @@ public sealed class ProgressService : IProgressService
         _storeFactory = storeFactory;
     }
 
-    public async Task<ProgressReport> GetProgressAsync(
+    public Task<ProgressReport> GetProgressAsync(
         string? gameId = null,
         string? scenarioId = null,
         CancellationToken cancellationToken = default)
     {
-        await using var store = await _storeFactory.CreateAsync(cancellationToken);
+        var key = $"progress:{gameId ?? string.Empty}\u001f{scenarioId ?? string.Empty}";
 
-        var observations = (await store.LoadObservationsAsync(
-                gameId,
-                cancellationToken))
-            .Where(x => !x.IsExcluded())
-            .Where(x => scenarioId is null || x.ScenarioId == scenarioId)
-            .ToList();
+        return _storeFactory.ReadAsync(
+            key,
+            async (store, token) =>
+            {
+                var aggregates = await store
+                    .GetProgressSessionAggregatesAsync(
+                        gameId,
+                        scenarioId,
+                        token)
+                    .ConfigureAwait(false);
 
-        var trend = ProgressAnalyzer.Build(observations);
+                var distinctSessions = aggregates
+                    .Select(x => x.SessionId)
+                    .Distinct(StringComparer.Ordinal)
+                    .Count();
 
-        return new ProgressReport
-        {
-            Sessions = trend.Sessions,
-            Trend = trend,
-            GameId = gameId,
-            ScenarioId = scenarioId,
-            ScoredTrialCount = trend.Sessions.Sum(x => x.TrialCount)
-        };
+                ProgressTrend trend;
+
+                if (distinctSessions != aggregates.Count)
+                {
+                    // The same session id exists under more than one game or
+                    // scenario. The in-memory analyzer groups only by session
+                    // id, so use it to keep that rule identical.
+                    var observations = (await store
+                            .LoadObservationsAsync(gameId, token)
+                            .ConfigureAwait(false))
+                        .Where(x => scenarioId is null ||
+                                    x.ScenarioId == scenarioId)
+                        .ToList();
+
+                    trend = ProgressAnalyzer.Build(observations);
+                }
+                else
+                {
+                    var sessions = aggregates
+                        .Select(x => new SessionProgressPoint
+                        {
+                            SessionId = x.SessionId,
+                            GameId = x.GameId,
+                            ScenarioId = x.ScenarioId,
+                            StartedUtc = x.StartedUtc,
+                            EndedUtc = x.EndedUtc,
+                            TrialCount = x.TrialCount,
+                            HitCount = x.HitCount,
+                            HitRate = x.TrialCount == 0
+                                ? 0
+                                : x.HitCount / (double)x.TrialCount,
+                            MeanAbsoluteErrorRatio =
+                                x.MeanAbsoluteErrorRatio,
+                            MeanAcquisitionTimeMs =
+                                x.MeanAcquisitionTimeMs
+                        })
+                        .OrderBy(x => x.StartedUtc)
+                        .ThenBy(x => x.SessionId, StringComparer.Ordinal)
+                        .ToList();
+
+                    trend = new ProgressTrend { Sessions = sessions };
+                }
+
+                return new ProgressReport
+                {
+                    Sessions = trend.Sessions,
+                    Trend = trend,
+                    GameId = gameId,
+                    ScenarioId = scenarioId,
+                    ScoredTrialCount = trend.Sessions.Sum(x => x.TrialCount)
+                };
+            },
+            cancellationToken);
     }
 }

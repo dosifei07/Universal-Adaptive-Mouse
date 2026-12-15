@@ -87,7 +87,7 @@ public sealed class SettingsViewModel : PageViewModelBase
     private readonly TrayPreferences _tray;
     private bool _isTrayAvailable;
 
-    private DashboardSummary? _summary;
+    private DashboardCounts? _counts;
     private bool _acknowledgeAimlabsWarning;
     private string? _statusMessage;
     private IInputTransformationSession? _transformationSession;
@@ -354,23 +354,23 @@ public sealed class SettingsViewModel : PageViewModelBase
 
     public string ApprovedBy => _options.ApprovedBy;
 
-    public bool IsDatabaseReachable => _summary is not null;
+    public bool IsDatabaseReachable => _counts is not null;
 
-    public string DatabaseStatus => _summary is not null
+    public string DatabaseStatus => _counts is not null
         ? "Connected"
         : HasError
             ? "Unavailable"
             : HasLoaded ? "Unknown" : "Checking…";
 
-    public string SessionCountText => Count(_summary?.SessionCount);
+    public string SessionCountText => Count(_counts?.SessionCount);
 
-    public string ObservationCountText => Count(_summary?.ObservationCount);
+    public string ObservationCountText => Count(_counts?.ObservationCount);
 
-    public string GameCountText => Count(_summary?.GameCount);
+    public string GameCountText => Count(_counts?.GameCount);
 
-    public string ProfileCountText => Count(_summary?.ProfileCount);
+    public string ProfileCountText => Count(_counts?.ApprovedProfileCount);
 
-    public string PendingApprovalCountText => Count(_summary?.PendingApprovalCount);
+    public string PendingApprovalCountText => Count(_counts?.PendingRecommendationCount);
 
     public string ExperimentalModeWarning => ExperimentalModeNotice.GeneralWarning;
 
@@ -503,14 +503,14 @@ public sealed class SettingsViewModel : PageViewModelBase
         }
 
         var applied = await LoadLatestAsync(
-            token => _dashboardService.GetSummaryAsync(token),
-            summary => _summary = summary,
+            token => _dashboardService.GetCountsAsync(token),
+            counts => _counts = counts,
             cancellationToken);
 
         if (!applied && HasError)
         {
             // A failed check must not leave stale counts that look current.
-            _summary = null;
+            _counts = null;
         }
 
         if (settingsError is not null)

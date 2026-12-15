@@ -29,27 +29,38 @@ public sealed class HistoryService : IHistoryService
         _storeFactory = storeFactory;
     }
 
-    public async Task<IReadOnlyList<TrainingSessionSummary>> GetSessionsAsync(
+    public Task<IReadOnlyList<TrainingSessionSummary>> GetSessionsAsync(
         string? gameId = null,
         string? scenarioId = null,
         CancellationToken cancellationToken = default)
     {
-        await using var store = await _storeFactory.CreateAsync(cancellationToken);
-        return await store.GetSessionsAsync(gameId, scenarioId, cancellationToken);
+        var key = $"sessions:{gameId ?? string.Empty}\u001f{scenarioId ?? string.Empty}";
+
+        return _storeFactory.ReadAsync(
+            key,
+            (store, token) => store.GetSessionsAsync(
+                gameId,
+                scenarioId,
+                token),
+            cancellationToken);
     }
 
-    public async Task<IReadOnlyList<string>> GetGamesAsync(
+    public Task<IReadOnlyList<string>> GetGamesAsync(
         CancellationToken cancellationToken = default)
     {
-        await using var store = await _storeFactory.CreateAsync(cancellationToken);
-        return await store.GetGameIdsAsync(cancellationToken);
+        return _storeFactory.ReadAsync(
+            "history-games",
+            (store, token) => store.GetGameIdsAsync(token),
+            cancellationToken);
     }
 
-    public async Task<IReadOnlyList<string>> GetScenariosAsync(
+    public Task<IReadOnlyList<string>> GetScenariosAsync(
         string? gameId = null,
         CancellationToken cancellationToken = default)
     {
-        await using var store = await _storeFactory.CreateAsync(cancellationToken);
-        return await store.GetScenarioIdsAsync(gameId, cancellationToken);
+        return _storeFactory.ReadAsync(
+            $"history-scenarios:{gameId ?? string.Empty}",
+            (store, token) => store.GetScenarioIdsAsync(gameId, token),
+            cancellationToken);
     }
 }

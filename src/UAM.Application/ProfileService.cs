@@ -79,19 +79,25 @@ public sealed class ProfileService : IProfileService
         _options = options;
     }
 
-    public async Task<IReadOnlyList<ApprovedProfile>> GetProfilesAsync(
+    public Task<IReadOnlyList<ApprovedProfile>> GetProfilesAsync(
         CancellationToken cancellationToken = default)
     {
-        await using var store = await _storeFactory.CreateAsync(cancellationToken);
-        return await store.GetApprovedProfilesAsync(cancellationToken);
+        return _storeFactory.ReadAsync(
+            "approved-profiles",
+            (store, token) => store.GetApprovedProfilesAsync(token),
+            cancellationToken);
     }
 
-    public async Task<ApprovedProfile?> GetProfileAsync(
+    public Task<ApprovedProfile?> GetProfileAsync(
         string gameId,
         CancellationToken cancellationToken = default)
     {
-        await using var store = await _storeFactory.CreateAsync(cancellationToken);
-        return await store.GetApprovedProfileAsync(gameId, cancellationToken);
+        ArgumentException.ThrowIfNullOrWhiteSpace(gameId);
+
+        return _storeFactory.ReadAsync(
+            $"approved-profile:{gameId}",
+            (store, token) => store.GetApprovedProfileAsync(gameId, token),
+            cancellationToken);
     }
 
     public async Task<ApprovedProfile> SaveEditedProfileAsync(
@@ -132,14 +138,16 @@ public sealed class ProfileService : IProfileService
         return edited;
     }
 
-    public async Task<IReadOnlyList<ProfileRevision>> GetRevisionsAsync(
+    public Task<IReadOnlyList<ProfileRevision>> GetRevisionsAsync(
         string gameId,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(gameId);
 
-        await using var store = await _storeFactory.CreateAsync(cancellationToken);
-        return await store.GetProfileRevisionsAsync(gameId, cancellationToken);
+        return _storeFactory.ReadAsync(
+            $"profile-revisions:{gameId}",
+            (store, token) => store.GetProfileRevisionsAsync(gameId, token),
+            cancellationToken);
     }
 
     public async Task<ApprovedProfile> RestoreRevisionAsync(

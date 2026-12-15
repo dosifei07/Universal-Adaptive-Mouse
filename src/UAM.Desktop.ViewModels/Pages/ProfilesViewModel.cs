@@ -375,7 +375,10 @@ public sealed class ProfilesViewModel : PageViewModelBase
             return;
         }
 
-        await RunSafeAsync(async () =>
+        // Revision loading is secondary detail for the selected profile. It
+        // runs without toggling the page busy flag, so selecting a profile
+        // never briefly disables edit/export while the list is fetched.
+        try
         {
             var revisions = await _service.GetRevisionsAsync(
                 gameId,
@@ -389,7 +392,14 @@ public sealed class ProfilesViewModel : PageViewModelBase
 
             SetRevisions(
                 revisions.Select(x => new ProfileRevisionItemViewModel(x)).ToList());
-        });
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception exception)
+        {
+            ErrorMessage = exception.Message;
+        }
     }
 
     /// <summary>
