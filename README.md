@@ -114,20 +114,20 @@ Deliberately not included yet:
 ---
 
 <!-- release-artifacts:start -->
-## Download and install (v1.2.4)
+## Download and install (v1.2.5)
 
-The v1.2.4 desktop binaries are published at
-**[github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.4](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.4)**:
+The v1.2.5 desktop binaries are published at
+**[github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.5](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.5)**:
 
 | Platform | Asset | Size |
 | --- | --- | --- |
-| Windows 10/11 x64 | `UAM-1.2.4-win-x64.exe` | 51 MB |
-| Linux x64 (Debian/Ubuntu/Kali) | `uam_1.2.4_amd64.deb` | 34 MB |
+| Windows 10/11 x64 | `UAM-1.2.5-win-x64.exe` | 51 MB |
+| Linux x64 (Debian/Ubuntu/Kali) | `uam_1.2.5_amd64.deb` | 34 MB |
 
 `SHA256SUMS.txt` ships beside them and checks out on the published files:
 
 ```bash
-sha256sum -c SHA256SUMS.txt   # 2fdb932e… UAM-1.2.4-win-x64.exe, 769c2849… uam_1.2.4_amd64.deb
+sha256sum -c SHA256SUMS.txt   # b57dfff3… UAM-1.2.5-win-x64.exe, 945dbb86… uam_1.2.5_amd64.deb
 ```
 <!-- release-artifacts:end -->
 
@@ -176,7 +176,7 @@ place.
 No macOS build is published. The binaries are **unsigned** and have no
 auto-update. The CLI (`UAM.Cli`) and the research tools (`UAM.Research`) are not
 packaged; build them from source as described below. Both artifacts were built
-from the `v1.2.4` tag; see
+from the `v1.2.5` tag; see
 [`docs/release-readiness.md`](docs/release-readiness.md) for what was verified
 and which release gates (CI) are still open.
 
@@ -809,6 +809,7 @@ docs/
 | v1.0 | Stable release: experimental opt-in for Aimlabs canonical imports, platform-neutral input layer with three operating modes, no OS hook or automatic transformation |
 | v1.2.3 | Custom themes with a colour picker and import/export, profile mixing, import size and observation limits, Linux uinput fix, per-user data folder, release automation |
 | v1.2.4 | EF Core migrations with an adopted baseline, a refusal of databases from newer builds, and a leave-one-game prior for the optimizer |
+| v1.2.5 | Packaged-app `--self-test` run by the release workflow on both packages, an explicit write revision so caches stay correct across processes, a retry and clear message for a busy database, and faster page navigation |
 | next | Code signing and an update story, per-player speed bands, automatic game detection. See [`docs/next-release.md`](docs/next-release.md) |
 
 ### Aimlabs research questions
