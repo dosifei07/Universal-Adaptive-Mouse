@@ -1,13 +1,26 @@
 # Release notes
 
-## Unreleased — Instant page navigation and headless UI tests
+## v1.2.5 — Packaged self-test, concurrent access and faster pages
+
+Released 2026-12-15.
 
 - Page navigation no longer stalls the window for about half a second on a
   large database. Service reads run on worker threads instead of blocking the
   UI thread, and their results are cached on the shared `TrainingStoreFactory`
   until the database changes. The fingerprint covers the main file, the WAL
-  and journal, and SQLite's change counter, so a write or exclusion made
-  through another store or the CLI is visible on the next read.
+  and journal, SQLite's change counter and an explicit write revision that
+  every write bumps in its own transaction, so a write or exclusion made
+  through another store or the CLI is visible on the next read even before a
+  checkpoint.
+- Writes run in one transaction with that revision bump, and they retry with a
+  short backoff when SQLite reports a busy or locked file. Two UAM processes,
+  such as the app and the CLI, can now share one database without failing on
+  the first collision. If the lock stays held, the app and the CLI say that
+  another window or command is using the database, that no data was lost, and
+  that a retry is safe, instead of raising a raw SQLite error.
+- New multi-process tests start real `UAM.Cli` child processes against one
+  file, hold a SQLite write lock, and check concurrent import and read, the
+  retry path and the busy message.
 - Repeated page activation reuses the cached observations, analysis and
   dashboard summary. Settings asks for lightweight SQL counts instead of
   building the whole analyzed model, and History and Progress use SQL
@@ -23,9 +36,15 @@
   contrast warning, and profile mixing against SQLite. Servicing a profile
   selection no longer toggles the page busy flag while revisions load, so edit
   and export stay enabled.
+- Added a `--self-test` health check to the desktop app. It boots the real
+  Avalonia shell against a temporary data folder, opens and migrates the
+  database, imports an embedded sample, checks the duplicate-import path, and
+  opens every page against the stored data. It exits non-zero on any failure.
+  The release workflow now runs it against the extracted `.deb` on Linux and
+  the packaged single-file `.exe` on a Windows runner before publishing.
 - New tests cover cache freshness across stores, SQL progress parity, duplicate
   session-id fallback and lightweight Settings activation.
-- Full suite: 978 tests (89 engine, 24 CLI, 660 desktop, 135 research, 70
+- Full suite: 981 tests (89 engine, 27 CLI, 660 desktop, 135 research, 70
   input).
 
 ## v1.2.4 — Database migrations and a leave-one-game prior

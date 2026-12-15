@@ -114,7 +114,8 @@ public sealed class ArchitectureTests
             "src/UAM.Desktop.ViewModels/TrayPreferences.cs",
             "src/UAM.Desktop.ViewModels/TutorialPreferences.cs",
             "src/UAM.Desktop/Theming/ThemePreferences.cs",
-            "src/UAM.Desktop/SingleInstanceGuard.cs"
+            "src/UAM.Desktop/SingleInstanceGuard.cs",
+            "src/UAM.Desktop/SelfTestRunner.cs"
         };
 
         var offenders = Directory

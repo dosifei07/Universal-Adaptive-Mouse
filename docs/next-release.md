@@ -15,6 +15,25 @@ works.
 | [5. Model correctness](#5-model-correctness) | **First half done** (leave-one-game prior). Speed bands are still global defaults | medium | study data for speed bands |
 | [6. Game detection and aim claims](#6-game-detection-and-validated-aim-claims) | Users guess the game id; the aim claim is untested | large | the v0.4 protocol must be registered and run |
 
+## Done in v1.2.5
+
+These two items of the prioritized backlog are complete. The rest of the list
+follows in order; nothing below them was started.
+
+1. **Packaged-app smoke test — done.** The desktop app has a `--self-test`
+   switch. It boots the real Avalonia shell against a temporary data folder,
+   opens and migrates the database, imports an embedded sample, checks the
+   duplicate-import path, and opens every page. It exits non-zero on any
+   failure. The release workflow runs it against the extracted `.deb` on Linux
+   and the packaged single-file `.exe` on a Windows runner before it publishes.
+2. **Concurrency and cache-correctness hardening — done.** Every write runs in
+   one transaction that bumps an explicit write revision (`PRAGMA
+   user_version`), and the cache fingerprint includes that revision, so a write
+   from another store or the CLI is seen on the next read. Busy or locked files
+   are retried with a short backoff, and a lock that stays held gives a clear
+   message that says no data was lost. Multi-process tests run real `UAM.Cli`
+   child processes against one database.
+
 ## 1. Formal database migrations
 
 **Done:** `src/UAM.Data/Migrations/InitialCreate` is the baseline, and

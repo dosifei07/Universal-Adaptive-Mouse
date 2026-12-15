@@ -118,7 +118,7 @@ internal static class AppComposition
                 tray: TrayPreferences.ForDatabase(options.DatabasePath))
         ]);
 
-        return new DesktopComposition(main, watcher);
+        return new DesktopComposition(main, watcher, importService);
     }
 
     public static MainViewModel CreateMainViewModel(
@@ -153,7 +153,8 @@ internal static class AppComposition
 
 internal sealed record DesktopComposition(
     MainViewModel Main,
-    WatchedFolderImportService? Watcher) : IAsyncDisposable
+    WatchedFolderImportService? Watcher,
+    IImportService ImportService) : IAsyncDisposable
 {
     public async ValueTask DisposeAsync()
     {

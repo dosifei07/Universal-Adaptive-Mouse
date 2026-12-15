@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using System.Globalization;
+using Microsoft.Data.Sqlite;
 using UAM.Core.Models;
 using UAM.Data;
 
@@ -187,7 +189,10 @@ public sealed class TrainingStoreFactory
     /// <summary>
     /// Cheap identity of the current database contents. The file size and
     /// timestamp catch ordinary commits; the SQLite change counter catches a
-    /// write that happened within the same timestamp granularity.
+    /// write that happened within the same timestamp granularity; and the
+    /// explicit write revision (PRAGMA user_version, bumped by every
+    /// TrainingStore write in its transaction) catches a commit from another
+    /// process even when the file statistics look unchanged.
     /// </summary>
     private string ComputeFingerprint()
     {
@@ -197,7 +202,49 @@ public sealed class TrainingStoreFactory
             StatFile(DatabasePath + "-wal", ignoreEmpty: true),
             StatFile(DatabasePath + "-journal", ignoreEmpty: true),
             ReadChangeCounter(DatabasePath).ToString(
-                System.Globalization.CultureInfo.InvariantCulture));
+                CultureInfo.InvariantCulture),
+            ReadWriteRevision(DatabasePath).ToString(
+                CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>
+    /// Reads the explicit write revision through SQLite, so a commit recorded
+    /// in the WAL is visible before a checkpoint touches the main file.
+    /// </summary>
+    private static long ReadWriteRevision(string path)
+    {
+        try
+        {
+            if (!File.Exists(path))
+            {
+                return -1;
+            }
+
+            var connectionString = new SqliteConnectionStringBuilder
+            {
+                DataSource = path,
+                Pooling = false,
+                DefaultTimeout = 1
+            }.ToString();
+
+            using var connection = new SqliteConnection(connectionString);
+            connection.Open();
+
+            using var command = connection.CreateCommand();
+            command.CommandText = "PRAGMA user_version;";
+
+            var value = command.ExecuteScalar();
+
+            return value is null or DBNull
+                ? -1
+                : Convert.ToInt64(value, CultureInfo.InvariantCulture);
+        }
+        catch (Exception exception) when (
+            exception is SqliteException or IOException or
+                UnauthorizedAccessException or InvalidOperationException)
+        {
+            return -1;
+        }
     }
 
     private static string StatFile(string path, bool ignoreEmpty)

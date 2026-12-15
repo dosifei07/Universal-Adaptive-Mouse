@@ -1,9 +1,11 @@
 name: release
 
 # A tag is the only trigger: the workflow builds the same two files locally
-# with scripts/package.sh, checks the checksums, and attaches them to the
-# GitHub release. The build-and-test workflow still runs on the tag too, so a
-# broken tree shows up there; this job publishes only after packaging succeeds.
+# with scripts/package.sh, checks the checksums, runs the packaged artifacts
+# through their --self-test health check, and attaches them to the GitHub
+# release. The build-and-test workflow still runs on the tag too, so a broken
+# tree shows up there; this job publishes only after packaging and both smoke
+# checks succeed.
 
 on:
   push:
@@ -11,15 +13,15 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing tag to build and publish (for example v1.2.3)"
+        description: "Existing tag to build and publish (for example v1.2.5)"
         required: true
 
 permissions:
   contents: write
 
 jobs:
-  package-and-publish:
-    name: package and publish
+  package:
+    name: package and smoke (linux)
     runs-on: ubuntu-latest
 
     steps:
@@ -31,10 +33,11 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
-      - name: Install packaging tools
+      - name: Install packaging and smoke-test tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y dpkg-dev
+          sudo apt-get install -y dpkg-dev xvfb libx11-6 libice6 libsm6 \
+            libfontconfig1 libxrandr2 libxi6 libgl1 libegl1 libxext6 libxrender1
 
       - name: Restore
         run: dotnet restore UAM.slnx
@@ -45,6 +48,15 @@ jobs:
       - name: Build the two artifacts
         run: scripts/package.sh artifacts
 
+      - name: Smoke-test the packaged Linux application
+        run: |
+          set -eu
+          root="$RUNNER_TEMP/uam-deb"
+          rm -rf "$root"
+          dpkg-deb -x artifacts/uam_*_amd64.deb "$root"
+          test -x "$root/opt/uam/UAM.Desktop"
+          xvfb-run -a "$root/opt/uam/UAM.Desktop" --self-test
+
       - name: Upload the artifacts
         uses: actions/upload-artifact@v7
         with:
@@ -54,6 +66,44 @@ jobs:
             artifacts/uam_*_amd64.deb
             artifacts/SHA256SUMS.txt
           if-no-files-found: error
+
+  smoke-windows:
+    name: smoke (windows executable)
+    needs: package
+    runs-on: windows-latest
+
+    steps:
+      - name: Download the packaged artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: uam-release-${{ github.event.inputs.tag || github.ref_name }}
+          path: artifacts
+
+      - name: Smoke-test the packaged Windows application
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path artifacts -Recurse -Filter 'UAM-*-win-x64.exe' |
+            Select-Object -First 1
+          if (-not $exe) {
+            throw 'The packaged Windows executable was not found.'
+          }
+          Write-Host "Running $($exe.FullName) --self-test"
+          & $exe.FullName --self-test
+          if ($LASTEXITCODE -ne 0) {
+            throw "The packaged Windows application self-test failed with exit code $LASTEXITCODE."
+          }
+
+  publish:
+    name: publish
+    needs: [package, smoke-windows]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download the verified artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: uam-release-${{ github.event.inputs.tag || github.ref_name }}
+          path: artifacts
 
       - name: Publish the GitHub release
         uses: softprops/action-gh-release@v2
