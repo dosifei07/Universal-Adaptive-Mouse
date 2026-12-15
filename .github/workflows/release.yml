@@ -87,10 +87,18 @@ jobs:
           if (-not $exe) {
             throw 'The packaged Windows executable was not found.'
           }
+          $out = Join-Path $env:RUNNER_TEMP 'uam-self-test.stdout.log'
+          $err = Join-Path $env:RUNNER_TEMP 'uam-self-test.stderr.log'
           Write-Host "Running $($exe.FullName) --self-test"
-          & $exe.FullName --self-test
-          if ($LASTEXITCODE -ne 0) {
-            throw "The packaged Windows application self-test failed with exit code $LASTEXITCODE."
+          # PowerShell does not wait for a GUI application started with &, so
+          # its $LASTEXITCODE is empty. Start-Process -Wait reads the real code.
+          $process = Start-Process -FilePath $exe.FullName -ArgumentList '--self-test' `
+            -NoNewWindow -Wait -PassThru `
+            -RedirectStandardOutput $out -RedirectStandardError $err
+          Get-Content -Path $out, $err -ErrorAction SilentlyContinue | Write-Host
+          Write-Host "Exit code: $($process.ExitCode)"
+          if ($process.ExitCode -ne 0) {
+            throw "The packaged Windows application self-test failed with exit code $($process.ExitCode)."
           }
 
   publish:
