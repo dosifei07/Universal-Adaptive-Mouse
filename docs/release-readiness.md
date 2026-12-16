@@ -49,6 +49,62 @@ artifact exists. The app remains a local, single-machine tool with no game
 integration and no validated aim claim, which matches what the README says the
 project is.
 
+## Verdict for v1.2.5
+
+**The v1.2.5 tree builds, passes 981 tests, and both packaged binaries run
+their own `--self-test`.** The `Release` build reported **0 warnings and 0
+errors** and the full suite reported **981 passed, 0 failed, 0 skipped**
+(89 engine, 27 CLI, 660 desktop, 135 research, 70 input). Both artifacts were
+built by `.github/workflows/release.yml` from the `v1.2.5` tag: a Windows x64
+single-file `.exe` of 53,795,195 bytes and a Debian `amd64` `.deb` of 35,887,376
+bytes, with `SHA256SUMS.txt` beside them. The files downloaded again from the
+release pass `sha256sum -c`.
+
+This release makes the packaged app check itself. The workflow now runs
+`--self-test` on the extracted `.deb` under Xvfb and on the packaged `.exe` on a
+Windows runner, and publishes only if both pass. Both did: each printed every
+page check and `UAM self-test passed.`, and the Windows run reported exit code
+0. The first tag push failed the Windows step because PowerShell does not wait
+for a GUI process started with `&`, so it read an empty exit code while the app
+was still running; the step now uses `Start-Process -Wait`, and the tag was
+re-pushed before anything was published.
+
+v1.2.5 also changes the data and page paths: every write runs in one
+transaction that bumps an explicit write revision, the cache fingerprint
+includes that revision, and a busy or locked database is retried and then
+reported with a clear message. Page reads run on worker threads with the
+cached results reused until the database changes.
+
+What is **not** verified: the Windows UI beyond the self-test output, the Linux
+transformation against real evdev devices, and an install of 1.2.5 over an
+earlier package. Both binaries remain unsigned and there is no auto-update.
+
+## Published v1.2.5 artifacts
+
+Release: <https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.5>
+(tag `v1.2.5`, draft `false`, prerelease `false`).
+
+| Asset | Bytes | SHA-256 | What it is |
+| --- | --- | --- | --- |
+| `UAM-1.2.5-win-x64.exe` | 53,795,195 | `b57dfff33dfee8c1a84936cfccc78ac9b7b27713648977deb028c7351cd452e2` | Windows 10/11 x64 single-file, self-contained (.NET 10 bundled, no `.pdb`) |
+| `uam_1.2.5_amd64.deb` | 35,887,376 | `945dbb86d502283d0e0b10c8e49447f6d6a6f6d203c7cb748842ac87dbfd4999` | Debian `amd64` package `uam` 1.2.5: `/opt/uam`, `/usr/bin/uam`, desktop entry, icon, udev rule, MIT licence as `/usr/share/doc/uam/copyright` |
+| `SHA256SUMS.txt` | 174 | see the release | Checksums for the two files above |
+
+`dpkg-deb -I` reports `Version: 1.2.5`, `Architecture: amd64` and
+`Installed-Size: 115756`.
+
+### v1.2.5 verification
+
+| Check | Result |
+| --- | --- |
+| Build | `dotnet build UAM.slnx -c Release`: **0 warnings, 0 errors** |
+| Tests | `dotnet test UAM.slnx -c Release --no-build`: **981 passed, 0 failed, 0 skipped** (89 engine, 27 CLI, 660 desktop, 135 research, 70 input) |
+| Packaging | `release.yml` on the `v1.2.5` tag: both files built, `sha256sum -c` on the downloaded files → both `OK` |
+| Packaged app, Linux | `xvfb-run -a .../opt/uam/UAM.Desktop --self-test` on the extracted `.deb`: all seven pages, `UAM self-test passed.` |
+| Packaged app, Windows | `Start-Process -Wait` on `UAM-1.2.5-win-x64.exe --self-test`: all seven pages, `UAM self-test passed.`, exit code 0 |
+| README numbers | `scripts/update-readme-artifacts.sh`: "Updated README artifact block for v1.2.5 (51 MB, 34 MB)" |
+| Concurrency | `ConcurrencyStressTests`: concurrent CLI import and read, retry after a held lock, and the busy message after a permanent lock |
+
 ## Verdict for v1.2.3
 
 **The v1.2.3 tree builds, passes 961 tests and its packaged Linux binary runs.**

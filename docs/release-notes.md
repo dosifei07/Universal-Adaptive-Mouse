@@ -1,30 +1,7 @@
 # Release notes
 
-## Unreleased — Instant page navigation and headless UI tests
+## v1.2.6 — Data management, explainability and reproducible releases
 
-- Page navigation no longer stalls the window for about half a second on a
-  large database. Service reads run on worker threads instead of blocking the
-  UI thread, and their results are cached on the shared `TrainingStoreFactory`
-  until the database changes. The fingerprint covers the main file, the WAL
-  and journal, and SQLite's change counter, so a write or exclusion made
-  through another store or the CLI is visible on the next read.
-- Repeated page activation reuses the cached observations, analysis and
-  dashboard summary. Settings asks for lightweight SQL counts instead of
-  building the whole analyzed model, and History and Progress use SQL
-  aggregation (with the in-memory analyzer as a fallback when a session id
-  repeats across groups). Profile, revision, recommendation and game-list
-  reads are cached as well; provider health checks are offloaded without
-  caching because they read authorization files outside the database.
-- Re-opening an already migrated database skips `MigrateAsync`, so a read no
-  longer writes to the WAL. A database from a newer build is still refused
-  before any read or write.
-- `tests/UAM.Desktop.Tests` now runs on xunit v3 with `Avalonia.Headless.XUnit`.
-  Six headless tests cover the colour picker, theme editor save/reload and
-  contrast warning, and profile mixing against SQLite. Servicing a profile
-  selection no longer toggles the page busy flag while revisions load, so edit
-  and export stay enabled.
-- New tests cover cache freshness across stores, SQL progress parity, duplicate
-  session-id fallback and lightweight Settings activation.
 - Deterministic synthetic dataset generation is available as
   `UAM.Cli synthetic`, writing one canonical document per session from a
   seeded SplitMix64 generator. A repeatable performance harness over 150,000
@@ -58,11 +35,60 @@
   map, no debug symbols, a pinned `SOURCE_DATE_EPOCH` timestamp and a
   `release-provenance.json` naming commit, toolchain, flags and hashes.
   `scripts/verify-release.sh` verifies checksums, provenance and optional GPG
-  signatures automatically in the release workflow before publication.
+  signatures automatically in the release workflow before publication, and
+  the packaged Linux and Windows artifacts are smoke-tested with `--self-test`
+  before publishing.
 - New headless and integration journeys cover backup/restore, seeded-database
   navigation across all pages, first-run tour persistence and theme restore
   after restart.
-- Full suite: 1015 tests (89 engine, 27 CLI, 694 desktop, 135 research, 70
+- Full suite: 1018 tests (89 engine, 30 CLI, 694 desktop, 135 research, 70
+  input).
+
+## v1.2.5 — Packaged self-test, concurrent access and faster pages
+
+Released 2026-12-15.
+
+- Page navigation no longer stalls the window for about half a second on a
+  large database. Service reads run on worker threads instead of blocking the
+  UI thread, and their results are cached on the shared `TrainingStoreFactory`
+  until the database changes. The fingerprint covers the main file, the WAL
+  and journal, SQLite's change counter and an explicit write revision that
+  every write bumps in its own transaction, so a write or exclusion made
+  through another store or the CLI is visible on the next read even before a
+  checkpoint.
+- Writes run in one transaction with that revision bump, and they retry with a
+  short backoff when SQLite reports a busy or locked file. Two UAM processes,
+  such as the app and the CLI, can now share one database without failing on
+  the first collision. If the lock stays held, the app and the CLI say that
+  another window or command is using the database, that no data was lost, and
+  that a retry is safe, instead of raising a raw SQLite error.
+- New multi-process tests start real `UAM.Cli` child processes against one
+  file, hold a SQLite write lock, and check concurrent import and read, the
+  retry path and the busy message.
+- Repeated page activation reuses the cached observations, analysis and
+  dashboard summary. Settings asks for lightweight SQL counts instead of
+  building the whole analyzed model, and History and Progress use SQL
+  aggregation (with the in-memory analyzer as a fallback when a session id
+  repeats across groups). Profile, revision, recommendation and game-list
+  reads are cached as well; provider health checks are offloaded without
+  caching because they read authorization files outside the database.
+- Re-opening an already migrated database skips `MigrateAsync`, so a read no
+  longer writes to the WAL. A database from a newer build is still refused
+  before any read or write.
+- `tests/UAM.Desktop.Tests` now runs on xunit v3 with `Avalonia.Headless.XUnit`.
+  Six headless tests cover the colour picker, theme editor save/reload and
+  contrast warning, and profile mixing against SQLite. Servicing a profile
+  selection no longer toggles the page busy flag while revisions load, so edit
+  and export stay enabled.
+- Added a `--self-test` health check to the desktop app. It boots the real
+  Avalonia shell against a temporary data folder, opens and migrates the
+  database, imports an embedded sample, checks the duplicate-import path, and
+  opens every page against the stored data. It exits non-zero on any failure.
+  The release workflow now runs it against the extracted `.deb` on Linux and
+  the packaged single-file `.exe` on a Windows runner before publishing.
+- New tests cover cache freshness across stores, SQL progress parity, duplicate
+  session-id fallback and lightweight Settings activation.
+- Full suite: 981 tests (89 engine, 27 CLI, 660 desktop, 135 research, 70
   input).
 
 ## v1.2.4 — Database migrations and a leave-one-game prior

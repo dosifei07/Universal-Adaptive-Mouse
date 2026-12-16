@@ -10,6 +10,8 @@
   <ItemGroup>
     <Folder Include="Models\" />
     <AvaloniaResource Include="Assets\**" />
+    <EmbeddedResource Include="..\..\samples\training-document.json"
+                      LogicalName="UAM.Desktop.SelfTest.training-document.json" />
   </ItemGroup>
 
   <ItemGroup>

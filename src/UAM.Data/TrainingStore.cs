@@ -5,6 +5,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Storage;
 using UAM.Core.Models;
 using UAM.Core.Serialization;
 using UAM.Core.Validation;
@@ -77,8 +78,9 @@ public sealed record ProgressSessionAggregate(
 /// </summary>
 public sealed class TrainingStore : IAsyncDisposable
 {
-    private readonly UamDbContext _db;
+    private readonly DbContextOptions<UamDbContext> _options;
     private readonly ObservationValidator _validator;
+    private UamDbContext _db;
 
     public TrainingStore(string databasePath, ObservationValidator? validator = null)
         : this(CreateOptions(databasePath), validator)
@@ -91,9 +93,19 @@ public sealed class TrainingStore : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(options);
 
+        _options = options;
         _db = new UamDbContext(options);
         _validator = validator ?? new ObservationValidator();
+
+        var dataSource = _db.Database.GetDbConnection().DataSource;
+
+        DatabasePath = string.IsNullOrWhiteSpace(dataSource)
+            ? "(unknown)"
+            : dataSource;
     }
+
+    /// <summary>Path of the SQLite file this store works on.</summary>
+    public string DatabasePath { get; }
 
     /// <summary>
     /// Brings the database to the schema of this build. A new file is created
@@ -102,7 +114,14 @@ public sealed class TrainingStore : IAsyncDisposable
     /// stamped as already at the baseline, so no table is created twice and no
     /// row is rewritten.
     /// </summary>
-    public async Task InitializeAsync(CancellationToken cancellationToken = default)
+    public Task InitializeAsync(CancellationToken cancellationToken = default)
+    {
+        return RetryWriteAsync(
+            () => InitializeCoreAsync(cancellationToken),
+            cancellationToken);
+    }
+
+    private async Task InitializeCoreAsync(CancellationToken cancellationToken)
     {
         var history = _db.Database.GetService<IHistoryRepository>();
         var known = _db.Database.GetMigrations().ToList();
@@ -145,6 +164,90 @@ public sealed class TrainingStore : IAsyncDisposable
         }
 
         await _db.Database.MigrateAsync(cancellationToken);
+    }
+
+    private Task RetryWriteAsync(
+        Func<Task> operation,
+        CancellationToken cancellationToken)
+    {
+        return SqliteBusyRetry.ExecuteAsync(
+            DatabasePath,
+            async () =>
+            {
+                await operation().ConfigureAwait(false);
+                return true;
+            },
+            ResetContext,
+            cancellationToken);
+    }
+
+    private Task<T> RetryWriteAsync<T>(
+        Func<Task<T>> operation,
+        CancellationToken cancellationToken)
+    {
+        return SqliteBusyRetry.ExecuteAsync(
+            DatabasePath,
+            operation,
+            ResetContext,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// A failed attempt can leave the context with pending changes or a broken
+    /// transaction, so a retry starts with a fresh context on the same file.
+    /// </summary>
+    private void ResetContext()
+    {
+        _db.Dispose();
+        _db = new UamDbContext(_options);
+    }
+
+    /// <summary>
+    /// Runs one write in a transaction and bumps the file's write revision
+    /// (<c>PRAGMA user_version</c>) in the same commit. Readers use that
+    /// revision as part of the cache fingerprint, so a commit by another
+    /// process is visible to them before a checkpoint touches the main file.
+    /// </summary>
+    private async Task WriteWithRevisionAsync(
+        Func<CancellationToken, Task> write,
+        CancellationToken cancellationToken)
+    {
+        await using var transaction = await _db.Database.BeginTransactionAsync(
+            cancellationToken).ConfigureAwait(false);
+
+        await write(cancellationToken).ConfigureAwait(false);
+        await IncrementWriteRevisionAsync(cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task IncrementWriteRevisionAsync(
+        CancellationToken cancellationToken)
+    {
+        var connection = _db.Database.GetDbConnection();
+
+        if (connection.State != System.Data.ConnectionState.Open)
+        {
+            await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await using var command = connection.CreateCommand();
+        command.Transaction = _db.Database.CurrentTransaction?.GetDbTransaction();
+        command.CommandText = "PRAGMA user_version;";
+
+        var current = Convert.ToInt64(
+            await command.ExecuteScalarAsync(cancellationToken)
+                .ConfigureAwait(false),
+            CultureInfo.InvariantCulture);
+
+        var next = (current + 1) & 0x7FFFFFFF;
+
+        command.CommandText =
+            "PRAGMA user_version = " +
+            next.ToString(CultureInfo.InvariantCulture) +
+            ";";
+
+        await command.ExecuteNonQueryAsync(cancellationToken)
+            .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -559,13 +662,59 @@ public sealed class TrainingStore : IAsyncDisposable
         }
     }
 
-    public async Task<TrainingStoreSaveResult> SaveObservationsAsync(
+    public Task<TrainingStoreSaveResult> SaveObservationsAsync(
         IEnumerable<TrainingObservation> observations,
         CancellationToken cancellationToken = default,
         IProgress<int>? progress = null)
     {
         ArgumentNullException.ThrowIfNull(observations);
 
+        return RetryWriteAsync(
+            () => SaveObservationsCoreAsync(
+                observations,
+                cancellationToken,
+                progress),
+            cancellationToken);
+    }
+
+    private async Task<TrainingStoreSaveResult> SaveObservationsCoreAsync(
+        IEnumerable<TrainingObservation> observations,
+        CancellationToken cancellationToken,
+        IProgress<int>? progress)
+    {
+        var (accepted, rejections) = ValidateObservations(
+            observations,
+            cancellationToken,
+            progress);
+        var processedOffset = accepted.Count + rejections.Count;
+        var saved = 0;
+
+        await WriteWithRevisionAsync(
+            async token =>
+            {
+                saved = await SaveObservationRowsAsync(
+                        accepted,
+                        token,
+                        processedOffset,
+                        progress)
+                    .ConfigureAwait(false);
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        return new TrainingStoreSaveResult
+        {
+            SavedCount = saved,
+            RejectedCount = rejections.Count,
+            Rejections = rejections
+        };
+    }
+
+    private (List<TrainingObservation> Accepted,
+        List<RejectedObservation> Rejections) ValidateObservations(
+        IEnumerable<TrainingObservation> observations,
+        CancellationToken cancellationToken,
+        IProgress<int>? progress)
+    {
         var accepted = new List<TrainingObservation>();
         var rejections = new List<RejectedObservation>();
         var processed = 0;
@@ -592,11 +741,23 @@ public sealed class TrainingStore : IAsyncDisposable
             }
         }
 
-        // Saving is idempotent for observations already in this database. The
-        // same file can be analysed with --save repeatedly (or a retry can run
-        // after an interrupted import) without doubling its statistical weight.
-        // Rows duplicated within one batch are retained: they are a producer's
-        // data, not a repeated save.
+        return (accepted, rejections);
+    }
+
+    /// <summary>
+    /// Writes the rows that passed validation inside the caller's transaction.
+    /// Saving is idempotent for observations already in this database. The
+    /// same file can be analysed with --save repeatedly (or a retry can run
+    /// after an interrupted import) without doubling its statistical weight.
+    /// Rows duplicated within one batch are retained: they are a producer's
+    /// data, not a repeated save.
+    /// </summary>
+    private async Task<int> SaveObservationRowsAsync(
+        List<TrainingObservation> accepted,
+        CancellationToken cancellationToken,
+        int processedOffset = 0,
+        IProgress<int>? progress = null)
+    {
         if (accepted.Count > 0)
         {
             var sessionIds = accepted
@@ -678,7 +839,7 @@ public sealed class TrainingStore : IAsyncDisposable
                 cancellationToken.ThrowIfCancellationRequested();
                 if (++inGroup % 1000 == 0)
                 {
-                    progress?.Report(processed + inGroup);
+                    progress?.Report(processedOffset + inGroup);
                 }
                 _db.Observations.Add(new TrainingObservationEntity
                 {
@@ -716,12 +877,7 @@ public sealed class TrainingStore : IAsyncDisposable
 
         await _db.SaveChangesAsync(cancellationToken);
 
-        return new TrainingStoreSaveResult
-        {
-            SavedCount = accepted.Count,
-            RejectedCount = rejections.Count,
-            Rejections = rejections
-        };
+        return accepted.Count;
     }
 
     /// <summary>
@@ -729,7 +885,7 @@ public sealed class TrainingStore : IAsyncDisposable
     /// transaction. Either both persist or neither does, so a failed record
     /// cannot leave rows that the next import would write again.
     /// </summary>
-    public async Task<TrainingStoreSaveResult> SaveImportAsync(
+    public Task<TrainingStoreSaveResult> SaveImportAsync(
         IEnumerable<TrainingObservation> observations,
         ImportRecord record,
         CancellationToken cancellationToken = default,
@@ -738,30 +894,59 @@ public sealed class TrainingStore : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(observations);
         ArgumentNullException.ThrowIfNull(record);
 
-        await using var transaction = await _db.Database.BeginTransactionAsync(
+        return RetryWriteAsync(
+            () => SaveImportCoreAsync(
+                observations,
+                record,
+                cancellationToken,
+                progress),
             cancellationToken);
+    }
 
-        var save = await SaveObservationsAsync(
+    private async Task<TrainingStoreSaveResult> SaveImportCoreAsync(
+        IEnumerable<TrainingObservation> observations,
+        ImportRecord record,
+        CancellationToken cancellationToken,
+        IProgress<int>? progress)
+    {
+        var (accepted, rejections) = ValidateObservations(
             observations,
             cancellationToken,
             progress);
+        var processedOffset = accepted.Count + rejections.Count;
+        var saved = 0;
 
         // A document whose rows were all already present is still a distinct
         // document by content hash; record that it was seen rather than
         // reporting a validation failure. Only a document with no valid rows at
         // all is refused provenance.
-        var allRejected = save.SavedCount == 0 && save.RejectedCount > 0;
+        var allRejected = accepted.Count == 0 && rejections.Count > 0;
 
-        if (!allRejected)
+        await WriteWithRevisionAsync(
+            async token =>
+            {
+                saved = await SaveObservationRowsAsync(
+                        accepted,
+                        token,
+                        processedOffset,
+                        progress)
+                    .ConfigureAwait(false);
+
+                if (!allRejected)
+                {
+                    await AddImportRecordEntityAsync(
+                        record with { ObservationCount = saved },
+                        token).ConfigureAwait(false);
+                }
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        return new TrainingStoreSaveResult
         {
-            await AddImportRecordAsync(
-                record with { ObservationCount = save.SavedCount },
-                cancellationToken);
-        }
-
-        await transaction.CommitAsync(cancellationToken);
-
-        return save;
+            SavedCount = saved,
+            RejectedCount = rejections.Count,
+            Rejections = rejections
+        };
     }
 
     /// <summary>
@@ -769,7 +954,7 @@ public sealed class TrainingStore : IAsyncDisposable
     /// needed: the existing observation column is the same tag the capture and
     /// export paths already use. Returns the number of rows tagged.
     /// </summary>
-    public async Task<int> ExcludeSessionAsync(
+    public Task<int> ExcludeSessionAsync(
         string sessionId,
         string reason,
         CancellationToken cancellationToken = default)
@@ -784,45 +969,80 @@ public sealed class TrainingStore : IAsyncDisposable
         }
 
         var trimmed = reason.Trim();
-        var rows = await _db.Observations
-            .Where(x => x.SessionId == sessionId)
-            .ToListAsync(cancellationToken);
 
-        foreach (var row in rows)
-        {
-            row.ExclusionReason = trimmed;
-        }
+        return RetryWriteAsync(
+            () => ExcludeSessionCoreAsync(sessionId, trimmed, cancellationToken),
+            cancellationToken);
+    }
 
-        if (rows.Count > 0)
-        {
-            await _db.SaveChangesAsync(cancellationToken);
-        }
+    private async Task<int> ExcludeSessionCoreAsync(
+        string sessionId,
+        string trimmed,
+        CancellationToken cancellationToken)
+    {
+        var count = 0;
 
-        return rows.Count;
+        await WriteWithRevisionAsync(
+            async token =>
+            {
+                var rows = await _db.Observations
+                    .Where(x => x.SessionId == sessionId)
+                    .ToListAsync(token)
+                    .ConfigureAwait(false);
+
+                foreach (var row in rows)
+                {
+                    row.ExclusionReason = trimmed;
+                }
+
+                count = rows.Count;
+
+                if (count > 0)
+                {
+                    await _db.SaveChangesAsync(token).ConfigureAwait(false);
+                }
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        return count;
     }
 
     /// <summary>
     /// Clears the exclusion tag on every row of a session. Because exclusion is
     /// only a tag on retained rows, undo is lossless and atomic.
     /// </summary>
-    public async Task<int> UndoSessionExclusionAsync(
+    public Task<int> UndoSessionExclusionAsync(
         string sessionId,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
 
-        await using var transaction = await _db.Database.BeginTransactionAsync(
+        return RetryWriteAsync(
+            () => UndoSessionExclusionCoreAsync(sessionId, cancellationToken),
             cancellationToken);
+    }
 
-        var updated = await _db.Observations
-            .Where(x => x.SessionId == sessionId && x.ExclusionReason != null)
-            .ExecuteUpdateAsync(
-                setters => setters.SetProperty(
-                    x => x.ExclusionReason,
-                    (string?)null),
-                cancellationToken);
+    private async Task<int> UndoSessionExclusionCoreAsync(
+        string sessionId,
+        CancellationToken cancellationToken)
+    {
+        var updated = 0;
 
-        await transaction.CommitAsync(cancellationToken);
+        await WriteWithRevisionAsync(
+            async token =>
+            {
+                updated = await _db.Observations
+                    .Where(x => x.SessionId == sessionId &&
+                                x.ExclusionReason != null)
+                    .ExecuteUpdateAsync(
+                        setters => setters.SetProperty(
+                            x => x.ExclusionReason,
+                            (string?)null),
+                        token)
+                    .ConfigureAwait(false);
+            },
+            cancellationToken).ConfigureAwait(false);
+
         return updated;
     }
 
@@ -830,7 +1050,7 @@ public sealed class TrainingStore : IAsyncDisposable
     /// Tags every row in every listed session in one transaction. Returns the
     /// number of rows tagged; either all sessions are tagged or none is.
     /// </summary>
-    public async Task<int> ExcludeSessionsAsync(
+    public Task<int> ExcludeSessionsAsync(
         IEnumerable<string> sessionIds,
         string reason,
         CancellationToken cancellationToken = default)
@@ -852,23 +1072,37 @@ public sealed class TrainingStore : IAsyncDisposable
 
         if (ids.Count == 0)
         {
-            return 0;
+            return Task.FromResult(0);
         }
 
         var trimmed = reason.Trim();
 
-        await using var transaction = await _db.Database.BeginTransactionAsync(
+        return RetryWriteAsync(
+            () => ExcludeSessionsCoreAsync(ids, trimmed, cancellationToken),
             cancellationToken);
+    }
 
-        var updated = await _db.Observations
-            .Where(x => ids.Contains(x.SessionId))
-            .ExecuteUpdateAsync(
-                setters => setters.SetProperty(
-                    x => x.ExclusionReason,
-                    trimmed),
-                cancellationToken);
+    private async Task<int> ExcludeSessionsCoreAsync(
+        List<string> ids,
+        string trimmed,
+        CancellationToken cancellationToken)
+    {
+        var updated = 0;
 
-        await transaction.CommitAsync(cancellationToken);
+        await WriteWithRevisionAsync(
+            async token =>
+            {
+                updated = await _db.Observations
+                    .Where(x => ids.Contains(x.SessionId))
+                    .ExecuteUpdateAsync(
+                        setters => setters.SetProperty(
+                            x => x.ExclusionReason,
+                            trimmed),
+                        token)
+                    .ConfigureAwait(false);
+            },
+            cancellationToken).ConfigureAwait(false);
+
         return updated;
     }
 
@@ -904,80 +1138,99 @@ public sealed class TrainingStore : IAsyncDisposable
     /// itself in one transaction. Session summaries are recalculated from the
     /// rows that remain, and empty sessions are removed.
     /// </summary>
-    public async Task<TrainingStoreDeletionResult> DeleteImportAsync(
+    public Task<TrainingStoreDeletionResult> DeleteImportAsync(
         string importId,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(importId);
 
-        await using var transaction = await _db.Database.BeginTransactionAsync(
+        return RetryWriteAsync(
+            () => DeleteImportCoreAsync(importId, cancellationToken),
             cancellationToken);
+    }
 
-        var record = await _db.ImportRecords
-            .FirstOrDefaultAsync(x => x.Id == importId, cancellationToken);
+    private async Task<TrainingStoreDeletionResult> DeleteImportCoreAsync(
+        string importId,
+        CancellationToken cancellationToken)
+    {
+        var result = new TrainingStoreDeletionResult();
 
-        if (record is null)
-        {
-            return new TrainingStoreDeletionResult();
-        }
-
-        var rows = await _db.Observations
-            .Where(x => x.SessionId == record.SourceSessionId &&
-                        x.Condition == record.Condition &&
-                        x.StudyPhase == record.StudyPhase &&
-                        x.IsReturnToBaseline == record.IsReturnToBaseline &&
-                        x.BlockIndex == record.BlockIndex)
-            .ToListAsync(cancellationToken);
-
-        var affectedSessions = rows
-            .Select(x => new { x.SessionId, x.GameId })
-            .Distinct()
-            .ToList();
-
-        _db.Observations.RemoveRange(rows);
-        _db.ImportRecords.Remove(record);
-        await _db.SaveChangesAsync(cancellationToken);
-
-        var sessionsDeleted = 0;
-
-        foreach (var key in affectedSessions)
-        {
-            var session = await _db.Sessions.FindAsync(
-                [key.SessionId, key.GameId],
-                cancellationToken);
-
-            if (session is null)
+        await WriteWithRevisionAsync(
+            async token =>
             {
-                continue;
-            }
+                var record = await _db.ImportRecords
+                    .FirstOrDefaultAsync(x => x.Id == importId, token)
+                    .ConfigureAwait(false);
 
-            var remaining = await _db.Observations
-                .Where(x => x.SessionId == key.SessionId && x.GameId == key.GameId)
-                .Select(x => x.TimestampUtc)
-                .ToListAsync(cancellationToken);
+                if (record is null)
+                {
+                    result = new TrainingStoreDeletionResult();
+                    return;
+                }
 
-            if (remaining.Count == 0)
-            {
-                _db.Sessions.Remove(session);
-                sessionsDeleted++;
-            }
-            else
-            {
-                session.ObservationCount = remaining.Count;
-                session.FirstObservationUtc = remaining.Min();
-                session.LastObservationUtc = remaining.Max();
-            }
-        }
+                var rows = await _db.Observations
+                    .Where(x => x.SessionId == record.SourceSessionId &&
+                                x.Condition == record.Condition &&
+                                x.StudyPhase == record.StudyPhase &&
+                                x.IsReturnToBaseline == record.IsReturnToBaseline &&
+                                x.BlockIndex == record.BlockIndex)
+                    .ToListAsync(token)
+                    .ConfigureAwait(false);
 
-        await _db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+                var affectedSessions = rows
+                    .Select(x => new { x.SessionId, x.GameId })
+                    .Distinct()
+                    .ToList();
 
-        return new TrainingStoreDeletionResult
-        {
-            SessionsDeleted = sessionsDeleted,
-            ObservationsDeleted = rows.Count,
-            ImportRecordsDeleted = 1
-        };
+                _db.Observations.RemoveRange(rows);
+                _db.ImportRecords.Remove(record);
+                await _db.SaveChangesAsync(token).ConfigureAwait(false);
+
+                var sessionsDeleted = 0;
+
+                foreach (var key in affectedSessions)
+                {
+                    var session = await _db.Sessions.FindAsync(
+                        [key.SessionId, key.GameId],
+                        token).ConfigureAwait(false);
+
+                    if (session is null)
+                    {
+                        continue;
+                    }
+
+                    var remaining = await _db.Observations
+                        .Where(x => x.SessionId == key.SessionId &&
+                                    x.GameId == key.GameId)
+                        .Select(x => x.TimestampUtc)
+                        .ToListAsync(token)
+                        .ConfigureAwait(false);
+
+                    if (remaining.Count == 0)
+                    {
+                        _db.Sessions.Remove(session);
+                        sessionsDeleted++;
+                    }
+                    else
+                    {
+                        session.ObservationCount = remaining.Count;
+                        session.FirstObservationUtc = remaining.Min();
+                        session.LastObservationUtc = remaining.Max();
+                    }
+                }
+
+                await _db.SaveChangesAsync(token).ConfigureAwait(false);
+
+                result = new TrainingStoreDeletionResult
+                {
+                    SessionsDeleted = sessionsDeleted,
+                    ObservationsDeleted = rows.Count,
+                    ImportRecordsDeleted = 1
+                };
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        return result;
     }
 
     /// <summary>
@@ -985,39 +1238,56 @@ public sealed class TrainingStore : IAsyncDisposable
     /// Provenance records whose source session id matches are removed too, so
     /// re-importing the old document is possible if the user wants it back.
     /// </summary>
-    public async Task<TrainingStoreDeletionResult> DeleteSessionAsync(
+    public Task<TrainingStoreDeletionResult> DeleteSessionAsync(
         string sessionId,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
 
-        await using var transaction = await _db.Database.BeginTransactionAsync(
+        return RetryWriteAsync(
+            () => DeleteSessionCoreAsync(sessionId, cancellationToken),
             cancellationToken);
+    }
 
-        var rows = await _db.Observations
-            .Where(x => x.SessionId == sessionId)
-            .ToListAsync(cancellationToken);
+    private async Task<TrainingStoreDeletionResult> DeleteSessionCoreAsync(
+        string sessionId,
+        CancellationToken cancellationToken)
+    {
+        var result = new TrainingStoreDeletionResult();
 
-        var sessions = await _db.Sessions
-            .Where(x => x.SessionId == sessionId)
-            .ToListAsync(cancellationToken);
+        await WriteWithRevisionAsync(
+            async token =>
+            {
+                var rows = await _db.Observations
+                    .Where(x => x.SessionId == sessionId)
+                    .ToListAsync(token)
+                    .ConfigureAwait(false);
 
-        var imports = await _db.ImportRecords
-            .Where(x => x.SourceSessionId == sessionId)
-            .ToListAsync(cancellationToken);
+                var sessions = await _db.Sessions
+                    .Where(x => x.SessionId == sessionId)
+                    .ToListAsync(token)
+                    .ConfigureAwait(false);
 
-        _db.Observations.RemoveRange(rows);
-        _db.Sessions.RemoveRange(sessions);
-        _db.ImportRecords.RemoveRange(imports);
-        await _db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+                var imports = await _db.ImportRecords
+                    .Where(x => x.SourceSessionId == sessionId)
+                    .ToListAsync(token)
+                    .ConfigureAwait(false);
 
-        return new TrainingStoreDeletionResult
-        {
-            SessionsDeleted = sessions.Count,
-            ObservationsDeleted = rows.Count,
-            ImportRecordsDeleted = imports.Count
-        };
+                _db.Observations.RemoveRange(rows);
+                _db.Sessions.RemoveRange(sessions);
+                _db.ImportRecords.RemoveRange(imports);
+                await _db.SaveChangesAsync(token).ConfigureAwait(false);
+
+                result = new TrainingStoreDeletionResult
+                {
+                    SessionsDeleted = sessions.Count,
+                    ObservationsDeleted = rows.Count,
+                    ImportRecordsDeleted = imports.Count
+                };
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        return result;
     }
 
     /// <summary>
@@ -1050,7 +1320,7 @@ public sealed class TrainingStore : IAsyncDisposable
     }
 
     /// <summary>Deletes the named sessions and their rows atomically.</summary>
-    public async Task<TrainingStoreDeletionResult> DeleteSessionsAsync(
+    public Task<TrainingStoreDeletionResult> DeleteSessionsAsync(
         IReadOnlyCollection<string> sessionIds,
         CancellationToken cancellationToken = default)
     {
@@ -1063,34 +1333,51 @@ public sealed class TrainingStore : IAsyncDisposable
 
         if (ids.Count == 0)
         {
-            return new TrainingStoreDeletionResult();
+            return Task.FromResult(new TrainingStoreDeletionResult());
         }
 
-        await using var transaction = await _db.Database.BeginTransactionAsync(
+        return RetryWriteAsync(
+            () => DeleteSessionsCoreAsync(ids, cancellationToken),
             cancellationToken);
+    }
 
-        var rows = await _db.Observations
-            .Where(x => ids.Contains(x.SessionId))
-            .ToListAsync(cancellationToken);
-        var sessions = await _db.Sessions
-            .Where(x => ids.Contains(x.SessionId))
-            .ToListAsync(cancellationToken);
-        var imports = await _db.ImportRecords
-            .Where(x => ids.Contains(x.SourceSessionId))
-            .ToListAsync(cancellationToken);
+    private async Task<TrainingStoreDeletionResult> DeleteSessionsCoreAsync(
+        List<string> ids,
+        CancellationToken cancellationToken)
+    {
+        var result = new TrainingStoreDeletionResult();
 
-        _db.Observations.RemoveRange(rows);
-        _db.Sessions.RemoveRange(sessions);
-        _db.ImportRecords.RemoveRange(imports);
-        await _db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        await WriteWithRevisionAsync(
+            async token =>
+            {
+                var rows = await _db.Observations
+                    .Where(x => ids.Contains(x.SessionId))
+                    .ToListAsync(token)
+                    .ConfigureAwait(false);
+                var sessions = await _db.Sessions
+                    .Where(x => ids.Contains(x.SessionId))
+                    .ToListAsync(token)
+                    .ConfigureAwait(false);
+                var imports = await _db.ImportRecords
+                    .Where(x => ids.Contains(x.SourceSessionId))
+                    .ToListAsync(token)
+                    .ConfigureAwait(false);
 
-        return new TrainingStoreDeletionResult
-        {
-            SessionsDeleted = sessions.Count,
-            ObservationsDeleted = rows.Count,
-            ImportRecordsDeleted = imports.Count
-        };
+                _db.Observations.RemoveRange(rows);
+                _db.Sessions.RemoveRange(sessions);
+                _db.ImportRecords.RemoveRange(imports);
+                await _db.SaveChangesAsync(token).ConfigureAwait(false);
+
+                result = new TrainingStoreDeletionResult
+                {
+                    SessionsDeleted = sessions.Count,
+                    ObservationsDeleted = rows.Count,
+                    ImportRecordsDeleted = imports.Count
+                };
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        return result;
     }
 
     public async Task<IReadOnlyList<TrainingObservation>> LoadObservationsAsync(
@@ -1517,34 +1804,49 @@ public sealed class TrainingStore : IAsyncDisposable
         };
     }
 
-    public async Task SaveRecommendationAsync(
+    public Task SaveRecommendationAsync(
         StoredRecommendation recommendation,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(recommendation);
 
-        var entity = new RecommendationEntity
-        {
-            Id = recommendation.Id,
-            GameId = recommendation.Recommendation.GameId,
-            Status = recommendation.Status,
-            IsActionable = recommendation.Recommendation.IsActionable,
-            RequiresApproval = recommendation.Recommendation.RequiresApproval,
-            Confidence = recommendation.Recommendation.Confidence,
-            Reason = recommendation.Recommendation.Reason,
-            EvidenceJson = recommendation.Recommendation.Evidence is { } evidence
-                ? JsonSerializer.Serialize(evidence, EvidenceJsonOptions)
-                : null,
-            ProposedProfileJson =
-                ProfileJson.Serialize(recommendation.Recommendation.ProposedProfile),
-            CreatedAtUtc = recommendation.Recommendation.CreatedAtUtc,
-            StoredAtUtc = recommendation.StoredAtUtc,
-            DecidedAtUtc = recommendation.DecidedAtUtc,
-            DecisionNote = recommendation.DecisionNote
-        };
+        return RetryWriteAsync(
+            () => SaveRecommendationCoreAsync(recommendation, cancellationToken),
+            cancellationToken);
+    }
 
-        _db.Recommendations.Add(entity);
-        await _db.SaveChangesAsync(cancellationToken);
+    private async Task SaveRecommendationCoreAsync(
+        StoredRecommendation recommendation,
+        CancellationToken cancellationToken)
+    {
+        await WriteWithRevisionAsync(
+            async token =>
+            {
+                var entity = new RecommendationEntity
+                {
+                    Id = recommendation.Id,
+                    GameId = recommendation.Recommendation.GameId,
+                    Status = recommendation.Status,
+                    IsActionable = recommendation.Recommendation.IsActionable,
+                    RequiresApproval = recommendation.Recommendation.RequiresApproval,
+                    Confidence = recommendation.Recommendation.Confidence,
+                    Reason = recommendation.Recommendation.Reason,
+                    EvidenceJson = recommendation.Recommendation.Evidence is { } evidence
+                        ? JsonSerializer.Serialize(evidence, EvidenceJsonOptions)
+                        : null,
+                    ProposedProfileJson =
+                        ProfileJson.Serialize(
+                            recommendation.Recommendation.ProposedProfile),
+                    CreatedAtUtc = recommendation.Recommendation.CreatedAtUtc,
+                    StoredAtUtc = recommendation.StoredAtUtc,
+                    DecidedAtUtc = recommendation.DecidedAtUtc,
+                    DecisionNote = recommendation.DecisionNote
+                };
+
+                _db.Recommendations.Add(entity);
+                await _db.SaveChangesAsync(token).ConfigureAwait(false);
+            },
+            cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<StoredRecommendation>> GetRecommendationsAsync(
@@ -1584,7 +1886,7 @@ public sealed class TrainingStore : IAsyncDisposable
         return entity is null ? null : ToDomain(entity);
     }
 
-    public async Task<StoredRecommendation?> UpdateRecommendationStatusAsync(
+    public Task<StoredRecommendation?> UpdateRecommendationStatusAsync(
         string id,
         RecommendationStatus status,
         string? note = null,
@@ -1592,69 +1894,109 @@ public sealed class TrainingStore : IAsyncDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        var entity = await _db.Recommendations
-            .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
-
-        if (entity is null)
-        {
-            return null;
-        }
-
-        entity.Status = status;
-        entity.DecidedAtUtc = DateTime.UtcNow;
-        entity.DecisionNote = note;
-
-        await _db.SaveChangesAsync(cancellationToken);
-
-        return ToDomain(entity);
+        return RetryWriteAsync(
+            () => UpdateRecommendationStatusCoreAsync(
+                id,
+                status,
+                note,
+                cancellationToken),
+            cancellationToken);
     }
 
-    public async Task SaveApprovedProfileAsync(
+    private async Task<StoredRecommendation?> UpdateRecommendationStatusCoreAsync(
+        string id,
+        RecommendationStatus status,
+        string? note,
+        CancellationToken cancellationToken)
+    {
+        StoredRecommendation? updated = null;
+
+        await WriteWithRevisionAsync(
+            async token =>
+            {
+                var entity = await _db.Recommendations
+                    .FirstOrDefaultAsync(x => x.Id == id, token)
+                    .ConfigureAwait(false);
+
+                if (entity is null)
+                {
+                    return;
+                }
+
+                entity.Status = status;
+                entity.DecidedAtUtc = DateTime.UtcNow;
+                entity.DecisionNote = note;
+
+                await _db.SaveChangesAsync(token).ConfigureAwait(false);
+
+                updated = ToDomain(entity);
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        return updated;
+    }
+
+    public Task SaveApprovedProfileAsync(
         ApprovedProfile profile,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(profile);
 
-        // A new approved profile replaces the previous one for this game. Keep
-        // the replaced copy first, so a bad tweak can be reverted. This is the
-        // only write path to ApprovedProfiles, so no caller can skip the
-        // snapshot.
-        var previous = await _db.ApprovedProfiles
-            .AsNoTracking()
-            .Where(x => x.GameId == profile.GameId)
-            .OrderByDescending(x => x.ApprovedAtUtc)
-            .FirstOrDefaultAsync(cancellationToken);
+        return RetryWriteAsync(
+            () => SaveApprovedProfileCoreAsync(profile, cancellationToken),
+            cancellationToken);
+    }
 
-        if (previous is not null)
-        {
-            _db.ProfileRevisions.Add(new ProfileRevisionEntity
+    private async Task SaveApprovedProfileCoreAsync(
+        ApprovedProfile profile,
+        CancellationToken cancellationToken)
+    {
+        await WriteWithRevisionAsync(
+            async token =>
             {
-                Id = $"rev_{Guid.NewGuid():N}",
-                GameId = previous.GameId,
-                ProfileJson = previous.ProfileJson,
-                SourceProfileId = previous.Id,
-                RecommendationId = previous.RecommendationId,
-                CreatedAtUtc = DateTime.UtcNow,
-                Actor = previous.ApprovedBy,
-                Reason = ProfileRevisionReasons.Superseded,
-                IsManuallyEdited = previous.IsManuallyEdited,
-                GainBasis = previous.GainBasis
-            });
-        }
+                // A new approved profile replaces the previous one for this
+                // game. Keep the replaced copy first, so a bad tweak can be
+                // reverted. This is the only write path to ApprovedProfiles,
+                // so no caller can skip the snapshot.
+                var previous = await _db.ApprovedProfiles
+                    .AsNoTracking()
+                    .Where(x => x.GameId == profile.GameId)
+                    .OrderByDescending(x => x.ApprovedAtUtc)
+                    .FirstOrDefaultAsync(token)
+                    .ConfigureAwait(false);
 
-        _db.ApprovedProfiles.Add(new ApprovedProfileEntity
-        {
-            Id = profile.Id,
-            GameId = profile.GameId,
-            RecommendationId = profile.RecommendationId,
-            ProfileJson = ProfileJson.Serialize(profile.Profile),
-            ApprovedBy = profile.ApprovedBy,
-            ApprovedAtUtc = profile.ApprovedAtUtc,
-            IsManuallyEdited = profile.IsManuallyEdited,
-            GainBasis = profile.GainBasis
-        });
+                if (previous is not null)
+                {
+                    _db.ProfileRevisions.Add(new ProfileRevisionEntity
+                    {
+                        Id = $"rev_{Guid.NewGuid():N}",
+                        GameId = previous.GameId,
+                        ProfileJson = previous.ProfileJson,
+                        SourceProfileId = previous.Id,
+                        RecommendationId = previous.RecommendationId,
+                        CreatedAtUtc = DateTime.UtcNow,
+                        Actor = previous.ApprovedBy,
+                        Reason = ProfileRevisionReasons.Superseded,
+                        IsManuallyEdited = previous.IsManuallyEdited,
+                        GainBasis = previous.GainBasis
+                    });
+                }
 
-        await _db.SaveChangesAsync(cancellationToken);
+                _db.ApprovedProfiles.Add(new ApprovedProfileEntity
+                {
+                    Id = profile.Id,
+                    GameId = profile.GameId,
+                    RecommendationId = profile.RecommendationId,
+                    ProfileJson = ProfileJson.Serialize(profile.Profile),
+                    ApprovedBy = profile.ApprovedBy,
+                    ApprovedAtUtc = profile.ApprovedAtUtc,
+                    IsManuallyEdited = profile.IsManuallyEdited,
+                    GainBasis = profile.GainBasis
+                });
+
+                await _db.SaveChangesAsync(token).ConfigureAwait(false);
+            },
+            cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<ApprovedProfile>> GetApprovedProfilesAsync(
@@ -1775,12 +2117,32 @@ public sealed class TrainingStore : IAsyncDisposable
         return entity is null ? null : ToDomain(entity);
     }
 
-    public async Task<ImportRecord> AddImportRecordAsync(
+    public Task<ImportRecord> AddImportRecordAsync(
         ImportRecord record,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(record);
 
+        return RetryWriteAsync(
+            () => AddImportRecordCoreAsync(record, cancellationToken),
+            cancellationToken);
+    }
+
+    private async Task<ImportRecord> AddImportRecordCoreAsync(
+        ImportRecord record,
+        CancellationToken cancellationToken)
+    {
+        await WriteWithRevisionAsync(
+            token => AddImportRecordEntityAsync(record, token),
+            cancellationToken).ConfigureAwait(false);
+
+        return record;
+    }
+
+    private async Task AddImportRecordEntityAsync(
+        ImportRecord record,
+        CancellationToken cancellationToken)
+    {
         var entity = new ImportRecordEntity
         {
             Id = record.Id,
@@ -1801,35 +2163,53 @@ public sealed class TrainingStore : IAsyncDisposable
         };
 
         _db.ImportRecords.Add(entity);
-        await _db.SaveChangesAsync(cancellationToken);
-
-        return ToDomain(entity);
+        await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Records another attempt at content that was already imported. Only the
     /// attempt metadata changes; no observation is written.
     /// </summary>
-    public async Task<ImportRecord?> TouchImportRecordAsync(
+    public Task<ImportRecord?> TouchImportRecordAsync(
         string id,
         DateTime attemptedAtUtc,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
-        var entity = await _db.ImportRecords
-            .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+        return RetryWriteAsync(
+            () => TouchImportRecordCoreAsync(id, attemptedAtUtc, cancellationToken),
+            cancellationToken);
+    }
 
-        if (entity is null)
-        {
-            return null;
-        }
+    private async Task<ImportRecord?> TouchImportRecordCoreAsync(
+        string id,
+        DateTime attemptedAtUtc,
+        CancellationToken cancellationToken)
+    {
+        ImportRecord? touched = null;
 
-        entity.LastImportedAtUtc = attemptedAtUtc;
-        entity.ImportCount += 1;
+        await WriteWithRevisionAsync(
+            async token =>
+            {
+                var entity = await _db.ImportRecords
+                    .FirstOrDefaultAsync(x => x.Id == id, token)
+                    .ConfigureAwait(false);
 
-        await _db.SaveChangesAsync(cancellationToken);
-        return ToDomain(entity);
+                if (entity is null)
+                {
+                    return;
+                }
+
+                entity.LastImportedAtUtc = attemptedAtUtc;
+                entity.ImportCount += 1;
+
+                await _db.SaveChangesAsync(token).ConfigureAwait(false);
+                touched = ToDomain(entity);
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        return touched;
     }
 
     public async Task<IReadOnlyList<ImportRecord>> GetImportRecordsAsync(
@@ -1972,7 +2352,13 @@ public sealed class TrainingStore : IAsyncDisposable
 
         var connectionString = new SqliteConnectionStringBuilder
         {
-            DataSource = fullPath
+            DataSource = fullPath,
+
+            // One second of waiting per statement keeps a busy or locked file
+            // from freezing the UI for the old 30-second default. The retry
+            // loop in this class then waits a little, and gives the user a
+            // clear message if the lock stays held.
+            DefaultTimeout = 1
         }.ToString();
 
         return new DbContextOptionsBuilder<UamDbContext>()

@@ -99,6 +99,8 @@ Implemented through v0.3:
   sessions is larger than the session spread. Otherwise it shows as flat.
   `UAM.Cli progress` prints the same trend from the same database, as text or
   JSON.
+- Packaged-app `--self-test` health check run by the release workflow on both
+  the extracted `.deb` and the Windows single-file executable before publishing.
 - Data management and maintenance in **Settings**: per-import history with
   observation and excluded-row counts, bulk session exclusion with undo,
   archive of old sessions, and an atomic one-step delete for a bad import or
@@ -115,7 +117,7 @@ Implemented through v0.3:
   maps source paths, emits `release-provenance.json` (commit, toolchain, build
   flags and artifact hashes) and `scripts/verify-release.sh` checks checksums,
   provenance and optional GPG signatures in the release workflow.
-- 1015 automated tests across five test projects, covering the engine,
+- 1018 automated tests across five test projects, covering the engine,
 
 Deliberately not included yet:
 
@@ -130,20 +132,20 @@ Deliberately not included yet:
 ---
 
 <!-- release-artifacts:start -->
-## Download and install (v1.2.4)
+## Download and install (v1.2.5)
 
-The v1.2.4 desktop binaries are published at
-**[github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.4](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.4)**:
+The v1.2.5 desktop binaries are published at
+**[github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.5](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.5)**:
 
 | Platform | Asset | Size |
 | --- | --- | --- |
-| Windows 10/11 x64 | `UAM-1.2.4-win-x64.exe` | 51 MB |
-| Linux x64 (Debian/Ubuntu/Kali) | `uam_1.2.4_amd64.deb` | 34 MB |
+| Windows 10/11 x64 | `UAM-1.2.5-win-x64.exe` | 51 MB |
+| Linux x64 (Debian/Ubuntu/Kali) | `uam_1.2.5_amd64.deb` | 34 MB |
 
 `SHA256SUMS.txt` ships beside them and checks out on the published files:
 
 ```bash
-sha256sum -c SHA256SUMS.txt   # 2fdb932e… UAM-1.2.4-win-x64.exe, 769c2849… uam_1.2.4_amd64.deb
+sha256sum -c SHA256SUMS.txt   # b57dfff3… UAM-1.2.5-win-x64.exe, 945dbb86… uam_1.2.5_amd64.deb
 ```
 <!-- release-artifacts:end -->
 
@@ -161,8 +163,8 @@ explicitly.
 ### Linux (Debian/Ubuntu/Kali)
 
 ```bash
-sudo apt install ./uam_1.2.4_amd64.deb
-# or: sudo dpkg -i ./uam_1.2.4_amd64.deb
+sudo apt install ./uam_1.2.6_amd64.deb
+# or: sudo dpkg -i ./uam_1.2.6_amd64.deb
 
 uam                # or launch "Universal Adaptive Mouse" from the menu
 ```
@@ -192,7 +194,7 @@ place.
 No macOS build is published. The binaries are **unsigned** and have no
 auto-update. The CLI (`UAM.Cli`) and the research tools (`UAM.Research`) are not
 packaged; build them from source as described below. Both artifacts were built
-from the `v1.2.4` tag; see
+from the `v1.2.6` tag; see
 [`docs/release-readiness.md`](docs/release-readiness.md) for what was verified
 and which release gates (CI) are still open.
 
@@ -424,8 +426,8 @@ dotnet build
 dotnet test
 ```
 
-`dotnet test UAM.slnx` currently passes 1015 tests: 89 in
-`UAM.AdaptiveEngine.Tests`, 27 in `UAM.Cli.Tests`, 694 in
+`dotnet test UAM.slnx` currently passes 1018 tests: 89 in
+`UAM.AdaptiveEngine.Tests`, 30 in `UAM.Cli.Tests`, 694 in
 `UAM.Desktop.Tests`, 135 in `UAM.Research.Tests`, and 70 in
 `UAM.Input.Tests`. See [`docs/release-readiness.md`](docs/release-readiness.md)
 for the release review and its remaining open gates.
@@ -874,6 +876,8 @@ docs/
 | v1.0 | Stable release: experimental opt-in for Aimlabs canonical imports, platform-neutral input layer with three operating modes, no OS hook or automatic transformation |
 | v1.2.3 | Custom themes with a colour picker and import/export, profile mixing, import size and observation limits, Linux uinput fix, per-user data folder, release automation |
 | v1.2.4 | EF Core migrations with an adopted baseline, a refusal of databases from newer builds, and a leave-one-game prior for the optimizer |
+| v1.2.5 | Packaged-app `--self-test` run by the release workflow on both packages, an explicit write revision so caches stay correct across processes, a retry and clear message for a busy database, and faster page navigation |
+| v1.2.6 | Synthetic performance harness, data management and database health, recommendation evidence, study bundles, import progress and cancellation, accessibility fixes, reproducible releases |
 | next | Code signing and an update story, per-player speed bands, automatic game detection. See [`docs/next-release.md`](docs/next-release.md) |
 
 ### Aimlabs research questions

@@ -20,6 +20,8 @@ public partial class App : Avalonia.Application
     private TrayIcon? _tray;
     private IClassicDesktopStyleApplicationLifetime? _desktop;
     private bool _quitRequested;
+    private UAM.Application.UamApplicationOptions? _selfTestOptions;
+    private string? _selfTestDirectory;
 
     public override void Initialize()
     {
@@ -30,6 +32,13 @@ public partial class App : Avalonia.Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            if (Program.SelfTestMode)
+            {
+                StartSelfTest(desktop);
+                base.OnFrameworkInitializationCompleted();
+                return;
+            }
+
             // A fresh install uses the per-user data folder; an existing
             // working-directory install is kept where it is. Resolve once so
             // themes, the tutorial flag and the database all sit together.
@@ -105,6 +114,94 @@ public partial class App : Avalonia.Application
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    /// <summary>
+    /// Boots the real Avalonia shell against a temporary data folder and runs
+    /// the packaged-app health check. The process exits with the check's
+    /// result, so the release workflow can run it against a packaged artifact.
+    /// </summary>
+    private void StartSelfTest(IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        _desktop = desktop;
+
+        try
+        {
+            _selfTestDirectory = Path.Combine(
+                Path.GetTempPath(),
+                "uam-self-test-" + Guid.NewGuid().ToString("N"));
+            var dataDirectory = Path.Combine(_selfTestDirectory, "data");
+            Directory.CreateDirectory(dataDirectory);
+
+            _selfTestOptions = new UAM.Application.UamApplicationOptions
+            {
+                DatabasePath = Path.Combine(dataDirectory, "uam.db"),
+                ImportFolderPath = Path.Combine(dataDirectory, "imports"),
+                WatchImports = false
+            };
+
+            ThemeService.Instance.Initialize(_selfTestOptions.DatabasePath);
+            ThemeService.Instance.Apply(ThemeService.Instance.Current);
+
+            _composition = AppComposition.Create(_selfTestOptions);
+            _mainWindow = new MainWindow
+            {
+                DataContext = _composition.Main,
+            };
+            desktop.MainWindow = _mainWindow;
+
+            _mainWindow.Opened += (_, _) => Dispatcher.UIThread.Post(
+                () => _ = RunSelfTestAsync(desktop),
+                DispatcherPriority.Background);
+
+            _mainWindow.Show();
+        }
+        catch (Exception exception)
+        {
+            Console.Error.WriteLine("UAM self-test failed to start: " + exception);
+            SelfTestRunner.DeleteTemporaryDirectory(_selfTestDirectory);
+            desktop.Shutdown(1);
+        }
+    }
+
+    private async Task RunSelfTestAsync(
+        IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        var exitCode = 1;
+
+        try
+        {
+            await SelfTestRunner.RunAsync(
+                _composition!,
+                _selfTestOptions!,
+                Console.WriteLine);
+            Console.WriteLine("UAM self-test passed.");
+            exitCode = 0;
+        }
+        catch (Exception exception)
+        {
+            Console.Error.WriteLine("UAM self-test failed: " + exception);
+        }
+        finally
+        {
+            if (_composition is not null)
+            {
+                await _composition.DisposeAsync();
+            }
+
+            try
+            {
+                _mainWindow?.Close();
+            }
+            catch (Exception)
+            {
+                // The window may already be gone; cleanup still continues.
+            }
+
+            SelfTestRunner.DeleteTemporaryDirectory(_selfTestDirectory);
+            desktop.Shutdown(exitCode);
+        }
     }
 
     /// <summary>
