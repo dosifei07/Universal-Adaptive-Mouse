@@ -132,20 +132,20 @@ Deliberately not included yet:
 ---
 
 <!-- release-artifacts:start -->
-## Download and install (v1.2.5)
+## Download and install (v1.2.6)
 
-The v1.2.5 desktop binaries are published at
-**[github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.5](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.5)**:
+The v1.2.6 desktop binaries are published at
+**[github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.6](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.6)**:
 
 | Platform | Asset | Size |
 | --- | --- | --- |
-| Windows 10/11 x64 | `UAM-1.2.5-win-x64.exe` | 51 MB |
-| Linux x64 (Debian/Ubuntu/Kali) | `uam_1.2.5_amd64.deb` | 34 MB |
+| Windows 10/11 x64 | `UAM-1.2.6-win-x64.exe` | 51 MB |
+| Linux x64 (Debian/Ubuntu/Kali) | `uam_1.2.6_amd64.deb` | 34 MB |
 
 `SHA256SUMS.txt` ships beside them and checks out on the published files:
 
 ```bash
-sha256sum -c SHA256SUMS.txt   # b57dfff3… UAM-1.2.5-win-x64.exe, 945dbb86… uam_1.2.5_amd64.deb
+sha256sum -c SHA256SUMS.txt   # eb603c06… UAM-1.2.6-win-x64.exe, a6352346… uam_1.2.6_amd64.deb
 ```
 <!-- release-artifacts:end -->
 
