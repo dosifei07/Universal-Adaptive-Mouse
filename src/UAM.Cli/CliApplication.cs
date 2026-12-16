@@ -49,6 +49,17 @@ internal static class CliApplication
     private static readonly HashSet<string> ProgressValues =
         ["game", "scenario", "db"];
 
+    private static readonly HashSet<string> SyntheticFlags = ["help"];
+
+    private static readonly HashSet<string> SyntheticValues =
+        ["out", "observations", "sessions", "seed", "game", "scenario",
+         "participant", "start"];
+
+    private static readonly HashSet<string> StudyBundleFlags = ["help"];
+
+    private static readonly HashSet<string> StudyBundleValues =
+        ["out", "db", "game", "study", "salt", "protocol-revision"];
+
     private static readonly HashSet<string> ExcludeFlags = ["help"];
 
     private static readonly HashSet<string> ExcludeValues =
@@ -83,7 +94,9 @@ internal static class CliApplication
                 StringComparison.OrdinalIgnoreCase) &&
             !command.Equals("diagnostics", StringComparison.OrdinalIgnoreCase) &&
             !command.Equals("progress", StringComparison.OrdinalIgnoreCase) &&
-            !command.Equals("profile", StringComparison.OrdinalIgnoreCase))
+            !command.Equals("profile", StringComparison.OrdinalIgnoreCase) &&
+            !command.Equals("synthetic", StringComparison.OrdinalIgnoreCase) &&
+            !command.Equals("study-bundle", StringComparison.OrdinalIgnoreCase))
         {
             command = "analyze";
             rest = args;
@@ -105,6 +118,8 @@ internal static class CliApplication
                     cancellationToken),
                 "progress" => await RunProgressAsync(rest, cancellationToken),
                 "profile" => await RunProfileAsync(rest, cancellationToken),
+                "synthetic" => await RunSyntheticAsync(rest, cancellationToken),
+                "study-bundle" => await RunStudyBundleAsync(rest, cancellationToken),
                 _ => 1
             };
         }
@@ -1391,6 +1406,172 @@ internal static class CliApplication
     }
 
     /// <summary>
+    /// Writes a de-identified study bundle with canonical rows, metadata,
+    /// checksums and a deterministic analysis manifest.
+    /// </summary>
+    private static async Task<int> RunStudyBundleAsync(
+        string[] args,
+        CancellationToken cancellationToken)
+    {
+        var options = ParseOptions(args, StudyBundleFlags, StudyBundleValues);
+
+        if (options.ContainsKey("help"))
+        {
+            PrintUsage();
+            return 0;
+        }
+
+        var databasePath = options.GetValueOrDefault("db") ?? DefaultDatabasePath;
+        var output = options.GetValueOrDefault("out")
+            ?? Path.Combine(
+                Path.GetDirectoryName(Path.GetFullPath(databasePath)) ?? ".",
+                $"uam-study-bundle-{DateTime.UtcNow:yyyyMMdd-HHmmss}");
+
+        var service = new StudyBundleService(new TrainingStoreFactory(databasePath));
+        var result = await service.ExportAsync(
+            output,
+            new StudyBundleOptions
+            {
+                StudyId = options.GetValueOrDefault("study") ?? Core.Models.StudyIds.UamV04,
+                ProtocolRevision = options.GetValueOrDefault("protocol-revision")
+                    ?? StudyBundleService.DefaultProtocolRevision,
+                PseudonymSalt = options.GetValueOrDefault("salt")
+                    ?? StudyBundleService.DefaultPseudonymSalt,
+                GameId = options.GetValueOrDefault("game")
+            },
+            cancellationToken);
+
+        Console.WriteLine(result.Message);
+        Console.WriteLine($"Manifest: {result.ManifestPath}");
+        Console.WriteLine($"Manifest SHA-256: {result.ManifestSha256}");
+        return 0;
+    }
+
+    /// <summary>
+    /// Writes the deterministic synthetic dataset as one training document per
+    /// session, so each document imports through the normal provenance path
+    /// and can be deleted or excluded independently.
+    /// </summary>
+    private static async Task<int> RunSyntheticAsync(
+        string[] args,
+        CancellationToken cancellationToken)
+    {
+        var options = ParseOptions(args, SyntheticFlags, SyntheticValues);
+
+        if (options.ContainsKey("help"))
+        {
+            PrintUsage();
+            return 0;
+        }
+
+        var output = options.GetValueOrDefault("out") ?? "synthetic-data";
+        var observations = ParsePositiveInt(options, "observations", 150_000);
+        var sessions = ParsePositiveInt(options, "sessions", 150);
+        var seed = ParseSeed(options.GetValueOrDefault("seed"));
+        var start = DateTime.TryParse(
+            options.GetValueOrDefault("start"),
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+            out var parsedStart)
+            ? parsedStart.ToUniversalTime()
+            : new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        var dataset = SyntheticDatasetGenerator.Generate(new SyntheticDatasetOptions
+        {
+            ObservationCount = observations,
+            SessionCount = sessions,
+            Seed = seed,
+            GameId = options.GetValueOrDefault("game") ?? "valorant",
+            ScenarioId = options.GetValueOrDefault("scenario") ?? "synthetic-gridshot",
+            ParticipantId = options.GetValueOrDefault("participant")
+                ?? "synthetic-participant",
+            StartUtc = start
+        });
+
+        var directory = Path.GetFullPath(output);
+        Directory.CreateDirectory(directory);
+        var sessionIds = dataset.Observations
+            .Select(x => x.SessionId)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(x => x, StringComparer.Ordinal)
+            .ToList();
+
+        foreach (var sessionId in sessionIds)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var rows = dataset.Observations
+                .Where(x => x.SessionId == sessionId)
+                .ToList();
+            var document = new TrainingDocument
+            {
+                Provider = ProviderRegistry.CanonicalJson,
+                CaptureMethod = "synthetic-generator",
+                SourceSessionId = sessionId,
+                ParticipantId = rows[0].ParticipantId,
+                Observations = rows
+            };
+            var path = Path.Combine(directory, sessionId + ".json");
+            await File.WriteAllTextAsync(
+                path,
+                TrainingDocumentJson.Serialize(document),
+                cancellationToken);
+        }
+
+        Console.WriteLine(
+            $"Wrote {dataset.ObservationCount:N0} observations in " +
+            $"{dataset.SessionCount:N0} session document(s) to {directory} " +
+            $"(seed {seed}).");
+        Console.WriteLine(
+            $"Import with: UAM.Cli import --folder \"{directory}\" --db <path>");
+
+        return 0;
+    }
+
+    private static int ParsePositiveInt(
+        Dictionary<string, string?> options,
+        string name,
+        int fallback)
+    {
+        if (!options.TryGetValue(name, out var text) || string.IsNullOrWhiteSpace(text))
+        {
+            return fallback;
+        }
+
+        if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) ||
+            value <= 0)
+        {
+            throw new CliUsageException($"--{name} must be a positive integer.");
+        }
+
+        return value;
+    }
+
+    private static ulong ParseSeed(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return new SyntheticDatasetOptions().Seed;
+        }
+
+        if (ulong.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
+        {
+            return value;
+        }
+
+        if (text.StartsWith("0x", StringComparison.OrdinalIgnoreCase) &&
+            ulong.TryParse(
+                text[2..],
+                NumberStyles.HexNumber,
+                CultureInfo.InvariantCulture,
+                out value))
+        {
+            return value;
+        }
+
+        throw new CliUsageException("--seed must be an unsigned integer.");
+    }
+
+    /// <summary>
     /// The banner is read from the assembly, which gets its version from
     /// <c>Directory.Build.props</c>, so no release has to edit this text.
     /// </summary>
@@ -1419,6 +1600,11 @@ internal static class CliApplication
               UAM.Cli profile clone --game <id> --as <newId> [--db <path>]
               UAM.Cli profile revisions --game <id> [--db <path>]
               UAM.Cli profile revert --game <id> --revision <id> [--db <path>]
+              UAM.Cli synthetic [--out <dir>] [--observations <n>]
+                  [--sessions <n>] [--seed <n>] [--game <id>]
+                  [--scenario <id>] [--participant <id>] [--start <iso>]
+              UAM.Cli study-bundle [--out <dir>] [--db <path>] [--game <id>]
+                  [--study <id>] [--protocol-revision <rev>] [--salt <s>]
 
             Analyze options:
               --game <id>       Game to profile (default: first observation's game)
@@ -1463,6 +1649,25 @@ internal static class CliApplication
               --out <path>      Export file (default: exports/uam-profile-<id>)
               --as <newId>      Game id for the clone
               --revision <id>   Saved copy to restore
+              --db <path>       SQLite database path (default: uam.db)
+
+            Synthetic options:
+              --out <dir>       Output folder for one document per session
+                                (default: synthetic-data)
+              --observations <n> Total observations (default: 150000)
+              --sessions <n>    Number of sessions (default: 150)
+              --seed <n>        Unsigned seed, decimal or 0x hex
+              --game <id>       Game id (default: valorant)
+              --scenario <id>   Scenario id (default: synthetic-gridshot)
+              --participant <id> Participant id
+              --start <iso>     First observation timestamp (UTC)
+
+            Study bundle options:
+              --out <dir>       Bundle folder (default: beside --db)
+              --game <id>       Only export this game
+              --study <id>      Study id recorded in the manifest
+              --protocol-revision <rev>  Protocol revision label
+              --salt <s>        Pseudonym salt (stable across bundles)
               --db <path>       SQLite database path (default: uam.db)
 
             Diagnostics options:

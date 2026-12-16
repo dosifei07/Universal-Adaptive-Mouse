@@ -26,6 +26,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
+          fetch-depth: 0
 
       - uses: actions/setup-dotnet@v6
         with:
@@ -40,10 +41,39 @@ jobs:
         run: dotnet restore UAM.slnx
 
       - name: Test
-        run: dotnet test UAM.slnx --no-restore --logger "trx;LogFileName=test.trx"
+        run: >-
+          dotnet test UAM.slnx --no-restore
+          --filter "Category!=Performance"
+          --logger "trx;LogFileName=test.trx"
+
+      - name: Set reproducible build timestamp
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
 
       - name: Build the two artifacts
         run: scripts/package.sh artifacts
+
+      - name: Sign the checksum file when a release key is configured
+        env:
+          RELEASE_GPG_PRIVATE_KEY: ${{ secrets.RELEASE_GPG_PRIVATE_KEY }}
+          RELEASE_GPG_PASSPHRASE: ${{ secrets.RELEASE_GPG_PASSPHRASE }}
+        run: |
+          if [ -z "${RELEASE_GPG_PRIVATE_KEY:-}" ]; then
+            echo "No RELEASE_GPG_PRIVATE_KEY secret; verifying checksums only."
+            echo "UAM_REQUIRE_SIGNATURE=0" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          printf '%s' "$RELEASE_GPG_PRIVATE_KEY" | gpg --batch --import
+          gpg --batch --yes --pinentry-mode loopback \
+            --passphrase "${RELEASE_GPG_PASSPHRASE:-}" \
+            --armor --detach-sign \
+            --output artifacts/SHA256SUMS.txt.asc artifacts/SHA256SUMS.txt
+          echo "UAM_REQUIRE_SIGNATURE=1" >> "$GITHUB_ENV"
+
+      - name: Verify checksums, provenance and signature
+        run: |
+          test -f artifacts/release-provenance.json
+          UAM_REQUIRE_PROVENANCE=1 UAM_REQUIRE_SIGNATURE=${UAM_REQUIRE_SIGNATURE:-0} \
+            scripts/verify-release.sh artifacts
 
       - name: Upload the artifacts
         uses: actions/upload-artifact@v7
@@ -53,6 +83,9 @@ jobs:
             artifacts/UAM-*-win-x64.exe
             artifacts/uam_*_amd64.deb
             artifacts/SHA256SUMS.txt
+            artifacts/SHA256SUMS.txt.asc
+            artifacts/SHA256SUMS.txt.sig
+            artifacts/release-provenance.json
           if-no-files-found: error
 
       - name: Publish the GitHub release
@@ -65,3 +98,6 @@ jobs:
             artifacts/UAM-*-win-x64.exe
             artifacts/uam_*_amd64.deb
             artifacts/SHA256SUMS.txt
+            artifacts/SHA256SUMS.txt.asc
+            artifacts/SHA256SUMS.txt.sig
+            artifacts/release-provenance.json

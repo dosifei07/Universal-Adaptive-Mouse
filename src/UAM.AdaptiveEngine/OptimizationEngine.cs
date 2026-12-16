@@ -97,7 +97,8 @@ public sealed class OptimizationEngine
     public OptimizationRecommendation BuildRecommendation(
         string gameId,
         PlayerModel globalModel,
-        PlayerModel gameModel)
+        PlayerModel gameModel,
+        IReadOnlyList<GameContribution>? contributors = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(gameId);
         ArgumentNullException.ThrowIfNull(globalModel);
@@ -105,67 +106,129 @@ public sealed class OptimizationEngine
 
         var directionalGains = new Dictionary<int, double>();
         var speedGains = new Dictionary<SpeedBand, double>();
+        var estimateEvidence = new List<RecommendationEstimateEvidence>();
 
         var highestConfidence = 0.0;
         var highestAdjustedConfidence = 0.0;
         var adjustedEstimateCount = 0;
+        var priorShares = new List<double>();
+        var variances = new List<double>();
+        var reliabilities = new List<double>();
 
         for (var sector = 0; sector < _options.DirectionSectors; sector++)
         {
-            var global = FindEstimate(globalModel.DirectionalEstimates, sector);
+            var prior = FindEstimate(globalModel.DirectionalEstimates, sector);
             var game = FindEstimate(gameModel.DirectionalEstimates, sector);
 
-            var confidence = BlendConfidence(
-                global?.Confidence,
+            var blended = Blend(
+                prior?.MeanErrorRatio,
+                game?.MeanErrorRatio,
+                prior?.Confidence,
                 game?.Confidence,
                 game?.SampleCount ?? 0);
-
-            var error = BlendError(
-                global?.MeanErrorRatio,
-                game?.MeanErrorRatio,
-                game?.SampleCount ?? 0);
-
-            var gain = CalculateGain(error, confidence);
+            var quality = QualityFactor(game?.Variance ?? 0, game?.CrossSessionReliability ?? 0);
+            var calibrated = Math.Clamp(blended.Confidence * quality, 0, 1);
+            var gain = CalculateGain(blended.Error, calibrated);
 
             directionalGains[sector] = gain;
-            highestConfidence = Math.Max(highestConfidence, confidence);
+            highestConfidence = Math.Max(highestConfidence, calibrated);
+            priorShares.Add(blended.PriorShare);
 
-            if (Math.Abs(gain - 1.0) > GainEpsilon)
+            if (game is not null)
+            {
+                variances.Add(game.Variance);
+                reliabilities.Add(game.CrossSessionReliability);
+            }
+
+            var adjusted = Math.Abs(gain - 1.0) > GainEpsilon;
+
+            if (adjusted)
             {
                 adjustedEstimateCount++;
-                highestAdjustedConfidence = Math.Max(
-                    highestAdjustedConfidence,
-                    confidence);
+                highestAdjustedConfidence = Math.Max(highestAdjustedConfidence, calibrated);
             }
+
+            estimateEvidence.Add(new RecommendationEstimateEvidence
+            {
+                Kind = "direction",
+                Label = $"Direction {sector}",
+                Sector = sector,
+                GameSampleCount = game?.SampleCount ?? 0,
+                GameSessionCount = game?.SessionCount ?? 0,
+                PriorSampleCount = prior?.SampleCount ?? 0,
+                PriorSessionCount = prior?.SessionCount ?? 0,
+                GameError = game?.MeanErrorRatio,
+                PriorError = prior?.MeanErrorRatio,
+                BlendedError = blended.Error,
+                GameConfidence = game?.Confidence,
+                PriorConfidence = prior?.Confidence,
+                BaseConfidence = blended.Confidence,
+                CalibratedConfidence = calibrated,
+                Variance = game?.Variance ?? 0,
+                CrossSessionReliability = game?.CrossSessionReliability ?? 0,
+                PriorWeightShare = blended.PriorShare,
+                GameWeightShare = 1.0 - blended.PriorShare,
+                Gain = gain,
+                Adjusted = adjusted
+            });
         }
 
         foreach (var band in Enum.GetValues<SpeedBand>())
         {
-            var global = FindEstimate(globalModel.SpeedEstimates, band);
+            var prior = FindEstimate(globalModel.SpeedEstimates, band);
             var game = FindEstimate(gameModel.SpeedEstimates, band);
 
-            var confidence = BlendConfidence(
-                global?.Confidence,
+            var blended = Blend(
+                prior?.MeanErrorRatio,
+                game?.MeanErrorRatio,
+                prior?.Confidence,
                 game?.Confidence,
                 game?.SampleCount ?? 0);
-
-            var error = BlendError(
-                global?.MeanErrorRatio,
-                game?.MeanErrorRatio,
-                game?.SampleCount ?? 0);
-
-            var gain = CalculateGain(error, confidence);
+            var quality = QualityFactor(game?.Variance ?? 0, game?.CrossSessionReliability ?? 0);
+            var calibrated = Math.Clamp(blended.Confidence * quality, 0, 1);
+            var gain = CalculateGain(blended.Error, calibrated);
 
             speedGains[band] = gain;
-            highestConfidence = Math.Max(highestConfidence, confidence);
+            highestConfidence = Math.Max(highestConfidence, calibrated);
+            priorShares.Add(blended.PriorShare);
 
-            if (Math.Abs(gain - 1.0) > GainEpsilon)
+            if (game is not null)
+            {
+                variances.Add(game.Variance);
+                reliabilities.Add(game.CrossSessionReliability);
+            }
+
+            var adjusted = Math.Abs(gain - 1.0) > GainEpsilon;
+
+            if (adjusted)
             {
                 adjustedEstimateCount++;
-                highestAdjustedConfidence = Math.Max(
-                    highestAdjustedConfidence,
-                    confidence);
+                highestAdjustedConfidence = Math.Max(highestAdjustedConfidence, calibrated);
             }
+
+            estimateEvidence.Add(new RecommendationEstimateEvidence
+            {
+                Kind = "speed",
+                Label = $"Speed {band}",
+                Band = band,
+                GameSampleCount = game?.SampleCount ?? 0,
+                GameSessionCount = game?.SessionCount ?? 0,
+                PriorSampleCount = prior?.SampleCount ?? 0,
+                PriorSessionCount = prior?.SessionCount ?? 0,
+                GameError = game?.MeanErrorRatio,
+                PriorError = prior?.MeanErrorRatio,
+                BlendedError = blended.Error,
+                GameConfidence = game?.Confidence,
+                PriorConfidence = prior?.Confidence,
+                BaseConfidence = blended.Confidence,
+                CalibratedConfidence = calibrated,
+                Variance = game?.Variance ?? 0,
+                CrossSessionReliability = game?.CrossSessionReliability ?? 0,
+                PriorWeightShare = blended.PriorShare,
+                GameWeightShare = 1.0 - blended.PriorShare,
+                Gain = gain,
+                Adjusted = adjusted
+            });
         }
 
         var isActionable = adjustedEstimateCount > 0;
@@ -183,6 +246,37 @@ public sealed class OptimizationEngine
             UpdatedAtUtc = now
         };
 
+        var evidence = new RecommendationEvidence
+        {
+            Estimates = estimateEvidence,
+            ContributingGames = contributors ?? [],
+            GameObservationCount = gameModel.DirectionalEstimates.Sum(x => x.SampleCount) +
+                gameModel.SpeedEstimates.Sum(x => x.SampleCount),
+            GameSessionCount = gameModel.DirectionalEstimates.Count > 0
+                ? gameModel.DirectionalEstimates.Max(x => x.SessionCount)
+                : gameModel.SpeedEstimates.Count > 0
+                    ? gameModel.SpeedEstimates.Max(x => x.SessionCount)
+                    : 0,
+            PriorObservationCount = globalModel.DirectionalEstimates.Sum(x => x.SampleCount) +
+                globalModel.SpeedEstimates.Sum(x => x.SampleCount),
+            PriorSessionCount = globalModel.DirectionalEstimates.Count > 0
+                ? globalModel.DirectionalEstimates.Max(x => x.SessionCount)
+                : globalModel.SpeedEstimates.Count > 0
+                    ? globalModel.SpeedEstimates.Max(x => x.SessionCount)
+                    : 0,
+            PriorInfluenceShare = priorShares.Count == 0 ? 0 : priorShares.Average(),
+            MeanVariance = variances.Count == 0 ? 0 : variances.Average(),
+            MeanCrossSessionReliability = reliabilities.Count == 0
+                ? 0
+                : reliabilities.Average(),
+            TrackingQuality = DescribeTrackingQuality(variances, reliabilities),
+            Summary = BuildEvidenceSummary(
+                contributors,
+                priorShares,
+                variances,
+                reliabilities)
+        };
+
         return new OptimizationRecommendation
         {
             GameId = gameId,
@@ -191,11 +285,116 @@ public sealed class OptimizationEngine
             IsActionable = isActionable,
             Confidence = reportedConfidence,
             CreatedAtUtc = now,
+            Evidence = evidence,
             Reason = BuildReason(
                 isActionable,
                 adjustedEstimateCount,
                 reportedConfidence)
         };
+    }
+
+    private readonly record struct BlendResult(
+        double Error,
+        double Confidence,
+        double PriorShare);
+
+    /// <summary>
+    /// Blends the leave-one-game prior with the selected game using the same
+    /// sample-count weight for error and confidence. <see cref="BlendResult.PriorShare"/>
+    /// is the fraction of the result supplied by the prior, so a game with few
+    /// rows visibly leans on the other games.
+    /// </summary>
+    private BlendResult Blend(
+        double? priorError,
+        double? gameError,
+        double? priorConfidence,
+        double? gameConfidence,
+        int gameSampleCount)
+    {
+        if (priorError is null && gameError is null)
+        {
+            return new BlendResult(0, gameConfidence ?? priorConfidence ?? 0, 0);
+        }
+
+        if (priorError is null)
+        {
+            return new BlendResult(gameError ?? 0, gameConfidence ?? 0, 0);
+        }
+
+        if (gameError is null)
+        {
+            return new BlendResult(priorError.Value, priorConfidence ?? 0, 1);
+        }
+
+        var gameWeight = gameSampleCount / (gameSampleCount + _options.PriorWeight);
+        var error = (priorError.Value * (1 - gameWeight)) +
+            (gameError.Value * gameWeight);
+        var confidence = ((priorConfidence ?? 0) * (1 - gameWeight)) +
+            ((gameConfidence ?? 0) * gameWeight);
+
+        return new BlendResult(error, confidence, 1 - gameWeight);
+    }
+
+    /// <summary>
+    /// Discounts sample-count confidence when the game's error is dispersed or
+    /// inconsistent across sessions. With zero variance and zero reliability
+    /// (for example a synthetic test model without those fields) the factor is
+    /// exactly one, so older confidence expectations stay intact.
+    /// </summary>
+    private static double QualityFactor(double variance, double reliability)
+    {
+        var dispersion = Math.Clamp(variance, 0, 10);
+        var reliabilityFactor = 1.0 + (0.25 * Math.Clamp(reliability, 0, 1));
+        return Math.Clamp(
+            (1.0 / (1.0 + dispersion)) * reliabilityFactor,
+            0,
+            1);
+    }
+
+    private static string DescribeTrackingQuality(
+        IReadOnlyCollection<double> variances,
+        IReadOnlyCollection<double> reliabilities)
+    {
+        if (variances.Count == 0)
+        {
+            return "No game-specific tracking data.";
+        }
+
+        var meanVariance = variances.Average();
+        var meanReliability = reliabilities.Average();
+        var stability = meanReliability switch
+        {
+            >= 0.7 => "stable across sessions",
+            >= 0.3 => "moderately consistent across sessions",
+            _ => "low cross-session reliability"
+        };
+        var dispersion = meanVariance switch
+        {
+            <= 0.01 => "tight dispersion",
+            <= 0.05 => "moderate dispersion",
+            _ => "wide dispersion"
+        };
+
+        return $"{dispersion} (variance {meanVariance:0.0000}), " +
+            $"{stability} (reliability {meanReliability:0.00}).";
+    }
+
+    private static string BuildEvidenceSummary(
+        IReadOnlyList<GameContribution>? contributors,
+        IReadOnlyCollection<double> priorShares,
+        IReadOnlyCollection<double> variances,
+        IReadOnlyCollection<double> reliabilities)
+    {
+        var games = contributors is { Count: > 0 }
+            ? "Contributing games: " + string.Join(", ", contributors.Select(
+                x => $"{x.GameId} ({x.SessionCount} session(s), " +
+                    $"{x.ObservationCount} observation(s))")) + "."
+            : "No per-game contribution list was recorded.";
+        var prior = priorShares.Count == 0
+            ? "Prior influence: none."
+            : $"Leave-one-game prior supplied {priorShares.Average():P0} of the blend on average.";
+        var quality = DescribeTrackingQuality(variances, reliabilities);
+        return $"{games} {prior} {quality}";
     }
 
     private static DirectionalEstimate? FindEstimate(
@@ -210,56 +409,6 @@ public sealed class OptimizationEngine
         SpeedBand band)
     {
         return estimates.FirstOrDefault(x => x.Band == band);
-    }
-
-    private double BlendError(
-        double? globalError,
-        double? gameError,
-        int gameSampleCount)
-    {
-        if (globalError is null)
-        {
-            return gameError ?? 0;
-        }
-
-        if (gameError is null)
-        {
-            return globalError.Value;
-        }
-
-        var gameWeight = gameSampleCount /
-            (gameSampleCount + _options.PriorWeight);
-
-        return (globalError.Value * (1 - gameWeight))
-             + (gameError.Value * gameWeight);
-    }
-
-    /// <summary>
-    /// Confidence behind the blended error, using the same game/global weight
-    /// as <see cref="BlendError"/>. Taking the higher of the two would advertise
-    /// evidence from an estimate that contributed only a small share of the
-    /// error behind the gain.
-    /// </summary>
-    private double BlendConfidence(
-        double? globalConfidence,
-        double? gameConfidence,
-        int gameSampleCount)
-    {
-        if (globalConfidence is null)
-        {
-            return gameConfidence ?? 0;
-        }
-
-        if (gameConfidence is null)
-        {
-            return globalConfidence.Value;
-        }
-
-        var gameWeight = gameSampleCount /
-            (gameSampleCount + _options.PriorWeight);
-
-        return (globalConfidence.Value * (1 - gameWeight))
-             + (gameConfidence.Value * gameWeight);
     }
 
     private double CalculateGain(double error, double confidence)

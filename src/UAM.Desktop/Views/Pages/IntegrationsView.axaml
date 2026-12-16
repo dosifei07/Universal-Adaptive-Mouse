@@ -21,14 +21,30 @@
                                Text="Load a canonical training document from a file. Importing the same content again creates no duplicate observations. Every document passes the normal validation and provenance path." />
                     <WrapPanel>
                         <Button Content="Choose file…" Classes="primary"
+                                AutomationProperties.Name="Choose training document to import"
                                 Click="OnChooseImportFile"
                                 IsEnabled="{Binding CanImport}" />
+                        <Button Content="Cancel import" Classes="ghost" Margin="8,0,0,0"
+                                AutomationProperties.Name="Cancel the running import"
+                                Command="{Binding CancelImportCommand}"
+                                IsEnabled="{Binding CanCancelImport}"
+                                IsVisible="{Binding IsImporting}" />
                     </WrapPanel>
+                    <StackPanel Spacing="4" IsVisible="{Binding IsImporting}">
+                        <ProgressBar Minimum="0" Maximum="1"
+                                     Value="{Binding ImportProgressFraction}"
+                                     AutomationProperties.Name="Import progress" />
+                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                   Text="{Binding ImportProgressMessage}" />
+                    </StackPanel>
                     <TextBlock Classes="caption" TextWrapping="Wrap"
                                IsVisible="{Binding HasImportFolderPath}"
                                Text="{Binding ImportFolderPath, StringFormat='A document dropped in this folder imports automatically: {0}'}" />
                     <TextBlock Text="{Binding ImportStatusMessage}" Classes="success"
                                IsVisible="{Binding HasImportStatusMessage}" TextWrapping="Wrap" />
+                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                               IsVisible="{Binding HasCacheWarmStatus}"
+                               Text="{Binding CacheWarmStatus}" />
                 </StackPanel>
             </Border>
 
@@ -92,12 +108,12 @@
                                Text="{Binding Lab.Limitation}" />
 
                     <WrapPanel>
-                        <Button Content="Start session" Classes="primary" Command="{Binding Lab.StartCommand}"
+                        <Button Content="Start session" Classes="primary" AutomationProperties.Name="Start Lab session" Command="{Binding Lab.StartCommand}"
                                 IsEnabled="{Binding Lab.CanStart}" Margin="0,0,8,0" />
-                        <Button Content="Save &amp; import" Classes="ghost" Command="{Binding Lab.CompleteCommand}"
+                        <Button Content="Save &amp; import" Classes="ghost" AutomationProperties.Name="Save and import Lab session" Command="{Binding Lab.CompleteCommand}"
                                 IsEnabled="{Binding Lab.CanComplete}" Margin="0,0,8,0" />
-                        <Button Content="Reset" Classes="ghost" Command="{Binding Lab.ResetCommand}" Margin="0,0,8,0" />
-                        <Button Content="Abort" Classes="ghost" Command="{Binding Lab.AbortCommand}"
+                        <Button Content="Reset" Classes="ghost" AutomationProperties.Name="Reset Lab session" Command="{Binding Lab.ResetCommand}" Margin="0,0,8,0" />
+                        <Button Content="Abort" Classes="ghost" AutomationProperties.Name="Abort Lab session" Command="{Binding Lab.AbortCommand}"
                                 IsVisible="{Binding Lab.IsRunning}" />
                     </WrapPanel>
 
@@ -111,6 +127,7 @@
                             <TextBlock Classes="muted" TextWrapping="Wrap"
                                        Text="Spawns the targets at the distance your in-game flick needs on the mouse pad, at your desktop pointer speed. This applies to the grid the Start button opens; a study protocol plan keeps its fixed distances." />
                             <CheckBox Content="Match the game cm/360"
+                                      AutomationProperties.Name="Match the game cm per 360"
                                       IsChecked="{Binding Lab.MatchGameCm360, Mode=TwoWay}" />
                             <Grid ColumnDefinitions="170,*" RowDefinitions="Auto,Auto,Auto"
                                   RowSpacing="6" ColumnSpacing="10">
@@ -118,16 +135,19 @@
                                            VerticalAlignment="Center" Text="Mouse DPI" />
                                 <TextBox Grid.Row="0" Grid.Column="1" Width="120"
                                          HorizontalAlignment="Left"
+                                         AutomationProperties.Name="Mouse DPI"
                                          Text="{Binding Lab.MouseDpiText, Mode=TwoWay}" />
                                 <TextBlock Grid.Row="1" Grid.Column="0" Classes="muted"
                                            VerticalAlignment="Center" Text="Game cm/360" />
                                 <TextBox Grid.Row="1" Grid.Column="1" Width="120"
                                          HorizontalAlignment="Left"
+                                         AutomationProperties.Name="Game cm per 360"
                                          Text="{Binding Lab.CmPer360Text, Mode=TwoWay}" />
                                 <TextBlock Grid.Row="2" Grid.Column="0" Classes="muted"
                                            VerticalAlignment="Center" Text="OS pointer multiplier" />
                                 <TextBox Grid.Row="2" Grid.Column="1" Width="120"
                                          HorizontalAlignment="Left"
+                                         AutomationProperties.Name="OS pointer multiplier"
                                          Text="{Binding Lab.OsMultiplierText, Mode=TwoWay}" />
                             </Grid>
                             <TextBlock Classes="caption" TextWrapping="Wrap"

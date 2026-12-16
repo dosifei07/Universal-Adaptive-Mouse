@@ -4,7 +4,7 @@
              x:Class="UAM.Desktop.Controls.ThemeEditor"
              x:CompileBindings="False">
 
-    <StackPanel Spacing="12">
+    <StackPanel Spacing="12" KeyboardNavigation.TabNavigation="Continue">
         <Grid ColumnDefinitions="*,300" ColumnSpacing="20">
             <StackPanel Grid.Column="0" Spacing="10">
                 <TextBlock Classes="muted" TextWrapping="Wrap"
@@ -59,7 +59,8 @@
                     <controls:ColorField x:Name="FldDanger" Grid.Row="1" Label="Danger" />
                 </Grid>
 
-                <Expander Header="Heatmap colours (advanced)" HorizontalAlignment="Stretch">
+                <Expander Header="Heatmap colours (advanced)" HorizontalAlignment="Stretch"
+                          AutomationProperties.Name="Heatmap colours (advanced)">
                     <Grid ColumnDefinitions="*,*" ColumnSpacing="12"
                           RowDefinitions="Auto,Auto,Auto" RowSpacing="8" Margin="0,8,0,0">
                         <controls:ColorField x:Name="FldHeatmapNoData" Label="No data" />
@@ -102,6 +103,7 @@
                 </Border>
 
                 <TextBlock x:Name="ContrastText" Classes="warning" TextWrapping="Wrap"
+                           AutomationProperties.LiveSetting="Polite"
                            IsVisible="False" />
 
                 <TextBlock Classes="caption" TextWrapping="Wrap"
@@ -109,15 +111,20 @@
 
                 <WrapPanel>
                     <Button Content="Save and apply" Classes="primary"
+                            AutomationProperties.Name="Save and apply theme"
                             Click="OnSave" Margin="0,0,8,8" />
                     <Button x:Name="DeleteButton" Content="Delete palette" Classes="ghost"
+                            AutomationProperties.Name="Delete palette"
                             Click="OnDelete" Margin="0,0,8,8" IsVisible="False" />
                     <Button Content="Reset fields" Classes="ghost"
+                            AutomationProperties.Name="Reset theme fields"
                             Click="OnReset" Margin="0,0,8,8" />
                     <Button Content="Export JSON..." Classes="ghost"
+                            AutomationProperties.Name="Export theme JSON"
                             Click="OnExport" Margin="0,0,8,8"
                             ToolTip.Tip="Write this palette to a shareable JSON file" />
                     <Button Content="Import JSON..." Classes="ghost"
+                            AutomationProperties.Name="Import theme JSON"
                             Click="OnImport" Margin="0,0,8,8"
                             ToolTip.Tip="Load a palette from an exported JSON file" />
                 </WrapPanel>

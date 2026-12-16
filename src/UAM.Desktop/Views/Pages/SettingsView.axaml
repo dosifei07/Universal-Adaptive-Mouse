@@ -46,7 +46,7 @@
                                Text="This desktop shows no system tray, so UAM cannot hide the window. Closing it quits the app." />
                     <TextBlock Classes="caption" TextWrapping="Wrap"
                                Text="When a transformation runs and a tray is visible, closing or minimizing the window hides it to the tray so the hook stays active. Start UAM again to bring the window back." />
-                    <Button Content="Quit UAM" Classes="ghost" HorizontalAlignment="Left"
+                    <Button Content="Quit UAM" Classes="ghost" AutomationProperties.Name="Quit UAM" HorizontalAlignment="Left"
                             Command="{Binding QuitCommand}" />
                     <TextBlock Classes="caption" TextWrapping="Wrap"
                                Text="Quit stops a running transformation, releases the hook, removes the tray icon and closes the local database." />
@@ -302,15 +302,15 @@
                                 Click="OnCopyDatabasePath" />
                         <Button Content="Open folder" Classes="ghost" Margin="0,0,8,0"
                                 Click="OnOpenDatabaseFolder" />
-                        <Button Content="Back up database" Classes="ghost"
+                        <Button Content="Back up database" Classes="ghost" AutomationProperties.Name="Back up database"
                                 Click="OnBackupDatabase"
                                 IsEnabled="{Binding CanBackUpDatabase}" />
                     </WrapPanel>
                     <WrapPanel>
-                        <Button Content="Export my data..." Classes="ghost" Margin="0,0,8,0"
+                        <Button Content="Export my data..." Classes="ghost" AutomationProperties.Name="Export my data" Margin="0,0,8,0"
                                 Click="OnExportData"
                                 IsEnabled="{Binding CanBackUpDatabase}" />
-                        <Button Content="Restore from a file..." Classes="ghost"
+                        <Button Content="Restore from a file..." Classes="ghost" AutomationProperties.Name="Restore database from a file"
                                 Click="OnRestoreData"
                                 IsEnabled="{Binding CanRestoreDatabase}" />
                     </WrapPanel>
@@ -326,6 +326,165 @@
                             HorizontalAlignment="Left" />
                     <TextBlock Text="{Binding StatusMessage}" Classes="success"
                                IsVisible="{Binding HasStatusMessage}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <Border Classes="card" x:Name="HealthCard">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Database health and maintenance" FontSize="17" FontWeight="SemiBold" />
+                    <Grid ColumnDefinitions="200,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
+                        <TextBlock Grid.Row="0" Grid.Column="0" Classes="muted" Text="Quick check (PRAGMA)" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding QuickCheckText}" FontWeight="SemiBold" />
+                        <TextBlock Grid.Row="1" Grid.Column="0" Classes="muted" Text="Database size" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding DatabaseSizeText}" />
+                        <TextBlock Grid.Row="2" Grid.Column="0" Classes="muted" Text="WAL size" />
+                        <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding WalSizeText}" />
+                        <TextBlock Grid.Row="3" Grid.Column="0" Classes="muted" Text="Free disk space" />
+                        <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding DiskSpaceText}" />
+                        <TextBlock Grid.Row="4" Grid.Column="0" Classes="muted" Text="Last backup" />
+                        <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding LastBackupText}" TextWrapping="Wrap" />
+                        <TextBlock Grid.Row="5" Grid.Column="0" Classes="muted" Text="Summary" />
+                        <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding HealthSummary}" TextWrapping="Wrap" />
+                    </Grid>
+                    <TextBlock Classes="warning" TextWrapping="Wrap"
+                               IsVisible="{Binding HasHealthWarning}"
+                               Text="{Binding HealthWarning}" />
+                    <WrapPanel>
+                        <Button Content="Refresh health" Classes="ghost" AutomationProperties.Name="Refresh database health" Margin="0,0,8,8"
+                                Command="{Binding RefreshCommand}" />
+                        <Button Content="Checkpoint WAL" Classes="ghost" AutomationProperties.Name="Checkpoint the write-ahead log" Margin="0,0,8,8"
+                                Command="{Binding CheckpointWalCommand}"
+                                IsEnabled="{Binding CanMaintainDatabase}" />
+                        <Button Content="Analyze" Classes="ghost" AutomationProperties.Name="Analyze database statistics" Margin="0,0,8,8"
+                                Command="{Binding AnalyzeCommand}"
+                                IsEnabled="{Binding CanMaintainDatabase}" />
+                        <Button Content="Vacuum" Classes="ghost" AutomationProperties.Name="Vacuum the database" Margin="0,0,8,8"
+                                Command="{Binding VacuumCommand}"
+                                IsEnabled="{Binding CanMaintainDatabase}" />
+                        <Button Content="Optimize + vacuum" Classes="ghost" AutomationProperties.Name="Optimize and vacuum the database" Margin="0,0,8,8"
+                                Command="{Binding OptimizeDatabaseCommand}"
+                                IsEnabled="{Binding CanMaintainDatabase}" />
+                    </WrapPanel>
+                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                               Text="WAL checkpoint folds the write-ahead log into the database, ANALYZE refreshes query-planner statistics, and VACUUM rebuilds the file compactly. Every action runs inside SQLite; a full disk, read-only file or busy database is reported with what to do next." />
+                </StackPanel>
+            </Border>
+
+            <Border Classes="card" x:Name="DataManagementCard">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Data management" FontSize="17" FontWeight="SemiBold" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="Review import provenance, undo or bulk-apply exclusions, archive old sessions, and delete a bad import or session. Destructive actions list exact counts and require confirmation." />
+
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="Refresh data lists" Classes="ghost" AutomationProperties.Name="Refresh data management lists"
+                                Command="{Binding RefreshCommand}" />
+                        <Button Content="Undo exclusion on a session" Classes="ghost"
+                                IsVisible="False" />
+                    </StackPanel>
+
+                    <TextBlock Classes="section" Text="IMPORT HISTORY" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               IsVisible="{Binding !HasImportHistory}"
+                               Text="No import records are stored." />
+                    <ItemsControl ItemsSource="{Binding ImportHistory}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Classes="card" Margin="0,4,0,0">
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                                        <StackPanel Spacing="2">
+                                            <TextBlock Text="{Binding SourceSessionId}" FontWeight="SemiBold" />
+                                            <TextBlock Classes="caption"
+                                                       Text="{Binding Provider}" />
+                                            <TextBlock Classes="caption"
+                                                       Text="{Binding BlockText}" />
+                                            <TextBlock Classes="caption"
+                                                       Text="{Binding CountsText}" />
+                                            <TextBlock Classes="caption"
+                                                       Text="{Binding ImportedText}" />
+                                        </StackPanel>
+                                        <Button Grid.Column="1" Content="Delete import..."
+                                                Classes="ghost" VerticalAlignment="Center"
+                                                Command="{Binding DeleteCommand}" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <TextBlock Classes="section" Text="EXCLUSIONS" />
+                    <Grid ColumnDefinitions="190,*" RowDefinitions="Auto,Auto" RowSpacing="6" ColumnSpacing="8">
+                        <TextBlock Grid.Row="0" Grid.Column="0" Classes="inputLabel"
+                                   VerticalAlignment="Center" Text="Exclusion reason" />
+                        <TextBox Grid.Row="0" Grid.Column="1"
+                                 AutomationProperties.Name="Exclusion reason"
+                                 Text="{Binding ExclusionReasonText, Mode=TwoWay}"
+                                 PlaceholderText="operator-interrupted" />
+                        <TextBlock Grid.Row="1" Grid.Column="0" Classes="inputLabel"
+                                   VerticalAlignment="Center" Text="Bulk session ids" />
+                        <TextBox Grid.Row="1" Grid.Column="1"
+                                 AutomationProperties.Name="Session ids to exclude"
+                                 AcceptsReturn="True" MinHeight="54"
+                                 Text="{Binding BulkExcludeSessionIdsText, Mode=TwoWay}"
+                                 PlaceholderText="One session id per line or comma separated" />
+                    </Grid>
+                    <Button Content="Exclude listed sessions..." Classes="ghost" AutomationProperties.Name="Exclude listed sessions"
+                            HorizontalAlignment="Left"
+                            Command="{Binding BulkExcludeCommand}" />
+                    <ItemsControl ItemsSource="{Binding SessionHistory}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" Margin="0,3">
+                                    <StackPanel Spacing="1">
+                                        <TextBlock Text="{Binding SessionId}" FontWeight="SemiBold" />
+                                        <TextBlock Classes="caption" Text="{Binding GameId}" />
+                                        <TextBlock Classes="caption" Text="{Binding CountsText}" />
+                                        <TextBlock Classes="caption" Text="{Binding ExcludedText}" />
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Content="{Binding ActionText}"
+                                            Classes="ghost" VerticalAlignment="Center"
+                                            Command="{Binding ToggleExclusionCommand}" />
+                                    <Button Grid.Column="2" Content="Delete session..."
+                                            Classes="ghost" VerticalAlignment="Center"
+                                            Command="{Binding DeleteCommand}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <TextBlock Classes="section" Text="ARCHIVE OLD DATA" />
+                    <Grid ColumnDefinitions="190,*" RowDefinitions="Auto,Auto" RowSpacing="6" ColumnSpacing="8">
+                        <TextBlock Grid.Row="0" Grid.Column="0" Classes="inputLabel"
+                                   VerticalAlignment="Center" Text="Older than (UTC date)" />
+                        <TextBox Grid.Row="0" Grid.Column="1"
+                                 AutomationProperties.Name="Archive cutoff date"
+                                 Text="{Binding ArchiveCutoffText, Mode=TwoWay}" />
+                        <TextBlock Grid.Row="1" Grid.Column="0" Classes="inputLabel"
+                                   VerticalAlignment="Center" Text="Archive file" />
+                        <TextBox Grid.Row="1" Grid.Column="1"
+                                 AutomationProperties.Name="Archive destination path"
+                                 Text="{Binding ArchiveDestinationPath, Mode=TwoWay}" />
+                    </Grid>
+                    <Button Content="Archive old sessions..." Classes="ghost" AutomationProperties.Name="Archive old sessions"
+                            HorizontalAlignment="Left"
+                            Command="{Binding RequestArchiveOldDataCommand}" />
+
+                    <Border Background="{DynamicResource WarningSoftBrush}" CornerRadius="10" Padding="12"
+                            IsVisible="{Binding HasPendingConfirmation}">
+                        <StackPanel Spacing="8">
+                            <TextBlock Classes="warning" TextWrapping="Wrap"
+                                       Text="{Binding PendingConfirmationVisibilityText}" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Content="Confirm" Classes="primary" AutomationProperties.Name="Confirm action"
+                                        Command="{Binding ConfirmPendingCommand}" />
+                                <Button Content="Cancel" Classes="ghost" AutomationProperties.Name="Cancel action"
+                                        Command="{Binding CancelPendingCommand}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                               Text="Deleting an import removes only that import block's rows and provenance. Deleting a session removes all blocks for that session. Archiving writes a JSON archive (with SHA-256 shown in the status message) before deleting rows." />
                 </StackPanel>
             </Border>
 

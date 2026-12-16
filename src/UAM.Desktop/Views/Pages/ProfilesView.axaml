@@ -225,6 +225,7 @@
                                    VerticalAlignment="Center" Margin="14,0,0,0" Text="Second profile" />
                         <ComboBox Grid.Row="0" Grid.Column="3"
                                   AutomationProperties.Name="Second profile to mix"
+                                  AutomationProperties.HelpText="Profile blended with the first profile"
                                   ItemsSource="{Binding Profiles}"
                                   SelectedItem="{Binding MixSecondProfile, Mode=TwoWay}">
                             <ComboBox.ItemTemplate>
@@ -250,6 +251,8 @@
                                  AutomationProperties.Name="New game id for the mixed profile"
                                  PlaceholderText="New game id, for example valorant-mixed" />
                         <Button Grid.Column="1" Content="Mix profiles" Classes="primary"
+                                AutomationProperties.Name="Mix the selected profiles"
+                                AutomationProperties.HelpText="Creates a saved profile that blends the two selected profiles using the balance slider."
                                 Command="{Binding MixCommand}"
                                 IsEnabled="{Binding CanMix}" />
                     </Grid>

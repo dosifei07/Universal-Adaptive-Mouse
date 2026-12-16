@@ -86,7 +86,8 @@ public sealed class OptimizationService : IOptimizationService
         var recommendation = _engine.BuildRecommendation(
             analysis.GameId,
             analysis.PriorModel,
-            analysis.GameModel);
+            analysis.GameModel,
+            analysis.Contributions);
 
         await using var store = await _storeFactory.CreateAsync(cancellationToken);
 

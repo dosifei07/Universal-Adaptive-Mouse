@@ -71,6 +71,54 @@
                         <TextBlock Classes="muted" TextWrapping="Wrap"
                                    Text="{Binding SelectedRecommendation.Reason}" />
 
+                        <Expander Header="Why this recommendation?"
+                                  HorizontalAlignment="Stretch"
+                                  IsVisible="{Binding SelectedRecommendation.HasEvidence}">
+                            <StackPanel Spacing="6" Margin="0,6,0,0">
+                                <TextBlock Classes="caption" TextWrapping="Wrap"
+                                           Text="{Binding SelectedRecommendation.EvidenceSummary}" />
+                                <TextBlock Classes="caption" TextWrapping="Wrap"
+                                           Text="{Binding SelectedRecommendation.TrackingQualityText}" />
+                                <TextBlock Classes="caption" TextWrapping="Wrap"
+                                           Text="{Binding SelectedRecommendation.PriorInfluenceText}" />
+                                <TextBlock Classes="caption" TextWrapping="Wrap"
+                                           Text="{Binding SelectedRecommendation.ContributingGamesText}" />
+                                <Grid ColumnDefinitions="130,190,*,110">
+                                    <TextBlock Classes="caption" Text="ESTIMATE" />
+                                    <TextBlock Grid.Column="1" Classes="caption" Text="SAMPLES" />
+                                    <TextBlock Grid.Column="2" Classes="caption" Text="EVIDENCE" />
+                                    <TextBlock Grid.Column="3" Classes="caption" Text="RESULT" />
+                                </Grid>
+                                <ItemsControl ItemsSource="{Binding SelectedRecommendation.EvidenceRows}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid ColumnDefinitions="130,190,*,110" Margin="0,3">
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
+                                                    <TextBlock Classes="caption"
+                                                               Text="{Binding BlendedText}" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="1">
+                                                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                                                               Text="{Binding SampleCountsText}" />
+                                                    <TextBlock Classes="caption"
+                                                               Text="{Binding PriorInfluenceText}" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2">
+                                                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                                                               Text="{Binding ConfidenceText}" />
+                                                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                                                               Text="{Binding QualityText}" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="3" Text="{Binding GainText}"
+                                                           TextWrapping="Wrap" VerticalAlignment="Center" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Expander>
+
                         <!--
                             The before/after view: what the approved profile
                             carries today, what this recommendation would store,

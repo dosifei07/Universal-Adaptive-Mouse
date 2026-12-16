@@ -22,6 +22,9 @@ public sealed class RecommendationEntity
 
     public string Reason { get; set; } = "";
 
+    /// <summary>Serialized <c>RecommendationEvidence</c>; null for older rows.</summary>
+    public string? EvidenceJson { get; set; }
+
     public string ProposedProfileJson { get; set; } = "";
 
     public DateTime CreatedAtUtc { get; set; }

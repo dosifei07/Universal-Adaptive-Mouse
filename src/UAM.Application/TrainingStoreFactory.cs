@@ -171,6 +171,17 @@ public sealed class TrainingStoreFactory
             cancellationToken);
     }
 
+    /// <summary>
+    /// Loads the shared observation snapshot off the UI thread so the next
+    /// analysis, dashboard or optimization page opens warm instead of paying
+    /// the full SQLite read on its first activation.
+    /// </summary>
+    public Task WarmObservationsCacheAsync(
+        CancellationToken cancellationToken = default)
+    {
+        return GetObservationsAsync(cancellationToken);
+    }
+
     private void InvalidateIfChangedLocked(string fingerprint)
     {
         if (_cachePrimed &&

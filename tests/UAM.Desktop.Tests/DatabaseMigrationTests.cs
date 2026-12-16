@@ -57,8 +57,12 @@ public sealed class DatabaseMigrationTests : IDisposable
 
         var applied = await ReadAppliedMigrationsAsync(path);
 
-        Assert.Single(applied);
+        Assert.Equal(2, applied.Count);
         Assert.EndsWith("_InitialCreate", applied[0], StringComparison.Ordinal);
+        Assert.EndsWith(
+            "_AddRecommendationEvidence",
+            applied[1],
+            StringComparison.Ordinal);
     }
 
     [Fact]
@@ -86,7 +90,7 @@ public sealed class DatabaseMigrationTests : IDisposable
         // The file is stamped, not migrated: one history row, and the same rows
         // are still there.
         var applied = await ReadAppliedMigrationsAsync(path);
-        Assert.Single(applied);
+        Assert.Equal(2, applied.Count);
 
         // Opening it again must not add a second history row or repeat the
         // additive repair.
@@ -96,7 +100,7 @@ public sealed class DatabaseMigrationTests : IDisposable
             Assert.Single(await store.LoadObservationsAsync());
         }
 
-        Assert.Single(await ReadAppliedMigrationsAsync(path));
+        Assert.Equal(2, (await ReadAppliedMigrationsAsync(path)).Count);
 
         var tables = await ReadTableNamesAsync(path);
         Assert.Contains("ProfileRevisions", tables);
@@ -226,7 +230,7 @@ public sealed class DatabaseMigrationTests : IDisposable
 
         // Nothing was applied or removed: the baseline row and the unknown row
         // are both still recorded.
-        Assert.Equal(2, (await ReadAppliedMigrationsAsync(path)).Count);
+        Assert.Equal(3, (await ReadAppliedMigrationsAsync(path)).Count);
     }
 
     private static async Task<HashSet<string>> ReadTableNamesAsync(string path)

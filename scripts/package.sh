@@ -4,6 +4,7 @@
 #   artifacts/UAM-<version>-win-x64.exe   Windows self-contained single file
 #   artifacts/uam_<version>_amd64.deb     Debian package with the Linux tree
 #   artifacts/SHA256SUMS.txt              checksums for the two files above
+#   artifacts/release-provenance.json     commit, toolchain, flags and hashes
 #
 # Usage: scripts/package.sh [output-directory]
 #
@@ -30,22 +31,35 @@ fi
 
 echo "UAM $version -> $out"
 rm -rf "$out/win-x64" "$out/linux-x64" "$out/deb"
-rm -f "$out"/UAM-*-win-x64.exe "$out"/uam_*_amd64.deb "$out/SHA256SUMS.txt"
+rm -f "$out"/UAM-*-win-x64.exe "$out"/uam_*_amd64.deb \
+    "$out/SHA256SUMS.txt" "$out/release-provenance.json" \
+    "$out"/SHA256SUMS.txt.sig "$out"/SHA256SUMS.txt.asc
+
+# Reproducible build settings: deterministic IL and single-file bundles,
+# stable source-path mapping, and no debug symbols. Override the path map via
+# UAM_PATH_MAP if a different source root is needed.
+path_map=${UAM_PATH_MAP:-"$repo=/_/uam"}
+publish_uam() {
+    "$dotnet" publish "$repo/$project" -c Release "$@" \
+        -p:ContinuousIntegrationBuild=true \
+        -p:Deterministic=true \
+        -p:PathMap="$path_map" \
+        -p:DebugType=none \
+        -p:IncludeSourceRevisionInInformationalVersion=false
+}
 
 # Windows: one self-contained file, no debug symbols in the release.
-"$dotnet" publish "$repo/$project" -c Release -r win-x64 --self-contained true \
+publish_uam -r win-x64 --self-contained true \
     -p:PublishSingleFile=true \
     -p:IncludeNativeLibrariesForSelfExtract=true \
     -p:EnableCompressionInSingleFile=true \
-    -p:DebugType=none \
     -o "$out/win-x64"
 rm -f "$out"/win-x64/*.pdb
 mv "$out/win-x64/UAM.Desktop.exe" "$out/UAM-$version-win-x64.exe"
 rm -rf "$out/win-x64"
 
 # Linux: a directory tree, which becomes /opt/uam in the package.
-"$dotnet" publish "$repo/$project" -c Release -r linux-x64 --self-contained true \
-    -p:DebugType=none \
+publish_uam -r linux-x64 --self-contained true \
     -o "$out/linux-x64"
 find "$out/linux-x64" -name '*.pdb' -delete
 
@@ -77,6 +91,40 @@ rm -rf "$root"
 
 # Checksums, in the order the README names the files.
 (cd "$out" && sha256sum "UAM-$version-win-x64.exe" "uam_${version}_amd64.deb" > SHA256SUMS.txt)
+
+# Provenance so a release artifact can be traced to a commit, toolchain and
+# exact build inputs without trusting the release notes.
+commit=$(git -C "$repo" rev-parse HEAD 2>/dev/null || echo unknown)
+tag=$(git -C "$repo" describe --tags --exact-match 2>/dev/null || true)
+ref=${GITHUB_REF:-$(git -C "$repo" symbolic-ref -q --short HEAD 2>/dev/null || echo unknown)}
+dotnet_version=$("$dotnet" --version)
+package_sha=$(sha256sum "$repo/scripts/package.sh" | cut -d' ' -f1)
+if [ -n "${SOURCE_DATE_EPOCH:-}" ]; then
+    built_at=$(date -u -d "@$SOURCE_DATE_EPOCH" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null ||
+        date -u -r "$SOURCE_DATE_EPOCH" +%Y-%m-%dT%H:%M:%SZ)
+else
+    built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+fi
+printf '%s\n' \
+    "{" \
+    "  \"schemaVersion\": \"1.0\"," \
+    "  \"product\": \"UAM\"," \
+    "  \"version\": \"$version\"," \
+    "  \"commit\": \"$commit\"," \
+    "  \"tag\": \"$tag\"," \
+    "  \"ref\": \"$ref\"," \
+    "  \"builtAtUtc\": \"$built_at\"," \
+    "  \"sourceDateEpoch\": \"${SOURCE_DATE_EPOCH:-}\"," \
+    "  \"dotnetVersion\": \"$dotnet_version\"," \
+    "  \"runnerOs\": \"${RUNNER_OS:-$(uname -s)}\"," \
+    "  \"packageScriptSha256\": \"$package_sha\"," \
+    "  \"reproducibleBuild\": {\"deterministic\": true, \"pathMap\": \"$path_map\", \"continuousIntegrationBuild\": true, \"debugType\": \"none\"}," \
+    "  \"artifacts\": {" \
+    "    \"UAM-$version-win-x64.exe\": {\"sha256\": \"$(sha256sum "$out/UAM-$version-win-x64.exe" | cut -d' ' -f1)\", \"bytes\": $(stat -c%s "$out/UAM-$version-win-x64.exe")}," \
+    "    \"uam_${version}_amd64.deb\": {\"sha256\": \"$(sha256sum "$out/uam_${version}_amd64.deb" | cut -d' ' -f1)\", \"bytes\": $(stat -c%s "$out/uam_${version}_amd64.deb")}" \
+    "  }," \
+    "  \"checksumsFile\": {\"name\": \"SHA256SUMS.txt\", \"sha256\": \"$(sha256sum "$out/SHA256SUMS.txt" | cut -d' ' -f1)\"}" \
+    "}" > "$out/release-provenance.json"
 
 echo
 (cd "$out" && sha256sum -c SHA256SUMS.txt && ls -l "UAM-$version-win-x64.exe" "uam_${version}_amd64.deb" SHA256SUMS.txt)

@@ -30,5 +30,12 @@ public sealed record OptimizationRecommendation
 
     public string Reason { get; init; } = "";
 
+    /// <summary>
+    /// Evidence behind the recommendation: contributing games and sessions,
+    /// prior influence, dispersion, tracking quality and per-estimate detail.
+    /// Null for older stored recommendations created before this field.
+    /// </summary>
+    public RecommendationEvidence? Evidence { get; init; }
+
     public DateTime CreatedAtUtc { get; init; }
 }

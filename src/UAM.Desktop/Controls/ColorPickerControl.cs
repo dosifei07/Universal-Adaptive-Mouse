@@ -1,5 +1,6 @@
 using System;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
@@ -103,6 +104,12 @@ public sealed class ColorPickerControl : UserControl
         _satVal.Children.Add(_satValThumb);
         _satVal.PointerPressed += OnSatValPressed;
         _satVal.PointerMoved += OnSatValMoved;
+        _satVal.Focusable = true;
+        _satVal.KeyDown += OnSatValKeyDown;
+        AutomationProperties.SetName(_satVal, "Saturation and brightness");
+        AutomationProperties.SetHelpText(
+            _satVal,
+            "Use the arrow keys to change saturation and brightness.");
 
         _hueBar = new Canvas
         {
@@ -147,6 +154,12 @@ public sealed class ColorPickerControl : UserControl
         _hueBar.Children.Add(_hueThumb);
         _hueBar.PointerPressed += OnHuePressed;
         _hueBar.PointerMoved += OnHueMoved;
+        _hueBar.Focusable = true;
+        _hueBar.KeyDown += OnHueKeyDown;
+        AutomationProperties.SetName(_hueBar, "Hue strip");
+        AutomationProperties.SetHelpText(
+            _hueBar,
+            "Use the left and right arrow keys to change hue.");
 
         _preview = new Border
         {
@@ -162,6 +175,8 @@ public sealed class ColorPickerControl : UserControl
             FontFamily = new FontFamily("monospace"),
             FontSize = 12
         };
+        AutomationProperties.SetName(_readout, "Current colour hex value");
+        AutomationProperties.SetLiveSetting(_readout, AutomationLiveSetting.Polite);
 
         var footer = new Grid
         {
@@ -178,7 +193,7 @@ public sealed class ColorPickerControl : UserControl
         var hint = new TextBlock
         {
             Text = "Drag inside the square for saturation and brightness, " +
-                "or drag the strip for hue.",
+                "drag the strip for hue, or focus either area and use the arrow keys.",
             TextWrapping = TextWrapping.Wrap,
             FontSize = 11,
             Opacity = 0.75
@@ -198,6 +213,80 @@ public sealed class ColorPickerControl : UserControl
         };
 
         SetColor(Colors.Gray, notify: false);
+    }
+
+    private void OnSatValKeyDown(object? sender, KeyEventArgs e)
+    {
+        var step = e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? 0.05 : 0.01;
+        var handled = true;
+
+        switch (e.Key)
+        {
+            case Key.Left:
+                _saturation = Math.Clamp(_saturation - step, 0, 1);
+                break;
+            case Key.Right:
+                _saturation = Math.Clamp(_saturation + step, 0, 1);
+                break;
+            case Key.Down:
+                _value = Math.Clamp(_value - step, 0, 1);
+                break;
+            case Key.Up:
+                _value = Math.Clamp(_value + step, 0, 1);
+                break;
+            case Key.Home:
+                _saturation = 0;
+                break;
+            case Key.End:
+                _saturation = 1;
+                break;
+            default:
+                handled = false;
+                break;
+        }
+
+        if (!handled)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        UpdateVisuals();
+        ColorChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void OnHueKeyDown(object? sender, KeyEventArgs e)
+    {
+        var step = e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? 15 : 3;
+        var handled = true;
+
+        switch (e.Key)
+        {
+            case Key.Left:
+                _hue = (_hue - step + 360) % 360;
+                break;
+            case Key.Right:
+                _hue = (_hue + step) % 360;
+                break;
+            case Key.Home:
+                _hue = 0;
+                break;
+            case Key.End:
+                _hue = 359;
+                break;
+            default:
+                handled = false;
+                break;
+        }
+
+        if (!handled)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        UpdateVisuals();
+        ColorChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>The currently selected colour (opaque RGB).</summary>

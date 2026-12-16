@@ -1,5 +1,6 @@
 using System;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Data;
 using Avalonia.Interactivity;
@@ -70,6 +71,12 @@ public partial class ColorField : UserControl
     private void UpdateLabel()
     {
         LabelText.Text = Label;
+        AutomationProperties.SetName(ValueBox, Label);
+        AutomationProperties.SetName(
+            SwatchButton,
+            string.IsNullOrWhiteSpace(Label)
+                ? "Open the colour picker"
+                : $"Open the colour picker for {Label}");
     }
 
     private void UpdateValue()

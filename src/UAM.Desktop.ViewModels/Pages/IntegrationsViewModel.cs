@@ -18,7 +18,14 @@ public sealed class IntegrationsViewModel : PageViewModelBase
     private readonly IProviderHealthService? _healthService;
     private readonly IAimlabsExperimentalModule? _aimlabs;
     private readonly IImportService? _importService;
+    private readonly Func<CancellationToken, Task>? _warmCache;
     private readonly string? _importFolderPath;
+
+    private CancellationTokenSource? _importCancellation;
+    private string _importProgressMessage = string.Empty;
+    private double _importProgressFraction;
+    private bool _isImporting;
+    private string? _cacheWarmStatus;
 
     private string _aimlabsDataFolder = string.Empty;
     private string? _aimlabsStatusMessage;
@@ -38,12 +45,17 @@ public sealed class IntegrationsViewModel : PageViewModelBase
         IAimlabsExperimentalModule? aimlabs = null,
         IHostActivityGuard? activityGuard = null,
         IImportService? importService = null,
-        string? importFolderPath = null)
+        string? importFolderPath = null,
+        Func<CancellationToken, Task>? warmCache = null)
         : base(PageKey.Integrations)
     {
         _healthService = healthService;
         _aimlabs = aimlabs;
         _importService = importService;
+        _warmCache = warmCache;
+        CancelImportCommand = new RelayCommand(
+            () => _importCancellation?.Cancel(),
+            () => IsImporting);
         // Show the real folder, not the relative setting from the options.
         _importFolderPath = string.IsNullOrWhiteSpace(importFolderPath)
             ? null
@@ -133,6 +145,51 @@ public sealed class IntegrationsViewModel : PageViewModelBase
     public bool HasImportStatusMessage =>
         !string.IsNullOrWhiteSpace(_importStatusMessage);
 
+    public bool IsImporting
+    {
+        get => _isImporting;
+        private set
+        {
+            if (SetProperty(ref _isImporting, value))
+            {
+                OnPropertyChanged(nameof(CanCancelImport));
+                CancelImportCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public bool CanCancelImport => IsImporting;
+
+    public string ImportProgressMessage
+    {
+        get => _importProgressMessage;
+        private set => SetProperty(ref _importProgressMessage, value ?? string.Empty);
+    }
+
+    public double ImportProgressFraction
+    {
+        get => _importProgressFraction;
+        private set => SetProperty(ref _importProgressFraction, value);
+    }
+
+    public string? CacheWarmStatus
+    {
+        get => _cacheWarmStatus;
+        private set
+        {
+            if (SetProperty(ref _cacheWarmStatus, value))
+            {
+                OnPropertyChanged(nameof(HasCacheWarmStatus));
+            }
+        }
+    }
+
+    public bool HasCacheWarmStatus => !string.IsNullOrWhiteSpace(_cacheWarmStatus);
+
+    public Task CacheWarmTask { get; private set; } = Task.CompletedTask;
+
+    public RelayCommand CancelImportCommand { get; }
+
     /// <summary>
     /// Imports a canonical training document through the normal validation
     /// and provenance path. Re-importing the same content stores nothing.
@@ -151,12 +208,26 @@ public sealed class IntegrationsViewModel : PageViewModelBase
 
         ImportStatusMessage = null;
 
-        await RunSafeAsync(async () =>
-        {
-            var result = await _importService.ImportFileAsync(
-                filePath,
-                cancellationToken);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken);
+        _importCancellation = linked;
+        IsImporting = true;
+        ImportProgressMessage = "Reading the document.";
+        ImportProgressFraction = 0;
+        ErrorMessage = null;
 
+        try
+        {
+            var result = await _importService.ImportFileWithProgressAsync(
+                filePath,
+                new InlineProgress<ImportProgress>(update =>
+                {
+                    ImportProgressMessage = update.Message;
+                    ImportProgressFraction = update.Fraction;
+                }),
+                linked.Token);
+
+            ImportProgressFraction = 1;
             ImportStatusMessage = result.Outcome switch
             {
                 ImportOutcome.Duplicate =>
@@ -164,6 +235,66 @@ public sealed class IntegrationsViewModel : PageViewModelBase
                 _ => $"Imported {result.SavedCount} observations and rejected " +
                      $"{result.RejectedCount}. Open Analysis to review them."
             };
+
+            if (result.Outcome == ImportOutcome.Imported)
+            {
+                BeginCacheWarm();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            ImportStatusMessage =
+                "Import cancelled. The database transaction was rolled back, " +
+                "so no partial observation or provenance row was stored.";
+            ImportProgressMessage = "Cancelled.";
+        }
+        catch (Exception exception) when (
+            exception is IOException or InvalidOperationException or
+            UnauthorizedAccessException or ArgumentException or
+            System.Text.Json.JsonException)
+        {
+            ErrorMessage = exception.Message;
+            ImportStatusMessage = null;
+        }
+        finally
+        {
+            _importCancellation = null;
+            IsImporting = false;
+            CancelImportCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    private sealed class InlineProgress<T> : IProgress<T>
+    {
+        private readonly Action<T> _handler;
+
+        public InlineProgress(Action<T> handler) => _handler = handler;
+
+        public void Report(T value) => _handler(value);
+    }
+
+    private void BeginCacheWarm()
+    {
+        if (_warmCache is null)
+        {
+            return;
+        }
+
+        var warm = _warmCache;
+        CacheWarmStatus = "Warming the analysis cache in the background.";
+        CacheWarmTask = Task.Run(async () =>
+        {
+            try
+            {
+                await warm(CancellationToken.None);
+                CacheWarmStatus = "Analysis cache is warm.";
+            }
+            catch (Exception exception) when (
+                exception is IOException or InvalidOperationException or
+                UnauthorizedAccessException)
+            {
+                CacheWarmStatus = $"Cache warm-up did not finish: {exception.Message}";
+            }
         });
     }
 

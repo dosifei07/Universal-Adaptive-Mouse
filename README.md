@@ -99,7 +99,23 @@ Implemented through v0.3:
   sessions is larger than the session spread. Otherwise it shows as flat.
   `UAM.Cli progress` prints the same trend from the same database, as text or
   JSON.
-- 978 automated tests across five test projects, covering the engine,
+- Data management and maintenance in **Settings**: per-import history with
+  observation and excluded-row counts, bulk session exclusion with undo,
+  archive of old sessions, and an atomic one-step delete for a bad import or
+  session after showing exactly what will be removed. **Database health** runs
+  `PRAGMA quick_check`, reports database and WAL sizes plus the last backup,
+  and offers safe checkpoint, `VACUUM`, `ANALYZE` and optimize actions with
+  clear disk-full and read-only guidance.
+- Recommendation explainability: each recommendation records the contributing
+  games and sessions, leave-one-game prior influence, per-bucket sample counts,
+  cross-session dispersion, tracking quality and a confidence calibrated beyond
+  sample count alone. The Optimization page shows the evidence without
+  approving anything.
+- Reproducible releases: `scripts/package.sh` uses deterministic build flags,
+  maps source paths, emits `release-provenance.json` (commit, toolchain, build
+  flags and artifact hashes) and `scripts/verify-release.sh` checks checksums,
+  provenance and optional GPG signatures in the release workflow.
+- 1015 automated tests across five test projects, covering the engine,
 
 Deliberately not included yet:
 
@@ -408,11 +424,25 @@ dotnet build
 dotnet test
 ```
 
-`dotnet test UAM.slnx` currently passes 978 tests: 89 in
-`UAM.AdaptiveEngine.Tests`, 24 in `UAM.Cli.Tests`, 660 in
+`dotnet test UAM.slnx` currently passes 1015 tests: 89 in
+`UAM.AdaptiveEngine.Tests`, 27 in `UAM.Cli.Tests`, 694 in
 `UAM.Desktop.Tests`, 135 in `UAM.Research.Tests`, and 70 in
 `UAM.Input.Tests`. See [`docs/release-readiness.md`](docs/release-readiness.md)
 for the release review and its remaining open gates.
+
+The 150,000-observation synthetic performance harness is tagged
+`Category=Performance` and excluded from the normal test run. Run it with:
+
+```bash
+UAM_PERF_RUN=1 UAM_PERF_OUT=/tmp/uam-perf.jsonl \
+  dotnet test tests/UAM.Desktop.Tests/UAM.Desktop.Tests.csproj \
+  -c Release --filter "Category=Performance"
+```
+
+It measures deterministic dataset generation, import, startup composition,
+cold and warm page activation, analysis, recommendation generation and
+history filters, and prints one JSON line per measurement. The `build` workflow
+runs it on a schedule, on manual dispatch and on tags, never on pull requests.
 
 ### Build the release artifacts
 
@@ -425,9 +455,17 @@ scripts/package.sh            # writes to artifacts/
 It reads the version from `Directory.Build.props`, publishes for `win-x64` and
 `linux-x64`, and stages the Debian tree from `packaging/linux`, the udev rule
 in `src/UAM.Input.Linux` and `LICENSE`. The output is
-`UAM-<version>-win-x64.exe`, `uam_<version>_amd64.deb` and `SHA256SUMS.txt`.
-It needs the .NET 10 SDK and `dpkg-deb`. The Windows file is a cross-publish,
-so the script does not run it.
+`UAM-<version>-win-x64.exe`, `uam_<version>_amd64.deb`, `SHA256SUMS.txt` and
+`release-provenance.json`. The provenance file names the commit, ref, tag,
+toolchain version, source date epoch, deterministic build flags and each
+artifact's SHA-256 and byte size. `scripts/verify-release.sh [dir]` checks the
+checksum file, the provenance hashes and any `SHA256SUMS.txt.sig` or
+`.asc` signature; set `UAM_REQUIRE_PROVENANCE=1` or
+`UAM_REQUIRE_SIGNATURE=1` to fail when they are absent. The release workflow
+does this automatically after signing (when `RELEASE_GPG_PRIVATE_KEY` is
+configured) and before publishing. It needs the .NET 10 SDK and `dpkg-deb`.
+The Windows file is a cross-publish, so the script does not run it.
+`SOURCE_DATE_EPOCH` pins the provenance timestamp.
 
 ---
 
@@ -512,6 +550,11 @@ UAM.Cli exclude-session <sessionId> --reason <reason>
     [--note <text>] [--actor <name>] [--db <path>]
 UAM.Cli diagnostics [--out <dir>] [--db <path>] [--redact]
 UAM.Cli progress [--game <id>] [--scenario <id>] [--json] [--db <path>]
+UAM.Cli synthetic [--out <dir>] [--observations <n>] [--sessions <n>]
+    [--seed <n>] [--game <id>] [--scenario <id>] [--participant <id>]
+    [--start <iso>]
+UAM.Cli study-bundle [--out <dir>] [--db <path>] [--game <id>]
+    [--study <id>] [--protocol-revision <rev>] [--salt <s>]
 UAM.Cli profile export --game <id> [--format json|toml|ini]
     [--out <path>] [--db <path>]
 UAM.Cli profile clone --game <id> --as <newId> [--db <path>]
@@ -540,6 +583,25 @@ Progress options:
   --game <id>       Only sessions of this game
   --scenario <id>   Only sessions of this scenario
   --json            Print the trend as JSON instead of a table
+  --db <path>       SQLite database path (default: uam.db)
+
+Synthetic options:
+  --out <dir>       Output folder for one document per session
+                    (default: synthetic-data)
+  --observations <n> Total observations (default: 150000)
+  --sessions <n>    Number of sessions (default: 150)
+  --seed <n>        Unsigned seed, decimal or 0x hex
+  --game <id>       Game id (default: valorant)
+  --scenario <id>   Scenario id (default: synthetic-gridshot)
+  --participant <id> Participant id
+  --start <iso>     First observation timestamp (UTC)
+
+Study bundle options:
+  --out <dir>       Bundle folder (default: beside --db)
+  --game <id>       Only export this game
+  --study <id>      Study id recorded in the manifest
+  --protocol-revision <rev>  Protocol revision label
+  --salt <s>        Pseudonym salt (stable across bundles)
   --db <path>       SQLite database path (default: uam.db)
 
 Profile options:
@@ -727,7 +789,10 @@ docs/
 ## Known limitations
 
 - The optimization math is a prototype, not a validated aiming algorithm.
-- Confidence currently uses sample count only, not dispersion or tracking quality.
+- Confidence is reported with an evidence panel, but its calibration constants
+  are engineering defaults rather than validated thresholds: sample count is
+  adjusted by cross-session dispersion and tracking quality, and the panel shows
+  the contributing games and sessions and the leave-one-game prior influence.
 - The optimizer's player prior is a leave-one-game prior: it is built from the
   player's other games only, so the selected game cannot count twice in the
   blend. With a single game there is no prior, and the game's own estimate is

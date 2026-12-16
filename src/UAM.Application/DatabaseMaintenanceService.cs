@@ -3,6 +3,66 @@ using Microsoft.Data.Sqlite;
 
 namespace UAM.Application;
 
+/// <summary>A maintenance action refused with an actionable explanation.</summary>
+public sealed class DatabaseMaintenanceException : InvalidOperationException
+{
+    public DatabaseMaintenanceException(string message)
+        : base(message)
+    {
+    }
+
+    public DatabaseMaintenanceException(string message, Exception inner)
+        : base(message, inner)
+    {
+    }
+}
+
+/// <summary>Snapshot of the local database file's health and footprint.</summary>
+public sealed record DatabaseHealthReport
+{
+    public bool DatabaseExists { get; init; }
+
+    public bool QuickCheckOk { get; init; }
+
+    /// <summary>First row of PRAGMA quick_check ("ok" when healthy).</summary>
+    public string QuickCheckMessage { get; init; } = "";
+
+    public long DatabaseBytes { get; init; }
+
+    public long WalBytes { get; init; }
+
+    public int SessionCount { get; init; }
+
+    public int ObservationCount { get; init; }
+
+    /// <summary>Latest backup copy found beside the database, if any.</summary>
+    public string? LastBackupPath { get; init; }
+
+    public DateTime? LastBackupUtc { get; init; }
+
+    /// <summary>True when the database file itself is marked read-only.</summary>
+    public bool IsReadOnly { get; init; }
+
+    /// <summary>Free bytes on the volume holding the database, when known.</summary>
+    public long? AvailableFreeBytes { get; init; }
+
+    /// <summary>True when the volume is below the safety threshold.</summary>
+    public bool IsLowDiskSpace { get; init; }
+
+    public string Summary { get; init; } = "";
+}
+
+/// <summary>Outcome of a checkpoint, VACUUM or ANALYZE run.</summary>
+public sealed record DatabaseMaintenanceResult
+{
+    public required string Action { get; init; }
+
+    public required string Message { get; init; }
+
+    /// <summary>Bytes reclaimed, where the action measures them.</summary>
+    public long ReclaimedBytes { get; init; }
+}
+
 /// <summary>What a restore replaced, and what it found in the file.</summary>
 public sealed record DatabaseRestoreResult
 {
@@ -50,6 +110,31 @@ public interface IDatabaseMaintenanceService
     /// this start needed no copy.
     /// </summary>
     string? EnsureUpgradeBackup(string version);
+
+    /// <summary>Runs <c>PRAGMA quick_check</c> and reports sizes and backup state.</summary>
+    Task<DatabaseHealthReport> GetHealthAsync(
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Checkpoints the write-ahead log into the main database file.</summary>
+    Task<DatabaseMaintenanceResult> CheckpointWalAsync(
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Rebuilds the database file compactly and reclaims free pages.</summary>
+    Task<DatabaseMaintenanceResult> VacuumAsync(
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Refreshes SQLite query-planner statistics.</summary>
+    Task<DatabaseMaintenanceResult> AnalyzeAsync(
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Runs the safe maintenance sequence: WAL checkpoint, then ANALYZE, then
+    /// VACUUM when requested. Never runs VACUUM while another connection holds
+    /// the file open; the failure is translated to an actionable message.
+    /// </summary>
+    Task<DatabaseMaintenanceResult> OptimizeAsync(
+        bool vacuum,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -183,6 +268,386 @@ public sealed class DatabaseMaintenanceService : IDatabaseMaintenanceService
             SessionCount = counts.Sessions,
             ObservationCount = counts.Observations
         };
+    }
+
+    private const long LowDiskThresholdBytes = 100L * 1024 * 1024;
+
+    public async Task<DatabaseHealthReport> GetHealthAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var database = Path.GetFullPath(_options.DatabasePath);
+
+        if (!File.Exists(database))
+        {
+            return new DatabaseHealthReport
+            {
+                DatabaseExists = false,
+                QuickCheckMessage = "No database file exists yet.",
+                Summary = "No local database exists yet."
+            };
+        }
+
+        var databaseBytes = new FileInfo(database).Length;
+        var walBytes = SidecarLength(database + "-wal");
+        var isReadOnly = IsReadOnlyFile(database);
+        var freeBytes = TryGetAvailableFreeBytes(database);
+        var isLowDisk = freeBytes is { } free && free < LowDiskThresholdBytes;
+        var quick = "not run";
+        var ok = false;
+        var sessions = 0;
+        var observations = 0;
+
+        var connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = database,
+            Mode = SqliteOpenMode.ReadOnly
+        }.ToString();
+
+        try
+        {
+            await using var connection = new SqliteConnection(connectionString);
+            await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+
+            await using (var check = connection.CreateCommand())
+            {
+                check.CommandText = "PRAGMA quick_check";
+
+                var first = await check.ExecuteScalarAsync(cancellationToken)
+                    .ConfigureAwait(false);
+
+                quick = Convert.ToString(first, CultureInfo.InvariantCulture)
+                    ?? "unknown";
+                ok = string.Equals(quick, "ok", StringComparison.OrdinalIgnoreCase);
+            }
+
+            if (ok)
+            {
+                sessions = await TryCountAsync(connection, "TrainingSessions", cancellationToken)
+                    .ConfigureAwait(false);
+                observations = await TryCountAsync(connection, "TrainingObservations", cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+        catch (SqliteException exception)
+        {
+            quick = TranslateSqliteFailure(exception, "check the database").Message;
+        }
+
+        var lastBackup = FindLatestBackup(database);
+        var summary = !ok
+            ? $"Health check failed: {quick}"
+            : isReadOnly
+                ? "Database is healthy but read-only; changes cannot be saved."
+                : isLowDisk
+                    ? $"Database is healthy, but the disk has only {FormatBytes(freeBytes ?? 0)} free."
+                    : $"Database is healthy ({FormatBytes(databaseBytes)}; WAL {FormatBytes(walBytes)}).";
+
+        return new DatabaseHealthReport
+        {
+            DatabaseExists = true,
+            QuickCheckOk = ok,
+            QuickCheckMessage = quick,
+            DatabaseBytes = databaseBytes,
+            WalBytes = walBytes,
+            SessionCount = sessions,
+            ObservationCount = observations,
+            LastBackupPath = lastBackup?.FullName,
+            LastBackupUtc = lastBackup?.LastWriteTimeUtc,
+            IsReadOnly = isReadOnly,
+            AvailableFreeBytes = freeBytes,
+            IsLowDiskSpace = isLowDisk,
+            Summary = summary
+        };
+    }
+
+    public async Task<DatabaseMaintenanceResult> CheckpointWalAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var database = RequireDatabase();
+        var before = SidecarLength(database + "-wal");
+
+        await ExecuteMaintenanceAsync(
+            database,
+            "PRAGMA wal_checkpoint(TRUNCATE);",
+            "WAL checkpoint",
+            cancellationToken).ConfigureAwait(false);
+
+        var after = SidecarLength(database + "-wal");
+        var reclaimed = Math.Max(0, before - after);
+
+        return new DatabaseMaintenanceResult
+        {
+            Action = "Checkpoint",
+            ReclaimedBytes = reclaimed,
+            Message =
+                $"Checkpointed the write-ahead log into the database " +
+                $"({FormatBytes(reclaimed)} reclaimed)."
+        };
+    }
+
+    public async Task<DatabaseMaintenanceResult> VacuumAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var database = RequireDatabase();
+        var before = new FileInfo(database).Length;
+
+        await ExecuteMaintenanceAsync(
+            database,
+            "VACUUM;",
+            "VACUUM",
+            cancellationToken).ConfigureAwait(false);
+
+        var after = new FileInfo(database).Length;
+        var reclaimed = Math.Max(0, before - after);
+
+        return new DatabaseMaintenanceResult
+        {
+            Action = "Vacuum",
+            ReclaimedBytes = reclaimed,
+            Message =
+                $"Rebuilt the database ({FormatBytes(reclaimed)} reclaimed; " +
+                $"now {FormatBytes(after)})."
+        };
+    }
+
+    public async Task<DatabaseMaintenanceResult> AnalyzeAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var database = RequireDatabase();
+
+        await ExecuteMaintenanceAsync(
+            database,
+            "ANALYZE;",
+            "ANALYZE",
+            cancellationToken).ConfigureAwait(false);
+
+        return new DatabaseMaintenanceResult
+        {
+            Action = "Analyze",
+            Message = "Refreshed query-planner statistics (ANALYZE)."
+        };
+    }
+
+    public async Task<DatabaseMaintenanceResult> OptimizeAsync(
+        bool vacuum,
+        CancellationToken cancellationToken = default)
+    {
+        var checkpoint = await CheckpointWalAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var analyze = await AnalyzeAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        if (!vacuum)
+        {
+            return new DatabaseMaintenanceResult
+            {
+                Action = "Optimize",
+                ReclaimedBytes = checkpoint.ReclaimedBytes,
+                Message = $"{checkpoint.Message} {analyze.Message}"
+            };
+        }
+
+        var compact = await VacuumAsync(cancellationToken).ConfigureAwait(false);
+
+        return new DatabaseMaintenanceResult
+        {
+            Action = "Optimize + Vacuum",
+            ReclaimedBytes = checkpoint.ReclaimedBytes + compact.ReclaimedBytes,
+            Message =
+                $"{checkpoint.Message} {analyze.Message} {compact.Message}"
+        };
+    }
+
+    private string RequireDatabase()
+    {
+        var database = Path.GetFullPath(_options.DatabasePath);
+
+        if (!File.Exists(database))
+        {
+            throw new DatabaseMaintenanceException(
+                "No local database exists yet, so there is nothing to maintain.");
+        }
+
+        if (IsReadOnlyFile(database))
+        {
+            throw new DatabaseMaintenanceException(
+                "The database file is marked read-only. Remove the read-only " +
+                "attribute (or check folder permissions) and try again; no " +
+                "changes were made.");
+        }
+
+        return database;
+    }
+
+    private static async Task ExecuteMaintenanceAsync(
+        string database,
+        string sql,
+        string action,
+        CancellationToken cancellationToken)
+    {
+        var connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = database,
+            Mode = SqliteOpenMode.ReadWrite
+        }.ToString();
+
+        try
+        {
+            await using var connection = new SqliteConnection(connectionString);
+            await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+
+            await using var command = connection.CreateCommand();
+            command.CommandText = sql;
+            await command.ExecuteNonQueryAsync(cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (SqliteException exception)
+        {
+            throw TranslateSqliteFailure(exception, action);
+        }
+    }
+
+    /// <summary>Turns low-level SQLite errors into actionable guidance.</summary>
+    public static DatabaseMaintenanceException TranslateSqliteFailure(
+        SqliteException exception,
+        string action)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+
+        var code = exception.SqliteErrorCode;
+
+        // SQLITE_FULL = 13, SQLITE_READONLY = 8, SQLITE_CANTOPEN = 14,
+        // SQLITE_IOERR = 10.
+        if (code == 13)
+        {
+            return new DatabaseMaintenanceException(
+                $"Could not {action}: the disk is full. Free some space, then " +
+                "try again. No partial change was committed.",
+                exception);
+        }
+
+        if (code is 8 or 14)
+        {
+            return new DatabaseMaintenanceException(
+                $"Could not {action}: the database is read-only or cannot be " +
+                "opened for writing. Check file and folder permissions, then " +
+                "try again.",
+                exception);
+        }
+
+        if (code is 5 or 6)
+        {
+            return new DatabaseMaintenanceException(
+                $"Could not {action}: the database is busy. Close other UAM " +
+                "windows or CLI commands and try again.",
+                exception);
+        }
+
+        if (code is 10 or 11)
+        {
+            return new DatabaseMaintenanceException(
+                $"Could not {action}: the disk reported an I/O error. Check " +
+                "the drive and free space before retrying.",
+                exception);
+        }
+
+        return new DatabaseMaintenanceException(
+            $"Could not {action}: {exception.Message}",
+            exception);
+    }
+
+    private static bool IsReadOnlyFile(string path)
+    {
+        try
+        {
+            return (File.GetAttributes(path) & FileAttributes.ReadOnly) != 0;
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static long? TryGetAvailableFreeBytes(string database)
+    {
+        try
+        {
+            var directory = Path.GetDirectoryName(database) ?? ".";
+            return new DriveInfo(Path.GetPathRoot(Path.GetFullPath(directory))!)
+                .AvailableFreeSpace;
+        }
+        catch (Exception exception) when (
+            exception is IOException or
+            UnauthorizedAccessException or
+            ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    private static FileInfo? FindLatestBackup(string database)
+    {
+        try
+        {
+            var directory = Path.GetDirectoryName(database) ?? ".";
+            var name = Path.GetFileNameWithoutExtension(database);
+
+            return new DirectoryInfo(directory)
+                .GetFiles($"{name}-backup-*.db", SearchOption.TopDirectoryOnly)
+                .OrderByDescending(x => x.LastWriteTimeUtc)
+                .FirstOrDefault();
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static async Task<int> TryCountAsync(
+        SqliteConnection connection,
+        string table,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await CountAsync(connection, table, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (SqliteException)
+        {
+            return 0;
+        }
+    }
+
+    private static long SidecarLength(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            return info.Exists ? info.Length : 0;
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException)
+        {
+            return 0;
+        }
+    }
+
+    private static string FormatBytes(long bytes)
+    {
+        if (bytes < 1024)
+        {
+            return $"{bytes} B";
+        }
+
+        if (bytes < 1024L * 1024)
+        {
+            return $"{bytes / 1024.0:0.0} KB";
+        }
+
+        return $"{bytes / (1024.0 * 1024):0.0} MB";
     }
 
     public string? EnsureUpgradeBackup(string version)

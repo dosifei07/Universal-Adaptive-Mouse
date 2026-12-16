@@ -42,6 +42,39 @@ public sealed class RecommendationItemViewModel
 
     public string Reason => Stored.Recommendation.Reason;
 
+    public RecommendationEvidence? Evidence => Stored.Recommendation.Evidence;
+
+    public bool HasEvidence => Evidence is not null;
+
+    public string EvidenceSummary => Evidence?.Summary ?? string.Empty;
+
+    public string TrackingQualityText => Evidence is null
+        ? string.Empty
+        : $"Tracking quality: {Evidence.TrackingQuality}";
+
+    public string PriorInfluenceText => Evidence is null
+        ? string.Empty
+        : $"Leave-one-game prior influence: {Evidence.PriorInfluenceShare:P0} " +
+          $"of the blend on average ({Evidence.PriorObservationCount} prior " +
+          $"row(s), {Evidence.PriorSessionCount} session(s); " +
+          $"{Evidence.GameObservationCount} game row(s), " +
+          $"{Evidence.GameSessionCount} session(s)).";
+
+    public string ContributingGamesText => Evidence is null
+        ? string.Empty
+        : Evidence.ContributingGames.Count == 0
+            ? "Contributing games: not recorded for this recommendation."
+            : "Contributing games: " + string.Join(", ", Evidence.ContributingGames
+                .Select(x => $"{x.GameId} ({x.SessionCount} session(s), " +
+                    $"{x.ObservationCount} row(s))"));
+
+    public IReadOnlyList<RecommendationEvidenceRowViewModel> EvidenceRows =>
+        Evidence is null
+            ? []
+            : Evidence.Estimates
+                .Select(x => new RecommendationEvidenceRowViewModel(x))
+                .ToList();
+
     public string CreatedText => UamFormat.Date(Stored.Recommendation.CreatedAtUtc);
 
     public string DecidedText => UamFormat.Date(Stored.DecidedAtUtc);
@@ -55,4 +88,41 @@ public sealed class RecommendationItemViewModel
     public IReadOnlyList<GainRowViewModel> SpeedGains { get; }
 
     public string Summary => $"{GameId} · {StatusText} · {CreatedText}";
+}
+
+/// <summary>Display projection of one estimate row in the evidence panel.</summary>
+public sealed class RecommendationEvidenceRowViewModel
+{
+    public RecommendationEvidenceRowViewModel(RecommendationEstimateEvidence evidence)
+    {
+        ArgumentNullException.ThrowIfNull(evidence);
+        Evidence = evidence;
+    }
+
+    public RecommendationEstimateEvidence Evidence { get; }
+
+    public string Label => Evidence.Label;
+
+    public string SampleCountsText =>
+        $"game {Evidence.GameSampleCount} row(s)/{Evidence.GameSessionCount} " +
+        $"session(s), prior {Evidence.PriorSampleCount} row(s)/" +
+        $"{Evidence.PriorSessionCount} session(s)";
+
+    public string PriorInfluenceText =>
+        $"prior share {Evidence.PriorWeightShare:P0}";
+
+    public string BlendedText =>
+        $"error {Evidence.BlendedError:+0.000;-0.000;0.000}";
+
+    public string ConfidenceText =>
+        $"confidence {Evidence.CalibratedConfidence:P0} " +
+        $"(sample-based {Evidence.BaseConfidence:P0})";
+
+    public string QualityText =>
+        $"variance {Evidence.Variance:0.0000}, reliability " +
+        $"{Evidence.CrossSessionReliability:0.00}";
+
+    public string GainText =>
+        $"gain {Evidence.Gain:0.000}x" +
+        (Evidence.Adjusted ? " (adjusted)" : " (no change)");
 }

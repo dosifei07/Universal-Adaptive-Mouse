@@ -71,6 +71,50 @@ public sealed class ImportLimitExceededException : IOException
     }
 }
 
+
+/// <summary>Stage of an import shown in progress UI and logs.</summary>
+public enum ImportStage
+{
+    Reading,
+    Validating,
+    Storing,
+    Completed
+}
+
+/// <summary>One progress update emitted while an import runs.</summary>
+public sealed record ImportProgress
+{
+    public required ImportStage Stage { get; init; }
+
+    public int ProcessedObservations { get; init; }
+
+    public int TotalObservations { get; init; }
+
+    public string Message { get; init; } = string.Empty;
+
+    /// <summary>
+    /// Overall progress in [0, 1]. Validation and storage each cover half of
+    /// the bar so the fraction never moves backwards between stages.
+    /// </summary>
+    public double Fraction
+    {
+        get
+        {
+            var stageFraction = TotalObservations <= 0
+                ? 0
+                : Math.Clamp((double)ProcessedObservations / TotalObservations, 0, 1);
+
+            return Stage switch
+            {
+                ImportStage.Validating => stageFraction * 0.5,
+                ImportStage.Storing => 0.5 + stageFraction * 0.5,
+                ImportStage.Completed => 1,
+                _ => 0
+            };
+        }
+    }
+}
+
 public sealed record ImportResult
 {
     public required ImportOutcome Outcome { get; init; }
@@ -103,6 +147,16 @@ public interface IImportService
         TrainingDocument document,
         string contentHash,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// File import variant that reports stage progress. Implementations that
+    /// do not support progress fall back to the ordinary import.
+    /// </summary>
+    Task<ImportResult> ImportFileWithProgressAsync(
+        string filePath,
+        IProgress<ImportProgress>? progress,
+        CancellationToken cancellationToken = default)
+        => ImportFileAsync(filePath, cancellationToken);
 
     Task<IReadOnlyList<ImportRecord>> GetImportsAsync(
         CancellationToken cancellationToken = default);
@@ -158,11 +212,25 @@ public sealed class ImportService : IImportService
             : throw new ArgumentOutOfRangeException(nameof(maxObservations));
     }
 
-    public async Task<ImportResult> ImportFileAsync(
+    public Task<ImportResult> ImportFileAsync(
         string filePath,
         CancellationToken cancellationToken = default)
     {
+        return ImportFileWithProgressAsync(filePath, null, cancellationToken);
+    }
+
+    public async Task<ImportResult> ImportFileWithProgressAsync(
+        string filePath,
+        IProgress<ImportProgress>? progress,
+        CancellationToken cancellationToken = default)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+
+        progress?.Report(new ImportProgress
+        {
+            Stage = ImportStage.Reading,
+            Message = "Checking the file size and reading the document."
+        });
 
         var length = new FileInfo(filePath).Length;
 
@@ -174,7 +242,15 @@ public sealed class ImportService : IImportService
         }
 
         var content = await File.ReadAllTextAsync(filePath, cancellationToken);
-        return await ImportContentAsync(content, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        var document = TrainingDocumentJson.Deserialize(content);
+        var hash = TrainingDocumentJson.ComputeContentHash(content);
+
+        return await ImportDocumentWithProgressAsync(
+            document,
+            hash,
+            progress,
+            cancellationToken);
     }
 
     public async Task<ImportResult> ImportContentAsync(
@@ -199,10 +275,23 @@ public sealed class ImportService : IImportService
             cancellationToken);
     }
 
-    public async Task<ImportResult> ImportDocumentAsync(
+    public Task<ImportResult> ImportDocumentAsync(
         TrainingDocument document,
         string contentHash,
         CancellationToken cancellationToken = default)
+    {
+        return ImportDocumentWithProgressAsync(
+            document,
+            contentHash,
+            null,
+            cancellationToken);
+    }
+
+    private async Task<ImportResult> ImportDocumentWithProgressAsync(
+        TrainingDocument document,
+        string contentHash,
+        IProgress<ImportProgress>? progress,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentException.ThrowIfNullOrWhiteSpace(contentHash);
@@ -332,10 +421,48 @@ public sealed class ImportService : IImportService
         // The rows and their provenance record commit together. A failure to
         // write the record cannot leave observations that the next import
         // would duplicate.
+        var total = document.Observations.Count;
+
+        progress?.Report(new ImportProgress
+        {
+            Stage = ImportStage.Validating,
+            ProcessedObservations = 0,
+            TotalObservations = total,
+            Message = $"Validating {total:N0} observation(s)."
+        });
+
+        var storeProgress = progress is null
+            ? null
+            : new InlineProgress<int>(count =>
+            {
+                if (count <= total)
+                {
+                    progress.Report(new ImportProgress
+                    {
+                        Stage = ImportStage.Validating,
+                        ProcessedObservations = count,
+                        TotalObservations = total,
+                        Message = $"Validating {count:N0} of {total:N0} observation(s)."
+                    });
+                }
+                else
+                {
+                    var stored = Math.Min(count - total, total);
+                    progress.Report(new ImportProgress
+                    {
+                        Stage = ImportStage.Storing,
+                        ProcessedObservations = stored,
+                        TotalObservations = total,
+                        Message = $"Storing {stored:N0} of {total:N0} observation(s)."
+                    });
+                }
+            });
+
         var save = await store.SaveImportAsync(
             document.Observations,
             record,
-            cancellationToken);
+            cancellationToken,
+            storeProgress);
 
         if (save.SavedCount == 0)
         {
@@ -369,6 +496,14 @@ public sealed class ImportService : IImportService
             };
         }
 
+        progress?.Report(new ImportProgress
+        {
+            Stage = ImportStage.Completed,
+            ProcessedObservations = total,
+            TotalObservations = total,
+            Message = $"Imported {save.SavedCount:N0} observation(s)."
+        });
+
         return new ImportResult
         {
             Outcome = ImportOutcome.Imported,
@@ -388,6 +523,18 @@ public sealed class ImportService : IImportService
         await using var store = await _storeFactory.CreateAsync(cancellationToken);
         return await store.GetImportRecordsAsync(
             cancellationToken: cancellationToken);
+    }
+
+    private sealed class InlineProgress<T> : IProgress<T>
+    {
+        private readonly Action<T> _handler;
+
+        public InlineProgress(Action<T> handler)
+        {
+            _handler = handler;
+        }
+
+        public void Report(T value) => _handler(value);
     }
 
     internal static bool IsParseFailure(Exception exception)

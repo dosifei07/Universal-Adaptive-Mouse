@@ -74,7 +74,7 @@ public sealed class PageGridLayoutTests
     }
 
     [Theory]
-    [InlineData("SettingsView.axaml", 3)]
+    [InlineData("SettingsView.axaml", 6)]
     [InlineData("IntegrationsView.axaml", 3)]
     public void StackedGridsGiveEveryLabelAndValueItsOwnCell(
         string fileName,

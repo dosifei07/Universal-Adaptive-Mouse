@@ -198,6 +198,9 @@ namespace UAM.Data.Migrations
                     b.Property<string>("DecisionNote")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("EvidenceJson")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("GameId")
                         .IsRequired()
                         .HasMaxLength(200)

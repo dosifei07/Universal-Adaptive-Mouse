@@ -55,6 +55,7 @@ internal static class AppComposition
             options);
         var profileService = new ProfileService(storeFactory, options);
         var maintenanceService = new DatabaseMaintenanceService(options);
+        var dataManagementService = new DataManagementService(storeFactory);
         var importService = aimlabs.ImportService;
         var healthService = new ProviderHealthService(
             storeFactory,
@@ -103,7 +104,8 @@ internal static class AppComposition
                 aimlabs: aimlabs,
                 activityGuard: activityGuard,
                 importService: importService,
-                importFolderPath: options.ImportFolderPath),
+                importFolderPath: options.ImportFolderPath,
+                warmCache: token => storeFactory.WarmObservationsCacheAsync(token)),
             new SettingsViewModel(
                 options,
                 dashboardService,
@@ -115,7 +117,8 @@ internal static class AppComposition
                 activityGuard: activityGuard,
                 diagnostics: new DiagnosticBundleService(),
                 profiles: profileService,
-                tray: TrayPreferences.ForDatabase(options.DatabasePath))
+                tray: TrayPreferences.ForDatabase(options.DatabasePath),
+                dataManagement: dataManagementService)
         ]);
 
         return new DesktopComposition(main, watcher);

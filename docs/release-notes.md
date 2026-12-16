@@ -25,7 +25,44 @@
   and export stay enabled.
 - New tests cover cache freshness across stores, SQL progress parity, duplicate
   session-id fallback and lightweight Settings activation.
-- Full suite: 978 tests (89 engine, 24 CLI, 660 desktop, 135 research, 70
+- Deterministic synthetic dataset generation is available as
+  `UAM.Cli synthetic`, writing one canonical document per session from a
+  seeded SplitMix64 generator. A repeatable performance harness over 150,000
+  observations covers cold and warm page activation, startup composition,
+  import, analysis, recommendation generation, search/filter and UI-thread
+  blocking; it runs on schedule and manual dispatch in the build workflow and
+  on tags, never on pull requests.
+- **Settings** gained data management and database health. Import history lists
+  observation and excluded-row counts and can delete a bad import after a
+  confirmation that names the counts; sessions can be excluded in bulk with
+  undo, old sessions can be archived atomically, and a session can be deleted
+  as one action. Health runs `PRAGMA quick_check`, reports database and WAL
+  sizes and the last backup, and offers checkpoint, `VACUUM`, `ANALYZE` and
+  optimize with explicit disk-full and read-only messages.
+- Recommendations carry persisted evidence: contributing games and sessions,
+  leave-one-game prior influence, sample counts per bucket, cross-session
+  dispersion, tracking quality and a confidence calibrated beyond sample count
+  alone. The Optimization page shows it in an expander and older rows with no
+  evidence still load.
+- Study bundles can be exported from the CLI (`study-bundle`). Observations are
+  de-identified with salted HMAC pseudonyms; the bundle records protocol
+  revision and hash, participant/session metadata, a deterministic analysis
+  command and result, per-file SHA-256 hashes, a manifest and `SHA256SUMS.txt`.
+- Large imports report staged progress, can be cancelled with a clean rollback,
+  remain idempotent on retry, and warm the shared analysis cache in the
+  background after success.
+- Accessibility and keyboard fixes cover the colour picker's saturation/value
+  and hue canvases (arrow, Home/End, live readout), theme editor, profile
+  mixing, lab controls and Settings controls, with headless coverage.
+- Release packaging is reproducible: deterministic build flags, a stable path
+  map, no debug symbols, a pinned `SOURCE_DATE_EPOCH` timestamp and a
+  `release-provenance.json` naming commit, toolchain, flags and hashes.
+  `scripts/verify-release.sh` verifies checksums, provenance and optional GPG
+  signatures automatically in the release workflow before publication.
+- New headless and integration journeys cover backup/restore, seeded-database
+  navigation across all pages, first-run tour persistence and theme restore
+  after restart.
+- Full suite: 1015 tests (89 engine, 27 CLI, 694 desktop, 135 research, 70
   input).
 
 ## v1.2.4 — Database migrations and a leave-one-game prior

@@ -30,6 +30,9 @@ public sealed record AnalysisResult
 
     public required IReadOnlyList<string> AvailableGames { get; init; }
 
+    /// <summary>Per-game session and row counts behind the analysis.</summary>
+    public IReadOnlyList<GameContribution> Contributions { get; init; } = [];
+
     public bool HasData => GlobalModel.DirectionalEstimates.Count > 0;
 }
 
@@ -143,7 +146,19 @@ public sealed class AnalysisService : IAnalysisService
                     AcceptedCount = globalReport.AcceptedCount,
                     RejectedCount = globalReport.RejectedCount,
                     Rejections = globalReport.Rejections,
-                    AvailableGames = games
+                    AvailableGames = games,
+                    Contributions = observations
+                        .GroupBy(x => x.GameId, StringComparer.Ordinal)
+                        .OrderBy(x => x.Key, StringComparer.Ordinal)
+                        .Select(group => new GameContribution
+                        {
+                            GameId = group.Key,
+                            SessionCount = group.Select(x => x.SessionId)
+                                .Distinct(StringComparer.Ordinal)
+                                .Count(),
+                            ObservationCount = group.Count()
+                        })
+                        .ToList()
                 };
             },
             cancellationToken);
