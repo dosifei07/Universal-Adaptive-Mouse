@@ -154,7 +154,7 @@ sha256sum -c SHA256SUMS.txt   # c12d0faf… UAM-1.2.6-win-x64.exe, 0d2c3df4… u
 Download the Windows `.exe` and run it. It is an unsigned single-file build, so
 SmartScreen shows a warning; there is no signing certificate to verify. A fresh
 install keeps `uam.db`, `uam.db.version`, `uam-experimental.json`,
-`uam.themes.json`, `uam.tutorial.json` and `imports/` in
+`uam.themes.json`, `uam.tutorial.json`, `uam.boundaries.json` and `imports/` in
 `%LOCALAPPDATA%\UAM`. An existing install that already has `uam.db` (or another
 local state file) beside the executable keeps using that folder, so an upgrade
 does not move or split existing data. Set `UAM_DATA_DIR` to choose a folder
@@ -175,7 +175,7 @@ the licence text in `/usr/share/doc/uam/copyright`, and
 depends on `libc6 (>= 2.34)`, `libfontconfig1`, `libfreetype6`, `libx11-6`,
 `libice6`, `libsm6`, `libxrandr2`, `libxi6`, `libgl1` and `libglib2.0-0`.
 A fresh install keeps `uam.db`, `uam.db.version`, `uam-experimental.json`,
-`uam.themes.json`, `uam.tutorial.json` and `imports/` in
+`uam.themes.json`, `uam.tutorial.json`, `uam.boundaries.json` and `imports/` in
 `~/.local/share/UAM`; an existing install with local state in `$HOME` keeps
 using `$HOME`. Set `UAM_DATA_DIR` to override either. Uninstall with
 `sudo apt remove uam`; your data folder and its backups are left in place.

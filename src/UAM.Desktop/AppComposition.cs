@@ -118,7 +118,12 @@ internal static class AppComposition
                 diagnostics: new DiagnosticBundleService(),
                 profiles: profileService,
                 tray: TrayPreferences.ForDatabase(options.DatabasePath),
-                dataManagement: dataManagementService)
+                dataManagement: dataManagementService,
+                foregroundDetector: new DesktopForegroundApplicationDetector(),
+                runningApplications: new DesktopRunningApplicationCatalog(),
+                boundaryPreferences:
+                    TransformationBoundaryPreferences.ForDatabase(
+                        options.DatabasePath))
         ]);
 
         return new DesktopComposition(main, watcher, importService);

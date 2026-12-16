@@ -147,10 +147,13 @@ public sealed class JourneyTests : IDisposable
         try
         {
             Dispatcher.UIThread.RunJobs();
-            // Constructing the tour marks it seen before the window closes.
-            Assert.True(first.HasSeenTutorial);
-            Assert.True(File.Exists(
+            // Opening the tour is not finishing it: the next launch keeps
+            // offering it until the user finishes or skips.
+            Assert.False(first.HasSeenTutorial);
+            Assert.False(File.Exists(
                 Path.Combine(_directory, TutorialPreferences.FileName)));
+
+            window.SkipTour();
         }
         finally
         {
@@ -159,6 +162,24 @@ public sealed class JourneyTests : IDisposable
 
         var second = TutorialPreferences.ForDatabase(_databasePath);
         Assert.True(second.HasSeenTutorial);
+    }
+
+    [Fact]
+    public void TourRemembersTheStepAndOnlyMarksSeenOnFinish()
+    {
+        var preferences = TutorialPreferences.ForDatabase(_databasePath);
+        preferences.RecordStep(3);
+
+        var reopened = TutorialPreferences.ForDatabase(_databasePath);
+        Assert.False(reopened.HasSeenTutorial);
+        Assert.Equal(3, reopened.LastStepIndex);
+
+        reopened.MarkSeen();
+        Assert.True(
+            TutorialPreferences.ForDatabase(_databasePath).HasSeenTutorial);
+        Assert.Equal(
+            3,
+            TutorialPreferences.ForDatabase(_databasePath).LastStepIndex);
     }
 
     [AvaloniaFact]

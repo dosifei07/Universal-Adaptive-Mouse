@@ -18,7 +18,7 @@ Fresh installs keep all state together in a per-user folder:
 
 The folder holds the SQLite database (`uam.db` and its SQLite sidecars), the
 version marker (`uam.db.version`), `uam.themes.json`, `uam.tutorial.json`,
-`uam-experimental.json`, `uam.tray.json` and `imports/`.
+`uam.boundaries.json`, `uam-experimental.json`, `uam.tray.json` and `imports/`.
 
 ## Backup, restore and upgrades
 

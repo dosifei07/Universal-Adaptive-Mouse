@@ -8,12 +8,13 @@ namespace UAM.Desktop.Views;
 
 /// <summary>
 /// The small getting-started tour. It is shown once on a fresh install and can
-/// be reopened from Settings. The tour only reads the navigation model; it
-/// never triggers imports, generation or approval.
+/// be reopened from Settings or the shell header. The tour only reads the
+/// navigation model; it never triggers imports, generation or approval.
 /// </summary>
 public partial class TutorialWindow : Window
 {
     private readonly MainViewModel? _main;
+    private readonly TutorialPreferences? _preferences;
     private int _index;
 
     /// <summary>Used by the XAML loader; the tour is opened with a view model.</summary>
@@ -34,9 +35,11 @@ public partial class TutorialWindow : Window
         ArgumentNullException.ThrowIfNull(preferences);
 
         _main = main;
+        _preferences = preferences;
 
-        // Opening the tour is enough: the next launch goes to the Dashboard.
-        preferences.MarkSeen();
+        // Opening the tour is not finishing it: a dismissed window must not
+        // silently count as seen. Resume at the step the user left off.
+        ShowStep(preferences.LastStepIndex);
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -51,9 +54,46 @@ public partial class TutorialWindow : Window
         base.OnKeyDown(e);
     }
 
+    /// <summary>
+    /// Finishes the tour for good: remembers it as seen and starts a later
+    /// replay from the first step.
+    /// </summary>
+    public void FinishTour()
+    {
+        _preferences?.RecordStep(0);
+        _preferences?.MarkSeen();
+        Close();
+    }
+
+    /// <summary>
+    /// Skips the tour: remembers that it should not open automatically again,
+    /// while keeping the last step for a manual replay.
+    /// </summary>
+    public void SkipTour()
+    {
+        _preferences?.MarkSeen();
+        Close();
+    }
+
+    /// <summary>
+    /// Navigates the main window to the page this step describes. The tour
+    /// stays open so the user can read the step, look at the page and return
+    /// without hunting for Settings → Open tutorial.
+    /// </summary>
+    public void OpenPageForCurrentStep()
+    {
+        var target = TutorialContent.Steps[_index].OpenPage;
+
+        if (target is not null && _main is not null)
+        {
+            _ = _main.NavigateAsync(target.Value);
+        }
+    }
+
     private void ShowStep(int index)
     {
         _index = Math.Clamp(index, 0, TutorialContent.Steps.Count - 1);
+        _preferences?.RecordStep(_index);
 
         var step = TutorialContent.Steps[_index];
 
@@ -79,7 +119,7 @@ public partial class TutorialWindow : Window
     {
         if (_index >= TutorialContent.Steps.Count - 1)
         {
-            Close();
+            FinishTour();
             return;
         }
 
@@ -88,18 +128,11 @@ public partial class TutorialWindow : Window
 
     private void OnOpenPage(object? sender, RoutedEventArgs e)
     {
-        var target = TutorialContent.Steps[_index].OpenPage;
-
-        Close();
-
-        if (target is not null && _main is not null)
-        {
-            _ = _main.NavigateAsync(target.Value);
-        }
+        OpenPageForCurrentStep();
     }
 
     private void OnSkip(object? sender, RoutedEventArgs e)
     {
-        Close();
+        SkipTour();
     }
 }

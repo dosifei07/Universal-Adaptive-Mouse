@@ -17,6 +17,7 @@ public partial class App : Avalonia.Application
     private DesktopComposition? _composition;
     private MainWindow? _mainWindow;
     private TutorialPreferences? _tutorialPreferences;
+    private TutorialWindow? _tutorialWindow;
     private TrayIcon? _tray;
     private IClassicDesktopStyleApplicationLifetime? _desktop;
     private bool _quitRequested;
@@ -236,7 +237,10 @@ public partial class App : Avalonia.Application
         }
     }
 
-    /// <summary>Opens the getting-started tour over the shell.</summary>
+    /// <summary>
+    /// Opens the getting-started tour beside the shell. It is modeless so the
+    /// user can look at the page it navigates to and then come back to it.
+    /// </summary>
     public void ShowTutorial()
     {
         if (_mainWindow is null || _composition is null)
@@ -244,11 +248,26 @@ public partial class App : Avalonia.Application
             return;
         }
 
+        if (_tutorialWindow is { } existing)
+        {
+            existing.Activate();
+            return;
+        }
+
         var window = new TutorialWindow(
             _composition.Main,
             _tutorialPreferences ?? TutorialPreferences.CreateInMemory());
 
-        _ = window.ShowDialog(_mainWindow);
+        _tutorialWindow = window;
+        window.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_tutorialWindow, window))
+            {
+                _tutorialWindow = null;
+            }
+        };
+
+        window.Show(_mainWindow);
     }
 
     /// <summary>Brings the window back from the tray or from minimized.</summary>

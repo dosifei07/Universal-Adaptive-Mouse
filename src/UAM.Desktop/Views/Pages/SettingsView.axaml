@@ -124,9 +124,73 @@
                     <TextBlock Classes="caption" TextWrapping="Wrap"
                                Text="{Binding TransformationRequirementText}" />
                     <TextBlock Classes="caption" TextWrapping="Wrap"
-                               Text="Matches a process name (sober, notepad.exe) or a desktop app id (org.vinegarhq.Sober). Type one name per session; use the same name the game runs under." />
+                               Text="Matches a process name (sober, notepad.exe) or a desktop app id (org.vinegarhq.Sober). Type one name per session, pick the current foreground window, or choose a recent or running application; use the same name the game runs under." />
                     <TextBlock Classes="warning" TextWrapping="Wrap"
                                Text="On Windows only cursor-based input is affected: games that read raw device input bypass the hook. On Linux every application is affected because UAM reads the device and sends a virtual mouse. Injected movement is visible to anti-cheat software." />
+
+                    <StackPanel Spacing="8">
+                        <WrapPanel>
+                            <Button Content="Use current foreground window" Classes="ghost"
+                                    Margin="0,0,8,6"
+                                    AutomationProperties.Name="Use current foreground window"
+                                    Command="{Binding UseCurrentWindowCommand}"
+                                    IsEnabled="{Binding CanDetectForegroundWindow}" />
+                            <Button Content="Refresh running applications" Classes="ghost"
+                                    Margin="0,0,8,6"
+                                    Command="{Binding RefreshRunningApplicationsCommand}"
+                                    IsEnabled="{Binding HasRunningApplicationCatalog}" />
+                        </WrapPanel>
+                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                   Text="{Binding ForegroundDetectionHint}" />
+                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                   IsVisible="{Binding HasBoundaryDetectionMessage}"
+                                   Text="{Binding BoundaryDetectionMessage}" />
+
+                        <StackPanel Spacing="4"
+                                    IsVisible="{Binding HasRecentBoundaries}">
+                            <TextBlock Classes="inputLabel" Text="Recent boundaries" />
+                            <ItemsControl ItemsSource="{Binding RecentBoundaries}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Content="{Binding Name}" Classes="ghost"
+                                                Margin="0,0,8,6"
+                                                Command="{Binding UseCommand}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+
+                        <StackPanel Spacing="4"
+                                    IsVisible="{Binding HasRunningApplicationCatalog}">
+                            <TextBlock Classes="inputLabel"
+                                       Text="Search running applications" />
+                            <TextBox AutomationProperties.Name="Search running applications"
+                                     PlaceholderText="Type part of a process name, for example note or sober"
+                                     Text="{Binding BoundarySearchText, Mode=TwoWay}" />
+                            <ScrollViewer MaxHeight="130"
+                                          VerticalScrollBarVisibility="Auto">
+                                <ItemsControl ItemsSource="{Binding FilteredRunningApplications}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Content="{Binding Name}" Classes="ghost"
+                                                    Margin="0,0,8,6"
+                                                    Command="{Binding UseCommand}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </StackPanel>
+                    </StackPanel>
 
                     <Grid ColumnDefinitions="160,*" RowDefinitions="Auto,Auto,Auto,Auto"
                           RowSpacing="8" ColumnSpacing="10">

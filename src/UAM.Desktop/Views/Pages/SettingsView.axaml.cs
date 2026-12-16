@@ -74,6 +74,12 @@ public partial class SettingsView : UserControl
 
     private void OnOpenTutorial(object? sender, RoutedEventArgs e)
     {
+        if (global::Avalonia.Application.Current is UAM.Desktop.App app)
+        {
+            app.ShowTutorial();
+            return;
+        }
+
         if (TopLevel.GetTopLevel(this) is not Window owner ||
             owner.DataContext is not MainViewModel main)
         {
@@ -85,7 +91,7 @@ public partial class SettingsView : UserControl
             main,
             TutorialPreferences.ForDatabase(databasePath));
 
-        _ = window.ShowDialog(owner);
+        window.Show(owner);
     }
 
     private SettingsViewModel? ViewModel => DataContext as SettingsViewModel;

@@ -243,6 +243,59 @@ public sealed class TutorialPreferencesTests : IDisposable
     }
 
     [Fact]
+    public void RemembersTheCurrentStepWithoutMarkingTheTourSeen()
+    {
+        var databasePath = Path.Combine(_folder, "uam.db");
+
+        var preferences = TutorialPreferences.ForDatabase(databasePath);
+        preferences.RecordStep(4);
+
+        var reopened = TutorialPreferences.ForDatabase(databasePath);
+        Assert.False(reopened.HasSeenTutorial);
+        Assert.Equal(4, reopened.LastStepIndex);
+    }
+
+    [Fact]
+    public void RecentBoundariesKeepNewestFirstWithoutDuplicates()
+    {
+        var databasePath = Path.Combine(_folder, "uam.db");
+        var preferences = TransformationBoundaryPreferences.ForDatabase(databasePath);
+
+        for (var i = 0; i < 12; i++)
+        {
+            preferences.Record($"app-{i}");
+        }
+
+        Assert.Equal(
+            TransformationBoundaryPreferences.MaximumRecent,
+            preferences.Recent.Count);
+        Assert.Equal("app-11", preferences.Recent[0]);
+
+        preferences.Record("APP-8");
+
+        Assert.Equal("APP-8", preferences.Recent[0]);
+        Assert.Equal(
+            1,
+            preferences.Recent.Count(x =>
+                string.Equals(x, "app-8", StringComparison.OrdinalIgnoreCase)));
+
+        var reloaded = TransformationBoundaryPreferences.ForDatabase(databasePath);
+        Assert.Equal("APP-8", reloaded.Recent[0]);
+    }
+
+    [Fact]
+    public void BrokenRecentBoundariesFileFallsBackToEmpty()
+    {
+        var databasePath = Path.Combine(_folder, "uam.db");
+        File.WriteAllText(
+            Path.Combine(_folder, TransformationBoundaryPreferences.FileName),
+            "not json");
+
+        Assert.Empty(
+            TransformationBoundaryPreferences.ForDatabase(databasePath).Recent);
+    }
+
+    [Fact]
     public void BrokenFileShowsTheTourAgain()
     {
         var databasePath = Path.Combine(_folder, "uam.db");

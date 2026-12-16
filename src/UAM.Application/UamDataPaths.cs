@@ -18,6 +18,7 @@ public static class UamDataPaths
         "uam.db",
         "uam.themes.json",
         "uam.tutorial.json",
+        "uam.boundaries.json",
         "uam-experimental.json",
         "uam.tray.json"
     ];

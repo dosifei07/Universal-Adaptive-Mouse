@@ -15,6 +15,34 @@ internal static class WindowsProcessBoundary
         return window == 0 ? null : ProcessNameForWindow(window);
     }
 
+    /// <summary>
+    /// Names the foreground application for the boundary picker. The process
+    /// id is returned too, so a window without a readable image name still
+    /// has a boundary value the matcher accepts.
+    /// </summary>
+    public static ForegroundApplicationInfo? CurrentForeground()
+    {
+        var window = NativeMethods.GetForegroundWindow();
+
+        if (window == 0)
+        {
+            return null;
+        }
+
+        NativeMethods.GetWindowThreadProcessId(window, out var processId);
+
+        if (processId == 0)
+        {
+            return null;
+        }
+
+        return new ForegroundApplicationInfo
+        {
+            ProcessName = ProcessNameForProcess(processId),
+            ProcessId = processId <= int.MaxValue ? (int)processId : null
+        };
+    }
+
     public static bool IsForegroundWindowProcess(
         nint window,
         string expectedProcessName)
@@ -55,11 +83,11 @@ internal static class WindowsProcessBoundary
     {
         NativeMethods.GetWindowThreadProcessId(window, out var processId);
 
-        if (processId == 0)
-        {
-            return null;
-        }
+        return processId == 0 ? null : ProcessNameForProcess(processId);
+    }
 
+    private static string? ProcessNameForProcess(uint processId)
+    {
         var handle = NativeMethods.OpenProcess(
             NativeMethods.ProcessQueryLimitedInformation,
             false,

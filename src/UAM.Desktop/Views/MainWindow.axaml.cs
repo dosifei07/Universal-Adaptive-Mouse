@@ -1,4 +1,6 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using UAM.Desktop.Theming;
 using UAM.Desktop.ViewModels;
 
@@ -16,6 +18,14 @@ public partial class MainWindow : Window
         // the visuals are recreated. A running Lab session is left alone
         // because recreating its canvas would disturb pointer capture.
         ThemeService.Instance.ThemeChanged += OnThemeChanged;
+    }
+
+    private void OnOpenTutorial(object? sender, RoutedEventArgs e)
+    {
+        if (global::Avalonia.Application.Current is App app)
+        {
+            app.ShowTutorial();
+        }
     }
 
     private void OnThemeChanged(object? sender, System.EventArgs e)

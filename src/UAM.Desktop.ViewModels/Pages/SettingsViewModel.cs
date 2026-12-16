@@ -71,6 +71,27 @@ public sealed class InputModeInfo : ObservableObject
 /// input operating modes. Counts come from the dashboard service, so the view
 /// model never touches the database itself.
 /// </summary>
+/// <summary>
+/// One clickable boundary suggestion, either a recently used boundary or a
+/// running process name. Choosing it only fills the boundary box; Start still
+/// has to be pressed explicitly.
+/// </summary>
+public sealed class BoundarySuggestion
+{
+    public BoundarySuggestion(string name, Action<string> apply)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(apply);
+
+        Name = name;
+        UseCommand = new RelayCommand(() => apply(name));
+    }
+
+    public string Name { get; }
+
+    public RelayCommand UseCommand { get; }
+}
+
 /// <summary>One gain model as shown in the mode picker.</summary>
 public sealed record GainModeOption(InputGainMode Mode, string Label);
 
@@ -174,7 +195,13 @@ public sealed class SettingsViewModel : PageViewModelBase
     private readonly IProfileService? _profiles;
     private readonly IDataManagementService? _dataManagement;
     private readonly TrayPreferences _tray;
+    private readonly IForegroundApplicationDetector? _foregroundDetector;
+    private readonly IRunningApplicationCatalog? _runningApplications;
+    private readonly TransformationBoundaryPreferences _boundaryPreferences;
     private bool _isTrayAvailable;
+    private string _boundaryDetectionMessage = string.Empty;
+    private string _boundarySearchText = string.Empty;
+    private IReadOnlyList<string> _runningProcessNames = [];
     private DatabaseHealthReport? _health;
     private string _bulkExcludeSessionIdsText = string.Empty;
     private string _exclusionReasonText = "operator-interrupted";
@@ -213,7 +240,10 @@ public sealed class SettingsViewModel : PageViewModelBase
         DiagnosticBundleService? diagnostics = null,
         IProfileService? profiles = null,
         TrayPreferences? tray = null,
-        IDataManagementService? dataManagement = null)
+        IDataManagementService? dataManagement = null,
+        IForegroundApplicationDetector? foregroundDetector = null,
+        IRunningApplicationCatalog? runningApplications = null,
+        TransformationBoundaryPreferences? boundaryPreferences = null)
         : base(PageKey.Settings)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
@@ -226,6 +256,10 @@ public sealed class SettingsViewModel : PageViewModelBase
         _diagnostics = diagnostics;
         _profiles = profiles;
         _dataManagement = dataManagement;
+        _foregroundDetector = foregroundDetector;
+        _runningApplications = runningApplications;
+        _boundaryPreferences =
+            boundaryPreferences ?? TransformationBoundaryPreferences.CreateInMemory();
         _archiveDestinationPath = Path.Combine(
             Path.GetDirectoryName(Path.GetFullPath(_options.DatabasePath)) ?? ".",
             $"uam-archive-{DateTime.UtcNow:yyyyMMdd}.json");
@@ -289,6 +323,14 @@ public sealed class SettingsViewModel : PageViewModelBase
         QuitCommand = new RelayCommand(
             () => QuitRequested?.Invoke(this, EventArgs.Empty));
 
+        UseCurrentWindowCommand = new RelayCommand(
+            () => UseCurrentWindow(),
+            () => _foregroundDetector is not null);
+
+        RefreshRunningApplicationsCommand = new RelayCommand(
+            () => RefreshRunningApplications(),
+            () => _runningApplications is not null);
+
         var skipToControls = new RelayCommand(
             () => TransformationControlsRequested?.Invoke(this, EventArgs.Empty));
 
@@ -322,6 +364,8 @@ public sealed class SettingsViewModel : PageViewModelBase
 
         InputModes = [passive, calibration, transformMode];
 
+        RefreshRecentBoundaries();
+        RefreshRunningApplications();
         RefreshInputModeStatus();
     }
 
@@ -559,6 +603,168 @@ public sealed class SettingsViewModel : PageViewModelBase
     /// <summary>Raised when the user asks to quit from this page.</summary>
     public event EventHandler? QuitRequested;
 
+    // ---- Transformation boundary picker ----
+
+    /// <summary>Recently started boundaries, most recent first.</summary>
+    public ObservableCollection<BoundarySuggestion> RecentBoundaries { get; } = [];
+
+    public bool HasRecentBoundaries => RecentBoundaries.Count > 0;
+
+    /// <summary>Running process names filtered by the search box.</summary>
+    public ObservableCollection<BoundarySuggestion> FilteredRunningApplications { get; } = [];
+
+    public bool HasRunningApplicationCatalog => _runningApplications is not null;
+
+    public bool HasRunningApplicationMatches =>
+        FilteredRunningApplications.Count > 0;
+
+    public bool CanDetectForegroundWindow => _foregroundDetector is not null;
+
+    public string ForegroundDetectionHint =>
+        _foregroundDetector?.Description
+        ?? "Current-window detection is not configured in this build.";
+
+    public string BoundaryDetectionMessage
+    {
+        get => _boundaryDetectionMessage;
+        private set
+        {
+            if (SetProperty(ref _boundaryDetectionMessage, value))
+            {
+                OnPropertyChanged(nameof(HasBoundaryDetectionMessage));
+            }
+        }
+    }
+
+    public bool HasBoundaryDetectionMessage =>
+        _boundaryDetectionMessage.Length > 0;
+
+    public RelayCommand UseCurrentWindowCommand { get; }
+
+    public RelayCommand RefreshRunningApplicationsCommand { get; }
+
+    /// <summary>Filters the running-application list as the user types.</summary>
+    public string BoundarySearchText
+    {
+        get => _boundarySearchText;
+        set
+        {
+            if (SetProperty(ref _boundarySearchText, value ?? string.Empty))
+            {
+                ApplyRunningApplicationFilter();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Fills the boundary box with the foreground application the host
+    /// reports. It is only a convenience for typing the name: nothing starts
+    /// until the explicit Start press, and a host that cannot read the front
+    /// window says why instead of guessing.
+    /// </summary>
+    public void UseCurrentWindow()
+    {
+        if (_foregroundDetector is null)
+        {
+            BoundaryDetectionMessage =
+                "Current-window detection is not configured in this build. " +
+                "Enter the process or app id by hand.";
+            return;
+        }
+
+        ForegroundApplicationDetection detection;
+
+        try
+        {
+            detection = _foregroundDetector.Detect();
+        }
+        catch (Exception exception) when (
+            exception is InvalidOperationException or NotSupportedException)
+        {
+            BoundaryDetectionMessage =
+                $"Current-window detection failed: {exception.Message} " +
+                "Enter the process or app id by hand.";
+            return;
+        }
+
+        if (detection.Application is not { } application ||
+            string.IsNullOrWhiteSpace(application.Boundary))
+        {
+            BoundaryDetectionMessage =
+                detection.FailureReason ??
+                "No foreground application was reported. Open the game or " +
+                "application, then try again.";
+            return;
+        }
+
+        ApplyBoundary(application.Boundary);
+
+        BoundaryDetectionMessage =
+            $"Using the current foreground window: {application.Summary}.";
+    }
+
+    /// <summary>Re-reads the running process list for the picker.</summary>
+    public void RefreshRunningApplications()
+    {
+        if (_runningApplications is null)
+        {
+            _runningProcessNames = [];
+        }
+        else
+        {
+            try
+            {
+                _runningProcessNames = _runningApplications.ListProcessNames();
+            }
+            catch (Exception exception) when (
+                exception is InvalidOperationException or NotSupportedException)
+            {
+                _runningProcessNames = [];
+            }
+        }
+
+        ApplyRunningApplicationFilter();
+    }
+
+    private void ApplyRunningApplicationFilter()
+    {
+        var query = BoundarySearchText.Trim();
+        var matches = _runningProcessNames
+            .Where(name => query.Length == 0 ||
+                name.Contains(query, StringComparison.OrdinalIgnoreCase))
+            .Take(80)
+            .ToList();
+
+        FilteredRunningApplications.Clear();
+
+        foreach (var name in matches)
+        {
+            FilteredRunningApplications.Add(
+                new BoundarySuggestion(name, ApplyBoundary));
+        }
+
+        OnPropertyChanged(nameof(HasRunningApplicationMatches));
+    }
+
+    private void RefreshRecentBoundaries()
+    {
+        RecentBoundaries.Clear();
+
+        foreach (var boundary in _boundaryPreferences.Recent)
+        {
+            RecentBoundaries.Add(
+                new BoundarySuggestion(boundary, ApplyBoundary));
+        }
+
+        OnPropertyChanged(nameof(HasRecentBoundaries));
+    }
+
+    private void ApplyBoundary(string boundary)
+    {
+        TransformationBoundary = boundary;
+        BoundaryDetectionMessage = string.Empty;
+    }
+
     /// <summary>
     /// True when this desktop showed a tray icon. A desktop with no tray
     /// cannot hide the window, so the option stays off and disabled.
@@ -649,6 +855,7 @@ public sealed class SettingsViewModel : PageViewModelBase
         await LoadDataManagementAsync(cancellationToken);
 
         RefreshInputModeStatus();
+        RefreshRunningApplications();
         OnPropertyChanged(string.Empty);
         RaiseExperimentalCanExecute();
         RaiseTransformationCanExecute();
@@ -669,10 +876,11 @@ public sealed class SettingsViewModel : PageViewModelBase
 
         SetModeStatus(
             InputOperatingMode.PassiveMonitoring,
-            isStudy ? "Recording" : "Idle",
+            isStudy ? "Recording" : "Manual capture only",
             isStudy
                 ? $"The Lab session '{studyOwner}' is recording observations."
-                : "No capture is running.");
+                : "No capture is running. This build has no separate " +
+                  "monitoring switch: rows come from a UAM Lab session or an import.");
 
         SetModeStatus(
             InputOperatingMode.ControlledCalibration,
@@ -691,15 +899,23 @@ public sealed class SettingsViewModel : PageViewModelBase
 
         if (IsTransforming)
         {
+            var matched = Live?.BoundaryMatched ?? false;
+
             SetModeStatus(
                 InputOperatingMode.InputTransformation,
                 IsPanicBypassed
                     ? $"Instant restore on '{boundary}'"
-                    : $"Active on '{boundary}'",
+                    : matched
+                        ? $"Active on '{boundary}'"
+                        : $"Armed — waiting for '{boundary}'",
                 IsPanicBypassed
                     ? "Movement passes through at 1.0x until you resume the gains."
-                    : $"{TransformedEventsText}. The hook runs only while that " +
-                      "process is in front.");
+                    : matched
+                        ? $"{TransformedEventsText}. The hook runs only while that " +
+                          "process is in front."
+                        : "The hook is installed, but another window is in front. " +
+                          $"Movement passes through unchanged until '{boundary}' " +
+                          $"is in front. {TransformedEventsText}.");
         }
         else if (!IsTransformationAvailable)
         {
@@ -840,7 +1056,10 @@ public sealed class SettingsViewModel : PageViewModelBase
         "transformed, and the boundary only narrows which window gets the " +
         "gains when the compositor reports the front window.";
 
-    /// <summary>The only process the transformation may run in.</summary>
+    /// <summary>
+    /// The boundary box was edited by hand or by a suggestion: any old
+    /// detection note no longer describes the value, so it is cleared.
+    /// </summary>
     public string TransformationBoundary
     {
         get => _transformationBoundary;
@@ -850,6 +1069,7 @@ public sealed class SettingsViewModel : PageViewModelBase
             {
                 // A corrected boundary makes the old refusal stale.
                 ClearTransformationFailure();
+                BoundaryDetectionMessage = string.Empty;
                 RaiseTransformationCanExecute();
             }
         }
@@ -1156,7 +1376,10 @@ public sealed class SettingsViewModel : PageViewModelBase
         (!NeedsExtremeGainConfirmation || AllowExtremeGains);
 
     public string TransformationStatusText => IsTransforming
-        ? $"Running — {TransformationCountersText}"
+        ? IsBoundaryMatchedNow
+            ? $"Transforming — {TransformationCountersText}"
+            : $"Armed — waiting for '{_transformationSession?.ApplicationBoundary}'. " +
+              $"{TransformationCountersText}"
         : "Not running";
 
     private void ReportTransformationFailure(string message)
@@ -1302,6 +1525,8 @@ public sealed class SettingsViewModel : PageViewModelBase
                 }
 
                 _transformationSession = session;
+                _boundaryPreferences.Record(request.ApplicationBoundary);
+                RefreshRecentBoundaries();
                 StatusMessage = IsEightSectorMode
                     ? $"Transforming '{request.ApplicationBoundary}' while it " +
                       "is the foreground application (8-sector gains)."

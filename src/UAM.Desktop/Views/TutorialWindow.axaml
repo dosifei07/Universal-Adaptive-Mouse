@@ -41,8 +41,9 @@
         <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto,Auto">
             <Button x:Name="BackButton" Grid.Column="0" Content="Back"
                     Classes="ghost" Click="OnBack" />
-            <Button x:Name="OpenPageButton" Grid.Column="2" Content="Open this page"
-                    Classes="ghost" Click="OnOpenPage" Margin="0,0,8,0" />
+            <Button x:Name="OpenPageButton" Grid.Column="2" Content="Show me"
+                    Classes="ghost" Click="OnOpenPage" Margin="0,0,8,0"
+                    ToolTip.Tip="Open this page in the main window; the tour stays open for the next step." />
             <Button x:Name="NextButton" Grid.Column="3" Content="Next"
                     Classes="primary" Click="OnNext" MinWidth="110" />
         </Grid>

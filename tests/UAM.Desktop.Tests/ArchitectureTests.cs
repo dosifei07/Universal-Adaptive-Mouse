@@ -113,6 +113,7 @@ public sealed class ArchitectureTests
             "src/UAM.Desktop.Shared/Diagnostics/CrashReporter.cs",
             "src/UAM.Desktop.ViewModels/TrayPreferences.cs",
             "src/UAM.Desktop.ViewModels/TutorialPreferences.cs",
+            "src/UAM.Desktop.ViewModels/TransformationBoundaryPreferences.cs",
             "src/UAM.Desktop/Theming/ThemePreferences.cs",
             "src/UAM.Desktop/SingleInstanceGuard.cs",
             "src/UAM.Desktop/SelfTestRunner.cs"

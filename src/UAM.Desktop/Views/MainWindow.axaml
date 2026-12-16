@@ -122,9 +122,15 @@
                                    IsVisible="{Binding HasError}"
                                    Margin="0,4,0,0" />
                     </StackPanel>
-                    <Border Grid.Column="1" Classes="chip" VerticalAlignment="Top">
-                        <TextBlock Text="Local only" FontSize="11" />
-                    </Border>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"
+                                VerticalAlignment="Top">
+                        <Button Content="Tour" Classes="ghost"
+                                Click="OnOpenTutorial"
+                                ToolTip.Tip="Open the getting-started tour" />
+                        <Border Classes="chip" VerticalAlignment="Center">
+                            <TextBlock Text="Local only" FontSize="11" />
+                        </Border>
+                    </StackPanel>
                 </Grid>
             </Border>
 

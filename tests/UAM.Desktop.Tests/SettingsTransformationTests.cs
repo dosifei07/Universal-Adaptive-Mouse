@@ -87,7 +87,7 @@ public sealed class SettingsTransformationTests : IDisposable
         Assert.Equal("notepad.exe", adapter.Started!.ApplicationBoundary);
         Assert.Equal(1.25, adapter.Started.HorizontalGain);
         Assert.True(adapter.Started.UserActivated);
-        Assert.Contains("Running", viewModel.TransformationStatusText);
+        Assert.StartsWith("Transforming —", viewModel.TransformationStatusText);
 
         await viewModel.StopTransformationAsync();
 
@@ -493,7 +493,8 @@ public sealed class SettingsTransformationTests : IDisposable
         var calibration = ModeCard(viewModel, InputOperatingMode.ControlledCalibration);
         var transformation = ModeCard(viewModel, InputOperatingMode.InputTransformation);
 
-        Assert.Equal("Idle", passive.StatusText);
+        Assert.Equal("Manual capture only", passive.StatusText);
+        Assert.Contains("No capture is running", passive.StatusDetail);
         // Passive monitoring has no on/off switch in the backend, so it must
         // not show a button that does nothing.
         Assert.False(passive.HasAction);
@@ -565,8 +566,158 @@ public sealed class SettingsTransformationTests : IDisposable
         guard.Release(HostInputActivity.StudySession, "calibration-1");
         viewModel.RefreshTransformationState();
 
-        Assert.Equal("Idle", passive.StatusText);
+        Assert.Equal("Manual capture only", passive.StatusText);
         Assert.Equal("Ready in UAM Lab", calibration.StatusText);
+    }
+
+    [Fact]
+    public async Task TransformationCardSaysArmedUntilTheBoundaryIsInFront()
+    {
+        var adapter = new FakeAdapter(available: true);
+        var viewModel = await CreateAsync(adapter);
+        var card = ModeCard(viewModel, InputOperatingMode.InputTransformation);
+        viewModel.TransformationBoundary = "notepad.exe";
+
+        await viewModel.StartTransformationAsync();
+        adapter.Session!.BoundaryMatched = false;
+        viewModel.RefreshTransformationState();
+
+        Assert.Equal("Armed — waiting for 'notepad.exe'", card.StatusText);
+        Assert.DoesNotContain("Active on", card.StatusText);
+        Assert.StartsWith(
+            "Armed — waiting for 'notepad.exe'",
+            viewModel.TransformationStatusText);
+        Assert.Contains("another window is in front", card.StatusDetail);
+        Assert.Contains("Transformed events: 42", card.StatusDetail);
+
+        adapter.Session.BoundaryMatched = true;
+        viewModel.RefreshTransformationState();
+
+        Assert.Equal("Active on 'notepad.exe'", card.StatusText);
+        Assert.StartsWith("Transforming —", viewModel.TransformationStatusText);
+    }
+
+    [Fact]
+    public async Task ForegroundDetectionFillsTheBoundaryWithoutStarting()
+    {
+        var adapter = new FakeAdapter(available: true);
+        var detector = new FakeForegroundDetector(new ForegroundApplicationDetection
+        {
+            Application = new ForegroundApplicationInfo
+            {
+                AppId = "org.vinegarhq.Sober",
+                ProcessName = "sober",
+                ProcessId = 123
+            }
+        });
+        var viewModel = await CreateAsync(
+            adapter,
+            foregroundDetector: detector);
+
+        Assert.True(viewModel.CanDetectForegroundWindow);
+
+        viewModel.UseCurrentWindowCommand.Execute(null);
+
+        Assert.Equal("org.vinegarhq.Sober", viewModel.TransformationBoundary);
+        Assert.Contains(
+            "org.vinegarhq.Sober (sober)",
+            viewModel.BoundaryDetectionMessage);
+        Assert.False(viewModel.IsTransforming);
+        Assert.Null(adapter.Started);
+        Assert.True(viewModel.CanStartTransformation);
+
+        // Typing over the detected value clears the old note.
+        viewModel.TransformationBoundary = "notepad.exe";
+        Assert.False(viewModel.HasBoundaryDetectionMessage);
+    }
+
+    [Fact]
+    public async Task ForegroundDetectionFailureLeavesTheBoundaryForManualEntry()
+    {
+        var adapter = new FakeAdapter(available: true);
+        var detector = new FakeForegroundDetector(new ForegroundApplicationDetection
+        {
+            FailureReason = "The compositor did not report a foreground window."
+        });
+        var viewModel = await CreateAsync(
+            adapter,
+            foregroundDetector: detector);
+        viewModel.TransformationBoundary = "notepad.exe";
+
+        viewModel.UseCurrentWindowCommand.Execute(null);
+
+        Assert.Equal("notepad.exe", viewModel.TransformationBoundary);
+        Assert.True(viewModel.HasBoundaryDetectionMessage);
+        Assert.Contains(
+            "compositor did not report",
+            viewModel.BoundaryDetectionMessage);
+        Assert.True(viewModel.CanStartTransformation);
+    }
+
+    [Fact]
+    public async Task StartedBoundariesAreRememberedMostRecentFirst()
+    {
+        var adapter = new FakeAdapter(available: true);
+        var preferences = TransformationBoundaryPreferences.ForDatabase(
+            Path.Combine(_directory, "uam.db"));
+        var viewModel = await CreateAsync(
+            adapter,
+            boundaryPreferences: preferences);
+
+        viewModel.TransformationBoundary = "notepad.exe";
+        await viewModel.StartTransformationAsync();
+        await viewModel.StopTransformationAsync();
+
+        viewModel.TransformationBoundary = "sober";
+        await viewModel.StartTransformationAsync();
+        await viewModel.StopTransformationAsync();
+
+        viewModel.TransformationBoundary = "notepad.exe";
+        await viewModel.StartTransformationAsync();
+
+        Assert.Equal(
+            ["notepad.exe", "sober"],
+            viewModel.RecentBoundaries.Select(x => x.Name).ToArray());
+
+        var reloaded = TransformationBoundaryPreferences.ForDatabase(
+            Path.Combine(_directory, "uam.db"));
+        Assert.Equal(["notepad.exe", "sober"], reloaded.Recent);
+
+        await viewModel.StopTransformationAsync();
+        viewModel.TransformationBoundary = string.Empty;
+        viewModel.RecentBoundaries[1].UseCommand.Execute(null);
+
+        Assert.Equal("sober", viewModel.TransformationBoundary);
+        Assert.True(viewModel.CanStartTransformation);
+    }
+
+    [Fact]
+    public async Task RunningApplicationSearchFiltersAndFillsTheBoundary()
+    {
+        var adapter = new FakeAdapter(available: true);
+        var catalog = new FakeRunningApplicationCatalog(
+            ["chrome", "notepad", "sober"]);
+        var viewModel = await CreateAsync(
+            adapter,
+            runningApplications: catalog);
+
+        Assert.True(viewModel.HasRunningApplicationCatalog);
+        Assert.Equal(3, viewModel.FilteredRunningApplications.Count);
+
+        viewModel.BoundarySearchText = "note";
+
+        var match = Assert.Single(viewModel.FilteredRunningApplications);
+        Assert.Equal("notepad", match.Name);
+
+        match.UseCommand.Execute(null);
+
+        Assert.Equal("notepad", viewModel.TransformationBoundary);
+        Assert.True(viewModel.CanStartTransformation);
+        Assert.Null(adapter.Started);
+
+        viewModel.BoundarySearchText = "missing";
+        Assert.Empty(viewModel.FilteredRunningApplications);
+        Assert.False(viewModel.HasRunningApplicationMatches);
     }
 
     private static InputModeInfo ModeCard(
@@ -579,7 +730,10 @@ public sealed class SettingsTransformationTests : IDisposable
         bool experimentalEnabled = true,
         IHostActivityGuard? activityGuard = null,
         DiagnosticBundleService? diagnostics = null,
-        IProfileService? profiles = null)
+        IProfileService? profiles = null,
+        IForegroundApplicationDetector? foregroundDetector = null,
+        IRunningApplicationCatalog? runningApplications = null,
+        TransformationBoundaryPreferences? boundaryPreferences = null)
     {
         var mode = new FileExperimentalModeService(
             Path.Combine(_directory, "uam-experimental.json"));
@@ -607,7 +761,10 @@ public sealed class SettingsTransformationTests : IDisposable
                 adapter),
             activityGuard: activityGuard,
             diagnostics: diagnostics,
-            profiles: profiles);
+            profiles: profiles,
+            foregroundDetector: foregroundDetector,
+            runningApplications: runningApplications,
+            boundaryPreferences: boundaryPreferences);
 
         await viewModel.RefreshAsync();
 
@@ -696,6 +853,20 @@ public sealed class SettingsTransformationTests : IDisposable
             string newGameId,
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
+    }
+
+    private sealed class FakeForegroundDetector(
+        ForegroundApplicationDetection detection) : IForegroundApplicationDetector
+    {
+        public string Description => "Test foreground detector.";
+
+        public ForegroundApplicationDetection Detect() => detection;
+    }
+
+    private sealed class FakeRunningApplicationCatalog(
+        IReadOnlyList<string> names) : IRunningApplicationCatalog
+    {
+        public IReadOnlyList<string> ListProcessNames() => names;
     }
 
     private sealed class FakeAdapter(bool available) : IInputTransformationAdapter
