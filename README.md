@@ -161,7 +161,7 @@ The v1.2.7 desktop binaries are published at
 `SHA256SUMS.txt` ships beside them and checks out on the published files:
 
 ```bash
-sha256sum -c SHA256SUMS.txt   # 129ae896… UAM-1.2.7-win-x64.exe, 0a3c6e48… uam_1.2.7_amd64.deb
+sha256sum -c SHA256SUMS.txt   # 34ef756d… UAM-1.2.7-win-x64.exe, 0a913735… uam_1.2.7_amd64.deb
 ```
 <!-- release-artifacts:end -->
 
