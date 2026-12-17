@@ -5,13 +5,12 @@
       "uam.analytics": {
         "type": "Project",
         "dependencies": {
-          "UAM.Core": "[1.2.6, )"
+          "UAM.Core": "[1.2.7, )"
         }
       },
       "uam.core": {
         "type": "Project"
       }
-    },
-    "net10.0/linux-x64": {}
+    }
   }
 }

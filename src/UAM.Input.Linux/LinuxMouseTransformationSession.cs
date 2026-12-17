@@ -24,6 +24,8 @@ internal sealed class LinuxMouseTransformationSession :
 
     private readonly IForegroundWindowProbe _probe;
 
+    private readonly ITransformationRunObserver? _observer;
+
     private readonly List<MouseChannel> _channels = [];
 
     private readonly List<PosixSignalRegistration> _signals = [];
@@ -69,6 +71,7 @@ internal sealed class LinuxMouseTransformationSession :
         _request = request;
         _probe = probe;
         _expectedApplication = request.ApplicationBoundary;
+        _observer = request.RunObserver;
     }
 
     public string ApplicationBoundary => _expectedApplication;
@@ -101,9 +104,27 @@ internal sealed class LinuxMouseTransformationSession :
     /// Instant restore. The grabs stay in place, so the physical mouse keeps
     /// moving the pointer at 1.0x until <see cref="Resume"/> is called.
     /// </summary>
-    public void Panic() => _panic = true;
+    public void Panic()
+    {
+        if (_panic)
+        {
+            return;
+        }
 
-    public void Resume() => _panic = false;
+        _panic = true;
+        _observer?.RecordPanic();
+    }
+
+    public void Resume()
+    {
+        if (!_panic)
+        {
+            return;
+        }
+
+        _panic = false;
+        _observer?.RecordResume();
+    }
 
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {
@@ -302,6 +323,7 @@ internal sealed class LinuxMouseTransformationSession :
             {
                 (deltaX, deltaY) = channel.Transform(frame.DeltaX, frame.DeltaY);
                 Interlocked.Increment(ref _transformed);
+                _observer?.RecordTransformed(frame.DeltaX, frame.DeltaY);
             }
             else
             {
@@ -311,7 +333,16 @@ internal sealed class LinuxMouseTransformationSession :
             }
         }
 
-        _uinput?.EmitFrame(frame.PassThrough, deltaX, deltaY, frame.HasMovement);
+        var emitted = _uinput?.EmitFrame(
+            frame.PassThrough,
+            deltaX,
+            deltaY,
+            frame.HasMovement) ?? true;
+
+        if (frame.HasMovement && !emitted)
+        {
+            _observer?.RecordInjectionFailure();
+        }
     }
 
     private bool IsBoundaryActive()
@@ -320,7 +351,13 @@ internal sealed class LinuxMouseTransformationSession :
         {
             // Global mode: the compositor cannot name the front window, so
             // every application receives the gains.
-            _boundaryMatched = true;
+            if (!_boundaryMatched)
+            {
+                _boundaryMatched = true;
+                _observer?.RecordBoundary(true);
+            }
+
+            _observer?.RecordBoundaryProbeUnavailable();
             return true;
         }
 
@@ -341,7 +378,12 @@ internal sealed class LinuxMouseTransformationSession :
 
         _cachedAt = now;
         _cachedAllowed = allowed;
-        _boundaryMatched = allowed;
+
+        if (allowed != _boundaryMatched)
+        {
+            _boundaryMatched = allowed;
+            _observer?.RecordBoundary(allowed);
+        }
 
         return allowed;
     }
@@ -350,7 +392,7 @@ internal sealed class LinuxMouseTransformationSession :
     {
         if (_active)
         {
-            _panic = true;
+            Panic();
         }
     }
 

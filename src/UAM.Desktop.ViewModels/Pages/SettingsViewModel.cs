@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using UAM.Application;
 using UAM.Core.Models;
 using UAM.Desktop.Shared.Formatting;
@@ -198,6 +199,8 @@ public sealed class SettingsViewModel : PageViewModelBase
     private readonly IForegroundApplicationDetector? _foregroundDetector;
     private readonly IRunningApplicationCatalog? _runningApplications;
     private readonly TransformationBoundaryPreferences _boundaryPreferences;
+    private readonly ITransformationRunSummaryService? _runSummaries;
+    private readonly TransformationRunCheckpoint _runCheckpoint;
     private bool _isTrayAvailable;
     private string _boundaryDetectionMessage = string.Empty;
     private string _boundarySearchText = string.Empty;
@@ -229,6 +232,11 @@ public sealed class SettingsViewModel : PageViewModelBase
         Enumerable.Repeat(1.0, SectorGainProfile.SectorCount).ToArray();
     private string? _selectedApprovedProfile;
     private string _loadedGainProfile = string.Empty;
+    private bool _saveRunSummary;
+    private TransformationRunCollector? _activeCollector;
+    private TransformationRunCaptureContext? _activeCaptureContext;
+    private string _runSummaryErrorMessage = string.Empty;
+    private bool _runSummaryRecoveryChecked;
 
     public SettingsViewModel(
         UamApplicationOptions options,
@@ -243,7 +251,8 @@ public sealed class SettingsViewModel : PageViewModelBase
         IDataManagementService? dataManagement = null,
         IForegroundApplicationDetector? foregroundDetector = null,
         IRunningApplicationCatalog? runningApplications = null,
-        TransformationBoundaryPreferences? boundaryPreferences = null)
+        TransformationBoundaryPreferences? boundaryPreferences = null,
+        ITransformationRunSummaryService? runSummaries = null)
         : base(PageKey.Settings)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
@@ -260,6 +269,8 @@ public sealed class SettingsViewModel : PageViewModelBase
         _runningApplications = runningApplications;
         _boundaryPreferences =
             boundaryPreferences ?? TransformationBoundaryPreferences.CreateInMemory();
+        _runSummaries = runSummaries;
+        _runCheckpoint = TransformationRunCheckpoint.ForDatabase(_options.DatabasePath);
         _archiveDestinationPath = Path.Combine(
             Path.GetDirectoryName(Path.GetFullPath(_options.DatabasePath)) ?? ".",
             $"uam-archive-{DateTime.UtcNow:yyyyMMdd}.json");
@@ -854,6 +865,12 @@ public sealed class SettingsViewModel : PageViewModelBase
         await LoadHealthAsync(cancellationToken);
         await LoadDataManagementAsync(cancellationToken);
 
+        if (!_runSummaryRecoveryChecked)
+        {
+            _runSummaryRecoveryChecked = true;
+            await RecoverInterruptedRunAsync(cancellationToken);
+        }
+
         RefreshInputModeStatus();
         RefreshRunningApplications();
         OnPropertyChanged(string.Empty);
@@ -1019,7 +1036,7 @@ public sealed class SettingsViewModel : PageViewModelBase
         }
 
         // A running hook must never outlive the opt-in that allowed it.
-        await StopTransformationAsync();
+        await StopTransformationAsync(TransformationRunStatus.ExperimentalModeDisabled);
 
         await RunSafeAsync(async () =>
         {
@@ -1382,6 +1399,37 @@ public sealed class SettingsViewModel : PageViewModelBase
               $"{TransformationCountersText}"
         : "Not running";
 
+    /// <summary>
+    /// Opt-in for the next run only. It is off at every launch and is not
+    /// saved anywhere.
+    /// </summary>
+    public bool SaveRunSummary
+    {
+        get => _saveRunSummary;
+        set => SetProperty(ref _saveRunSummary, value);
+    }
+
+    /// <summary>
+    /// The opt-in applies to one run. It cannot be changed once a run has
+    /// started, and it resets to off when that run ends so the next run needs
+    /// a fresh explicit choice.
+    /// </summary>
+    public bool CanChangeRunSummaryOptIn => !IsTransforming;
+
+    public string RunSummaryHelpText =>
+        "A summary holds aggregate counts and coarse direction and size " +
+        "buckets for movement that was transformed. It holds no raw movement, " +
+        "cursor position, per-event times, window titles, keystrokes or game " +
+        "outcomes. It is never used for analysis or profile changes.";
+
+    public bool HasActiveCapture => IsTransforming && _activeCaptureContext is not null;
+
+    public string CaptureStatusText => "Summary capture is on for this run";
+
+    public string RunSummaryErrorMessage => _runSummaryErrorMessage;
+
+    public bool HasRunSummaryErrorMessage => _runSummaryErrorMessage.Length > 0;
+
     private void ReportTransformationFailure(string message)
     {
         _transformationErrorMessage = message;
@@ -1422,6 +1470,8 @@ public sealed class SettingsViewModel : PageViewModelBase
                 "Input transformation is not configured in this build.");
             return;
         }
+
+        ClearRunSummaryFailure();
 
         var gains = DescribeGains();
 
@@ -1503,12 +1553,19 @@ public sealed class SettingsViewModel : PageViewModelBase
             {
                 ClearTransformationFailure();
 
+                var collector = TryCreateRunCollector(
+                    request,
+                    out var captureContext);
+                var startRequest = collector is not null
+                    ? request with { RunObserver = collector }
+                    : request;
+
                 IInputTransformationSession session;
 
                 try
                 {
                     session = await _transformation.StartAsync(
-                        request,
+                        startRequest,
                         cancellationToken);
                 }
                 catch (InputModeRefusedException exception)
@@ -1525,6 +1582,14 @@ public sealed class SettingsViewModel : PageViewModelBase
                 }
 
                 _transformationSession = session;
+                _activeCollector = collector;
+                _activeCaptureContext = captureContext;
+
+                if (collector is not null && captureContext is not null)
+                {
+                    _runCheckpoint.Write(captureContext);
+                }
+
                 _boundaryPreferences.Record(request.ApplicationBoundary);
                 RefreshRecentBoundaries();
                 StatusMessage = IsEightSectorMode
@@ -1558,8 +1623,13 @@ public sealed class SettingsViewModel : PageViewModelBase
         _transformationLeaseOwner = null;
     }
 
-    /// <summary>Stops the session and unhooks the adapter.</summary>
-    public async Task StopTransformationAsync()
+    /// <summary>
+    /// Stops the session and unhooks the adapter. <paramref name="status"/> is
+    /// the explicit run lifecycle for an opted-in summary; the default is a
+    /// normal stop by the user.
+    /// </summary>
+    public async Task StopTransformationAsync(
+        TransformationRunStatus status = TransformationRunStatus.Completed)
     {
         // A stop ends the run, so an old refusal no longer applies.
         ClearTransformationFailure();
@@ -1572,16 +1642,195 @@ public sealed class SettingsViewModel : PageViewModelBase
         }
 
         _transformationSession = null;
+        var collector = _activeCollector;
+        var captureContext = _activeCaptureContext;
+        _activeCollector = null;
+        _activeCaptureContext = null;
         var replaced = session.TransformedEvents;
         var passed = session.PassedThroughEvents;
 
         await session.DisposeAsync();
         ReleaseTransformationActivity();
 
+        if (collector is not null && captureContext is not null)
+        {
+            await FinalizeRunCaptureAsync(collector, captureContext, status);
+        }
+
+        // A per-run opt-in does not carry into the next run.
+        SaveRunSummary = false;
+
         StatusMessage =
             $"Transformation stopped: {replaced} movements replaced, " +
             $"{passed} passed through.";
         OnTransformationChanged();
+    }
+
+    /// <summary>
+    /// Builds the aggregate collector only when the user opted in for this
+    /// run. A setup failure is reported in the summary area and the
+    /// transformation still starts without capture.
+    /// </summary>
+    private TransformationRunCollector? TryCreateRunCollector(
+        InputTransformationRequest request,
+        out TransformationRunCaptureContext? context)
+    {
+        context = null;
+
+        if (!SaveRunSummary || _transformation is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var status = _transformation.AdapterStatus;
+            var boundary = request.ApplicationBoundary;
+            var platform = string.IsNullOrWhiteSpace(status.Platform)
+                ? "unknown"
+                : status.Platform.Trim();
+            var adapter = string.IsNullOrWhiteSpace(status.Detail)
+                ? "platform adapter"
+                : status.Detail.Trim();
+
+            context = new TransformationRunCaptureContext
+            {
+                Id = "run_" + Guid.NewGuid().ToString("N"),
+                StartedAtUtc = DateTime.UtcNow,
+                AppVersion = UAM.Core.AppVersion.Of(
+                    typeof(SettingsViewModel).Assembly),
+                Platform = platform,
+                ApplicationBoundary = boundary,
+                GainModeDescription = DescribeCapturedGainMode(request),
+                HorizontalGain = request.HorizontalGain,
+                VerticalGain = request.VerticalGain,
+                AdapterDescription = adapter
+            };
+
+            return new TransformationRunCollector(context);
+        }
+        catch (Exception)
+        {
+            context = null;
+            ReportRunSummaryFailure(
+                "Summary capture could not be set up. The transformation " +
+                "still runs, but no summary will be saved for this run.");
+            return null;
+        }
+    }
+
+    private static string DescribeCapturedGainMode(
+        InputTransformationRequest request)
+    {
+        if (request.GainMode != InputGainMode.EightSector)
+        {
+            return request.GainModeDescription;
+        }
+
+        var gains = request.SectorGains ?? [];
+        var values = string.Join(
+            ", ",
+            gains.Select(gain => gain.ToString("0.###", CultureInfo.InvariantCulture)));
+        var text = $"8-Sector gains: {values}";
+
+        return text.Length <= 200 ? text : text[..200];
+    }
+
+    /// <summary>
+    /// Writes the final aggregate summary once. A failure of the collector or
+    /// the store is reported in the summary area and never stops or fails the
+    /// stopped transformation.
+    /// </summary>
+    private async Task FinalizeRunCaptureAsync(
+        TransformationRunCollector collector,
+        TransformationRunCaptureContext context,
+        TransformationRunStatus status)
+    {
+        TransformationRunSummary summary;
+
+        try
+        {
+            summary = collector.Complete(status);
+        }
+        catch (Exception)
+        {
+            summary = TransformationRunCollector.CreateCaptureFailed(context);
+        }
+
+        try
+        {
+            if (_runSummaries is null)
+            {
+                ReportRunSummaryFailure(
+                    "The transformation run ended, but its summary could not be saved.");
+                return;
+            }
+
+            await _runSummaries.SaveAsync(summary, CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            ReportRunSummaryFailure(
+                "The transformation run ended, but its summary could not be saved.");
+        }
+        finally
+        {
+            _runCheckpoint.Clear();
+        }
+    }
+
+    /// <summary>
+    /// Turns a marker left by an unfinished run into an Interrupted partial
+    /// summary at the next start. It contains only run metadata and zero
+    /// counts, so it claims nothing that was not observed.
+    /// </summary>
+    private async Task RecoverInterruptedRunAsync(
+        CancellationToken cancellationToken)
+    {
+        if (_runSummaries is null)
+        {
+            return;
+        }
+
+        var context = _runCheckpoint.TryRead();
+
+        if (context is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var summary = TransformationRunCollector.CreateInterrupted(context);
+            await _runSummaries.SaveAsync(summary, cancellationToken);
+            _runCheckpoint.Clear();
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // Recovery must not break Settings; the marker stays for the next
+            // start so the partial record is not lost.
+            ReportRunSummaryFailure(
+                "An unfinished transformation run summary could not be saved.");
+        }
+    }
+
+    private void ReportRunSummaryFailure(string message)
+    {
+        _runSummaryErrorMessage = message;
+        OnPropertyChanged(nameof(RunSummaryErrorMessage));
+        OnPropertyChanged(nameof(HasRunSummaryErrorMessage));
+    }
+
+    private void ClearRunSummaryFailure()
+    {
+        if (_runSummaryErrorMessage.Length == 0)
+        {
+            return;
+        }
+
+        _runSummaryErrorMessage = string.Empty;
+        OnPropertyChanged(nameof(RunSummaryErrorMessage));
+        OnPropertyChanged(nameof(HasRunSummaryErrorMessage));
     }
 
     /// <summary>
@@ -1678,6 +1927,8 @@ public sealed class SettingsViewModel : PageViewModelBase
         RefreshInputModeStatus();
         _lastBlockedReason = TransformationBlockedReason;
         OnPropertyChanged(nameof(IsTransforming));
+        OnPropertyChanged(nameof(CanChangeRunSummaryOptIn));
+        OnPropertyChanged(nameof(HasActiveCapture));
         OnPropertyChanged(nameof(TransformationStatusText));
         OnPropertyChanged(nameof(TransformationCountersText));
         OnPropertyChanged(nameof(TransformationModeText));

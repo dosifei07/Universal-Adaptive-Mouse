@@ -1,7 +1,8 @@
 namespace UAM.Desktop.Shared.Navigation;
 
 /// <summary>
-/// The seven top-level destinations required by the v0.2 interface.
+/// The top-level destinations. The first seven were required by the v0.2
+/// interface; Transformation runs is the separate, descriptive review page.
 /// </summary>
 public enum PageKey
 {
@@ -10,6 +11,7 @@ public enum PageKey
     Optimization,
     Profiles,
     History,
+    TransformationRuns,
     Integrations,
     Settings
 }
@@ -43,6 +45,10 @@ public static class NavigationCatalog
             PageKey.History,
             "Training History",
             "Stored sessions, scenarios, and trends."),
+        new(
+            PageKey.TransformationRuns,
+            "Transformation runs",
+            "Private, opt-in summaries of transformation runs."),
         new(
             PageKey.Integrations,
             "Integrations",

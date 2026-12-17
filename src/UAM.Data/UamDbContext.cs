@@ -27,6 +27,9 @@ public sealed class UamDbContext : DbContext
     public DbSet<ImportRecordEntity> ImportRecords =>
         Set<ImportRecordEntity>();
 
+    public DbSet<TransformationRunEntity> TransformationRuns =>
+        Set<TransformationRunEntity>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var session = modelBuilder.Entity<TrainingSessionEntity>();
@@ -120,5 +123,13 @@ public sealed class UamDbContext : DbContext
             .IsUnique();
         importRecord.HasIndex(x => x.ContentHash);
         importRecord.HasIndex(x => x.LastImportedAtUtc);
+
+        var transformationRun = modelBuilder.Entity<TransformationRunEntity>();
+        transformationRun.ToTable("TransformationRuns");
+        transformationRun.HasKey(x => x.Id);
+        transformationRun.Property(x => x.Id).HasMaxLength(64);
+        transformationRun.Property(x => x.ApplicationBoundary).HasMaxLength(500);
+        transformationRun.Property(x => x.SchemaVersion).HasMaxLength(16);
+        transformationRun.HasIndex(x => x.StartedAtUtc);
     }
 }

@@ -20,6 +20,7 @@ internal sealed class WindowsMouseTransformationSession :
     private readonly double _gainX;
     private readonly double _gainY;
     private readonly IGainTransform _transform;
+    private readonly ITransformationRunObserver? _observer;
 
     private WindowsLowLevelMouseHook? _hook;
     private int _lastX;
@@ -50,6 +51,7 @@ internal sealed class WindowsMouseTransformationSession :
         _transform = request.GainMode == InputGainMode.EightSector
             ? new SectorGainTransform(request.SectorGainsAsProfile())
             : new SimpleGainTransform(request.HorizontalGain, request.VerticalGain);
+        _observer = request.RunObserver;
     }
 
     public string ApplicationBoundary { get; }
@@ -85,7 +87,12 @@ internal sealed class WindowsMouseTransformationSession :
     /// </summary>
     public void Panic()
     {
-        _panic = true;
+        if (!_panic)
+        {
+            _panic = true;
+            _observer?.RecordPanic();
+        }
+
         ClearRemainder();
     }
 
@@ -97,6 +104,7 @@ internal sealed class WindowsMouseTransformationSession :
         }
 
         _panic = false;
+        _observer?.RecordResume();
 
         // The physical position is unknown after a bypass, so the next event
         // is treated as the first one instead of as one large jump.
@@ -211,6 +219,7 @@ internal sealed class WindowsMouseTransformationSession :
         {
             // Swallow the physical move; the remainder is still carried.
             Interlocked.Increment(ref _transformed);
+            _observer?.RecordTransformed(deltaX, deltaY);
             return true;
         }
 
@@ -220,10 +229,12 @@ internal sealed class WindowsMouseTransformationSession :
             // Letting the physical event through unscaled is the safe failure:
             // the pointer still moves and nothing is lost.
             Interlocked.Increment(ref _passedThrough);
+            _observer?.RecordInjectionFailure();
             return false;
         }
 
         Interlocked.Increment(ref _transformed);
+        _observer?.RecordTransformed(deltaX, deltaY);
         return true;
     }
 
@@ -255,7 +266,12 @@ internal sealed class WindowsMouseTransformationSession :
         _cachedWindow = window;
         _cachedAllowed = allowed;
         _cachedAt = now;
-        _boundaryMatched = allowed;
+
+        if (allowed != _boundaryMatched)
+        {
+            _boundaryMatched = allowed;
+            _observer?.RecordBoundary(allowed);
+        }
 
         return allowed;
     }

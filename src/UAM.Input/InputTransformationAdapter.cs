@@ -83,6 +83,13 @@ public sealed record InputTransformationRequest
     /// <summary>True only when the user switched transformation on.</summary>
     public bool UserActivated { get; init; }
 
+    /// <summary>
+    /// Optional aggregate receiver for an opted-in run summary. It is null
+    /// unless the user turned on summary capture for this run; with no
+    /// observer the hook path does no extra work and stores nothing.
+    /// </summary>
+    public ITransformationRunObserver? RunObserver { get; init; }
+
     public string GainModeDescription => GainMode == InputGainMode.EightSector
         ? EightSectorGainModeDescription
         : SimpleGainModeDescription;

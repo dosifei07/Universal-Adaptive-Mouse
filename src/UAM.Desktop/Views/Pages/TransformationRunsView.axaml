@@ -1,0 +1,226 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:UAM.Desktop.ViewModels"
+             x:Class="UAM.Desktop.Views.Pages.TransformationRunsView"
+             x:DataType="vm:TransformationRunsViewModel"
+             x:CompileBindings="False">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="30,24,30,32" Spacing="14">
+
+            <WrapPanel>
+                <Button Content="Refresh" Classes="ghost" Margin="0,0,8,0"
+                        Command="{Binding RefreshCommand}" />
+                <Button Content="Delete all summaries..." Classes="ghost"
+                        Command="{Binding RequestClearAllCommand}" />
+            </WrapPanel>
+
+            <Border Classes="card" IsVisible="{Binding HasPendingClearAll}">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="warning" TextWrapping="Wrap"
+                               Text="{Binding PendingClearAllText}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="Confirm delete all" Classes="primary"
+                                Command="{Binding ConfirmClearAllCommand}" />
+                        <Button Content="Cancel" Classes="ghost"
+                                Command="{Binding CancelClearAllCommand}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <TextBlock Text="{Binding StatusMessage}" Classes="success"
+                       IsVisible="{Binding HasStatusMessage}" TextWrapping="Wrap" />
+
+            <Border Classes="card" IsVisible="{Binding IsEmpty}">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="No transformation run summaries"
+                               FontWeight="SemiBold" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="{Binding EmptyStateText}" />
+                </StackPanel>
+            </Border>
+
+            <Grid ColumnDefinitions="1.1*,1.6*" ColumnSpacing="14"
+                  IsVisible="{Binding HasRuns}">
+
+                <Border Classes="card" Grid.Column="0">
+                    <StackPanel Spacing="8">
+                        <TextBlock Classes="section" Text="STORED RUNS" />
+                        <ListBox ItemsSource="{Binding Runs}"
+                                 SelectedItem="{Binding SelectedRun, Mode=TwoWay}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Spacing="2" Margin="0,4">
+                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                            <TextBlock Text="{Binding BoundaryText}"
+                                                       FontWeight="SemiBold"
+                                                       TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Grid.Column="1"
+                                                       Text="{Binding StatusText}"
+                                                       Classes="caption"
+                                                       FontWeight="SemiBold" />
+                                        </Grid>
+                                        <TextBlock Classes="caption"
+                                                   Text="{Binding StartedText}" />
+                                        <TextBlock Classes="muted" TextWrapping="Wrap"
+                                                   Text="{Binding ShortSummary}" />
+                                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                                   Text="{Binding LifecycleDetailText}" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </StackPanel>
+                </Border>
+
+                <Border Classes="card" Grid.Column="1"
+                        IsVisible="{Binding HasSelectedRun}">
+                    <StackPanel Spacing="14">
+                        <TextBlock Text="{Binding SelectedHeader}"
+                                   FontWeight="SemiBold" TextWrapping="Wrap" />
+
+                        <StackPanel Spacing="6">
+                            <TextBlock Classes="section" Text="RUN CONFIGURATION" />
+                            <Grid ColumnDefinitions="170,*"
+                                  RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto"
+                                  RowSpacing="4" ColumnSpacing="8">
+                                <TextBlock Grid.Row="0" Classes="muted" Text="Boundary" />
+                                <TextBlock Grid.Row="0" Grid.Column="1"
+                                           Text="{Binding ConfigurationBoundaryText}"
+                                           TextWrapping="Wrap" />
+                                <TextBlock Grid.Row="1" Classes="muted" Text="Platform" />
+                                <TextBlock Grid.Row="1" Grid.Column="1"
+                                           Text="{Binding ConfigurationPlatformText}" />
+                                <TextBlock Grid.Row="2" Classes="muted" Text="Gain model" />
+                                <TextBlock Grid.Row="2" Grid.Column="1"
+                                           Text="{Binding ConfigurationGainModeText}"
+                                           TextWrapping="Wrap" />
+                                <TextBlock Grid.Row="3" Classes="muted" Text="Gains" />
+                                <TextBlock Grid.Row="3" Grid.Column="1"
+                                           Text="{Binding ConfigurationGainsText}" />
+                                <TextBlock Grid.Row="4" Classes="muted" Text="Adapter" />
+                                <TextBlock Grid.Row="4" Grid.Column="1"
+                                           Text="{Binding ConfigurationAdapterText}"
+                                           TextWrapping="Wrap" />
+                                <TextBlock Grid.Row="5" Classes="muted" Text="App version" />
+                                <TextBlock Grid.Row="5" Grid.Column="1"
+                                           Text="{Binding ConfigurationAppVersionText}" />
+                            </Grid>
+                        </StackPanel>
+
+                        <StackPanel Spacing="6">
+                            <TextBlock Classes="section" Text="WHAT HAPPENED" />
+                            <Grid ColumnDefinitions="220,*"
+                                  RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto"
+                                  RowSpacing="4" ColumnSpacing="8">
+                                <TextBlock Grid.Row="0" Classes="muted"
+                                           Text="Boundary matched time" />
+                                <TextBlock Grid.Row="0" Grid.Column="1"
+                                           Text="{Binding MatchedTimeText}" />
+                                <TextBlock Grid.Row="1" Classes="muted"
+                                           Text="Boundary waiting time" />
+                                <TextBlock Grid.Row="1" Grid.Column="1"
+                                           Text="{Binding WaitingTimeText}" />
+                                <TextBlock Grid.Row="2" Classes="muted"
+                                           Text="Boundary matched transitions" />
+                                <TextBlock Grid.Row="2" Grid.Column="1"
+                                           Text="{Binding BoundaryMatchCountText}" />
+                                <TextBlock Grid.Row="3" Classes="muted"
+                                           Text="Transformed movements" />
+                                <TextBlock Grid.Row="3" Grid.Column="1"
+                                           Text="{Binding TransformedCountText}" />
+                                <TextBlock Grid.Row="4" Classes="muted"
+                                           Text="Passed-through movements" />
+                                <TextBlock Grid.Row="4" Grid.Column="1"
+                                           Text="{Binding PassedThroughCountText}" />
+                                <TextBlock Grid.Row="5" Classes="muted"
+                                           Text="Panic and resume" />
+                                <TextBlock Grid.Row="5" Grid.Column="1"
+                                           Text="{Binding PanicResumeText}"
+                                           TextWrapping="Wrap" />
+                            </Grid>
+                        </StackPanel>
+
+                        <StackPanel Spacing="6">
+                            <TextBlock Classes="section" Text="MOVEMENT OBSERVED" />
+                            <TextBlock Classes="muted" TextWrapping="Wrap"
+                                       Text="{Binding MovementNote}" />
+                            <StackPanel Spacing="4"
+                                        IsVisible="{Binding HasMovementObserved}">
+                                <TextBlock Classes="inputLabel"
+                                           Text="Direction sectors (transformed movement)" />
+                                <ItemsControl ItemsSource="{Binding DirectionBuckets}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Classes="card" Margin="0,0,8,6"
+                                                    Padding="10,6">
+                                                <StackPanel Spacing="1">
+                                                    <TextBlock Classes="caption"
+                                                               Text="{Binding Label}" />
+                                                    <TextBlock Text="{Binding CountText}"
+                                                               FontWeight="SemiBold" />
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Classes="inputLabel"
+                                           Text="Magnitude bands (transformed movement)" />
+                                <ItemsControl ItemsSource="{Binding MagnitudeBuckets}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Classes="card" Margin="0,0,8,6"
+                                                    Padding="10,6">
+                                                <StackPanel Spacing="1">
+                                                    <TextBlock Classes="caption"
+                                                               Text="{Binding Label}" />
+                                                    <TextBlock Text="{Binding CountText}"
+                                                               FontWeight="SemiBold" />
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel Spacing="6">
+                            <TextBlock Classes="section" Text="LIMITS AND COMPLETENESS" />
+                            <TextBlock TextWrapping="Wrap"
+                                       Text="{Binding CompletenessText}" />
+                            <TextBlock Classes="muted" TextWrapping="Wrap"
+                                       Text="{Binding QualityNotesText}" />
+                            <TextBlock Classes="muted" TextWrapping="Wrap"
+                                       Text="{Binding PlatformCaveatText}" />
+                            <TextBlock Classes="muted" TextWrapping="Wrap"
+                                       Text="{Binding LimitsText}" />
+                        </StackPanel>
+
+                        <StackPanel Spacing="6">
+                            <TextBlock Classes="section" Text="ACTIONS" />
+                            <Button Content="Delete this summary" Classes="ghost"
+                                    HorizontalAlignment="Left"
+                                    AutomationProperties.Name="Delete this summary"
+                                    Command="{Binding DeleteSelectedCommand}" />
+                            <TextBlock Classes="caption" TextWrapping="Wrap"
+                                       Text="Summaries are descriptive records. This page has no action to change gains or a profile." />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <TextBlock Text="{Binding ErrorMessage}" Classes="error"
+                       IsVisible="{Binding HasError}" TextWrapping="Wrap" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

@@ -373,7 +373,8 @@ public partial class App : Avalonia.Application
             // Release the hook before the process ends.
             if (Settings is { } settings)
             {
-                await settings.StopTransformationAsync();
+                await settings.StopTransformationAsync(
+                    UAM.Core.Models.TransformationRunStatus.ApplicationQuit);
             }
         }
         finally

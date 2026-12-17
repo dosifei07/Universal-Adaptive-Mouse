@@ -53,8 +53,8 @@ Implemented through v0.3:
   second game id.
 - Profile export to JSON, TOML or INI. JSON is the canonical round-trip format.
 - CLI for the full pipeline: load → analyze → recommend → store → approve → export.
-- Avalonia desktop app with seven pages: Dashboard, Analysis, Optimization,
-  Profiles, Integrations, History, Settings.
+- Avalonia desktop app with eight pages: Dashboard, Analysis, Optimization,
+  Profiles, History, Transformation runs, Integrations, Settings.
 - Canonical versioned training documents (`schemaVersion` 1.0) carrying provider,
   capture method, source session id, observations, and optional raw capture.
 - Idempotent import: identity is provider + source session + content hash. A
@@ -89,6 +89,22 @@ Implemented through v0.3:
   is running (nor the reverse): a lease file beside the database keeps the two
   activities exclusive across processes. The Windows manual check list is
   [`docs/windows-smoke-test.md`](docs/windows-smoke-test.md).
+- Opt-in transformation run summaries: the Settings transformation card has a
+  separate **Save a private summary of this run** checkbox, unchecked on every
+  launch and not remembered, with a **Summary capture is on for this run**
+  indicator while active. With it off, nothing is collected or written. With it
+  on, UAM stores a private aggregate record in the dedicated `TransformationRuns`
+  table: run metadata, boundary, gains, lifecycle status (`Completed`,
+  `ExperimentalModeDisabled`, `ApplicationQuit`, `Interrupted`, `Truncated`,
+  `CaptureFailed`), matched/waiting time, transformed and passed-through counts,
+  panic/resume/bypass, quality flags and coarse direction/magnitude buckets for
+  transformed movement only. It stores no raw movement, cursor coordinates,
+  per-event times, titles, keystrokes or game outcomes, and it is excluded from
+  diagnostic bundles and crash reports. The dedicated **Transformation runs**
+  page lists and details stored runs with delete and confirmed clear-all only;
+  it is separate from Training History and has no profile-adjustment action.
+  Summaries are descriptive records, not evidence for changing gains or a
+  profile.
 - A directional bias map on the Dashboard that projects the eight ring
   estimates into one confidence-weighted vector.
 - Session progress on the History page: mean absolute error and hit rate per
@@ -117,7 +133,7 @@ Implemented through v0.3:
   maps source paths, emits `release-provenance.json` (commit, toolchain, build
   flags and artifact hashes) and `scripts/verify-release.sh` checks checksums,
   provenance and optional GPG signatures in the release workflow.
-- 1018 automated tests across five test projects, covering the engine,
+- 1062 automated tests across five test projects, covering the engine,
 
 Deliberately not included yet:
 
@@ -132,20 +148,20 @@ Deliberately not included yet:
 ---
 
 <!-- release-artifacts:start -->
-## Download and install (v1.2.6)
+## Download and install (v1.2.7)
 
-The v1.2.6 desktop binaries are published at
-**[github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.6](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.6)**:
+The v1.2.7 desktop binaries are published at
+**[github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.7](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.7)**:
 
 | Platform | Asset | Size |
 | --- | --- | --- |
-| Windows 10/11 x64 | `UAM-1.2.6-win-x64.exe` | 51 MB |
-| Linux x64 (Debian/Ubuntu/Kali) | `uam_1.2.6_amd64.deb` | 34 MB |
+| Windows 10/11 x64 | `UAM-1.2.7-win-x64.exe` | 51 MB |
+| Linux x64 (Debian/Ubuntu/Kali) | `uam_1.2.7_amd64.deb` | 34 MB |
 
 `SHA256SUMS.txt` ships beside them and checks out on the published files:
 
 ```bash
-sha256sum -c SHA256SUMS.txt   # c12d0faf… UAM-1.2.6-win-x64.exe, 0d2c3df4… uam_1.2.6_amd64.deb
+sha256sum -c SHA256SUMS.txt   # 129ae896… UAM-1.2.7-win-x64.exe, 0a3c6e48… uam_1.2.7_amd64.deb
 ```
 <!-- release-artifacts:end -->
 
@@ -163,8 +179,8 @@ explicitly.
 ### Linux (Debian/Ubuntu/Kali)
 
 ```bash
-sudo apt install ./uam_1.2.6_amd64.deb
-# or: sudo dpkg -i ./uam_1.2.6_amd64.deb
+sudo apt install ./uam_1.2.7_amd64.deb
+# or: sudo dpkg -i ./uam_1.2.7_amd64.deb
 
 uam                # or launch "Universal Adaptive Mouse" from the menu
 ```
@@ -194,7 +210,7 @@ place.
 No macOS build is published. The binaries are **unsigned** and have no
 auto-update. The CLI (`UAM.Cli`) and the research tools (`UAM.Research`) are not
 packaged; build them from source as described below. Both artifacts were built
-from the `v1.2.6` tag; see
+from the `v1.2.7` tag; see
 [`docs/release-readiness.md`](docs/release-readiness.md) for what was verified
 and which release gates (CI) are still open.
 
@@ -426,9 +442,9 @@ dotnet build
 dotnet test
 ```
 
-`dotnet test UAM.slnx` currently passes 1018 tests: 89 in
-`UAM.AdaptiveEngine.Tests`, 30 in `UAM.Cli.Tests`, 694 in
-`UAM.Desktop.Tests`, 135 in `UAM.Research.Tests`, and 70 in
+`dotnet test UAM.slnx` currently passes 1062 tests: 89 in
+`UAM.AdaptiveEngine.Tests`, 30 in `UAM.Cli.Tests`, 732 in
+`UAM.Desktop.Tests`, 135 in `UAM.Research.Tests`, and 76 in
 `UAM.Input.Tests`. See [`docs/release-readiness.md`](docs/release-readiness.md)
 for the release review and its remaining open gates.
 
@@ -836,6 +852,17 @@ docs/
   single-player application first. A session that nonetheless ran during a
   transformation (a bypass, or an older build) keeps its rows and is tagged
   `input-transformation-active` for exclusion.
+- Transformation run summaries are opt-in, aggregate-only descriptions of one
+  run. They are stored in the dedicated `TransformationRuns` table, never in
+  training sessions or observations, and are not read by analysis,
+  optimization or profile code. They contain no raw movement, coordinates,
+  per-event times or game outcomes, so they cannot show that gains helped and
+  are not evidence for profile adjustment. The marker file
+  `uam.transformation-run.json` holds only run metadata while capture is active
+  and is removed when the run is finalized; a leftover marker becomes an
+  `Interrupted` partial record with zero counts. Stored summaries stay until the
+  user deletes one or confirms **Delete all summaries** on the Transformation
+  runs page.
 - Evaluation is offline. The v0.4 protocol exists as a draft (revision 3) but is
   not registered, no study data has been collected, and there is no completed
   controlled experiment showing that the proposed gains improve aim.
@@ -878,6 +905,7 @@ docs/
 | v1.2.4 | EF Core migrations with an adopted baseline, a refusal of databases from newer builds, and a leave-one-game prior for the optimizer |
 | v1.2.5 | Packaged-app `--self-test` run by the release workflow on both packages, an explicit write revision so caches stay correct across processes, a retry and clear message for a busy database, and faster page navigation |
 | v1.2.6 | Synthetic performance harness, data management and database health, recommendation evidence, study bundles, import progress and cancellation, accessibility fixes, reproducible releases |
+| v1.2.7 | Opt-in aggregate transformation-run summaries, a dedicated descriptive Transformation runs review page, and an interrupted-run marker |
 | next | Code signing and an update story, per-player speed bands, automatic game detection. See [`docs/next-release.md`](docs/next-release.md) |
 
 ### Aimlabs research questions

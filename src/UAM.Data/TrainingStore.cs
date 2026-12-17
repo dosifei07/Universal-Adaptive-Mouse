@@ -487,6 +487,17 @@ public sealed class TrainingStore : IAsyncDisposable
             "IsManuallyEdited" INTEGER NOT NULL DEFAULT 0,
             "GainBasis" INTEGER NOT NULL DEFAULT 0
         );
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS "TransformationRuns" (
+            "Id" TEXT NOT NULL CONSTRAINT "PK_TransformationRuns" PRIMARY KEY,
+            "StartedAtUtc" TEXT NOT NULL,
+            "EndedAtUtc" TEXT NOT NULL,
+            "Status" INTEGER NOT NULL,
+            "ApplicationBoundary" TEXT NOT NULL,
+            "SchemaVersion" TEXT NOT NULL,
+            "SummaryJson" TEXT NOT NULL
+        );
         """
     ];
 
@@ -568,6 +579,10 @@ public sealed class TrainingStore : IAsyncDisposable
         """
         CREATE INDEX IF NOT EXISTS "IX_ProfileRevisions_CreatedAtUtc"
             ON "ProfileRevisions" ("CreatedAtUtc");
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS "IX_TransformationRuns_StartedAtUtc"
+            ON "TransformationRuns" ("StartedAtUtc");
         """
     ];
 
@@ -2230,6 +2245,151 @@ public sealed class TrainingStore : IAsyncDisposable
         return entities.Select(ToDomain).ToList();
     }
 
+    /// <summary>
+    /// Stores one opted-in transformation-run summary. Saving the same opaque
+    /// id again replaces the payload, so a finalization retry stays idempotent.
+    /// The write only touches the dedicated TransformationRuns table.
+    /// </summary>
+    public Task SaveTransformationRunSummaryAsync(
+        TransformationRunSummary summary,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(summary);
+
+        TransformationRunSummaryValidator.Validate(summary);
+
+        return RetryWriteAsync(
+            () => SaveTransformationRunSummaryCoreAsync(
+                summary,
+                cancellationToken),
+            cancellationToken);
+    }
+
+    private async Task SaveTransformationRunSummaryCoreAsync(
+        TransformationRunSummary summary,
+        CancellationToken cancellationToken)
+    {
+        var json = TransformationRunSummaryJson.Serialize(summary);
+
+        await WriteWithRevisionAsync(
+            async token =>
+            {
+                var entity = await _db.TransformationRuns
+                    .FirstOrDefaultAsync(x => x.Id == summary.Id, token)
+                    .ConfigureAwait(false);
+
+                if (entity is null)
+                {
+                    entity = new TransformationRunEntity { Id = summary.Id };
+                    _db.TransformationRuns.Add(entity);
+                }
+
+                entity.StartedAtUtc = summary.StartedAtUtc;
+                entity.EndedAtUtc = summary.EndedAtUtc;
+                entity.Status = (int)summary.Status;
+                entity.ApplicationBoundary = summary.ApplicationBoundary;
+                entity.SchemaVersion = summary.SchemaVersion;
+                entity.SummaryJson = json;
+
+                await _db.SaveChangesAsync(token).ConfigureAwait(false);
+            },
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<TransformationRunSummary>>
+        GetTransformationRunSummariesAsync(
+            CancellationToken cancellationToken = default)
+    {
+        var entities = await _db.TransformationRuns
+            .AsNoTracking()
+            .OrderByDescending(x => x.StartedAtUtc)
+            .ThenByDescending(x => x.Id)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        return entities
+            .Select(ToDomain)
+            .ToList();
+    }
+
+    public async Task<TransformationRunSummary?> GetTransformationRunSummaryAsync(
+        string id,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
+        var entity = await _db.TransformationRuns
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == id, cancellationToken)
+            .ConfigureAwait(false);
+
+        return entity is null ? null : ToDomain(entity);
+    }
+
+    public Task<bool> DeleteTransformationRunSummaryAsync(
+        string id,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
+        return RetryWriteAsync(
+            () => DeleteTransformationRunSummaryCoreAsync(id, cancellationToken),
+            cancellationToken);
+    }
+
+    private async Task<bool> DeleteTransformationRunSummaryCoreAsync(
+        string id,
+        CancellationToken cancellationToken)
+    {
+        var deleted = false;
+
+        await WriteWithRevisionAsync(
+            async token =>
+            {
+                var entity = await _db.TransformationRuns
+                    .FirstOrDefaultAsync(x => x.Id == id, token)
+                    .ConfigureAwait(false);
+
+                if (entity is null)
+                {
+                    return;
+                }
+
+                _db.TransformationRuns.Remove(entity);
+                await _db.SaveChangesAsync(token).ConfigureAwait(false);
+                deleted = true;
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        return deleted;
+    }
+
+    /// <summary>Deletes every stored transformation-run summary.</summary>
+    public Task<int> ClearTransformationRunSummariesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        return RetryWriteAsync(
+            () => ClearTransformationRunSummariesCoreAsync(cancellationToken),
+            cancellationToken);
+    }
+
+    private async Task<int> ClearTransformationRunSummariesCoreAsync(
+        CancellationToken cancellationToken)
+    {
+        var deleted = 0;
+
+        await WriteWithRevisionAsync(
+            async token =>
+            {
+                deleted = await _db.TransformationRuns
+                    .ExecuteDeleteAsync(token)
+                    .ConfigureAwait(false);
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        return deleted;
+    }
+
     public ValueTask DisposeAsync()
     {
         return _db.DisposeAsync();
@@ -2314,6 +2474,12 @@ public sealed class TrainingStore : IAsyncDisposable
             IsManuallyEdited = entity.IsManuallyEdited,
             GainBasis = entity.GainBasis
         };
+    }
+
+    private static TransformationRunSummary ToDomain(
+        TransformationRunEntity entity)
+    {
+        return TransformationRunSummaryJson.Deserialize(entity.SummaryJson);
     }
 
     private static ImportRecord ToDomain(ImportRecordEntity entity)

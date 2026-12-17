@@ -410,7 +410,8 @@ UAM.Desktop (Avalonia, composition root)
    └── UAM.Desktop.Shared       MVVM primitives, formatting, navigation catalog
 ```
 
-- `MainViewModel` owns the seven pages and routing. Pages request navigation
+- `MainViewModel` owns the pages and routing, including the dedicated
+  Transformation runs review page. Pages request navigation
   through `NavigationRequested`; they never reference each other. Navigation is
   refused while the current page has unsaved edits.
 - Page loads go through `PageViewModelBase.LoadLatestAsync`: only the newest

@@ -55,6 +55,37 @@ grants the `input` group). Injected movement is visible to anti-cheat
 software, and UAM says so in Settings before a run starts. A study session and
 a transformation cannot run at the same time, enforced by a local lease file.
 
+## Transformation run summaries
+
+Opt-in run summaries are off by default and are stored in the local database
+in a dedicated `TransformationRuns` table, separate from training sessions,
+training observations, recommendations and approved profiles. Capture is a
+separate tick box in Settings (`Save a private summary of this run`), unchecked
+at every launch and not remembered across runs; it is not implied by
+Experimental Mode or by starting a transformation. While capture is active the
+transformation card shows `Summary capture is on for this run`. With the box
+unticked the session receives no observer and the hook path stores nothing. A
+summary keeps only aggregate descriptors: run identity and timestamps,
+version/platform, application boundary, gain configuration, lifecycle status,
+matched and waiting time, transformed/passed-through counts, panic and resume
+events, bypass time, quality flags, and coarse direction-sector and
+movement-magnitude counters for movement that was actually transformed. It
+never stores raw deltas, cursor coordinates, per-event timestamps, replayable
+traces, keystrokes, window titles, screenshots, clipboard data, process lists,
+game state, network data or hit/miss outcomes, and no movement detail is
+collected outside the matched boundary or during bypass. Collection uses fixed
+counters and arrays with no I/O or allocation on the hook/evdev path, and a
+capture or write failure is reported in the Settings card without stopping the
+transformation. A small marker file (`uam.transformation-run.json` beside the
+database) holds only the run metadata while capture is active; it is removed
+when the run is finalized, and a leftover marker from an unfinished run becomes
+an `Interrupted` partial summary with zero counts at the next start. Summaries
+are excluded from diagnostic bundles and crash reports. Stored summaries remain
+until the user deletes one on the **Transformation runs** page or confirms
+**Delete all summaries**; nothing rotates or expires them silently. They are
+descriptive only and are never read by analysis, optimization or profile
+approval code.
+
 ## Experimental Aimlabs mode
 
 Experimental Mode is a local opt-in with a recorded acknowledgement. It never

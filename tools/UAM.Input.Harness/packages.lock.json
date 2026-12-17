@@ -8,7 +8,7 @@
       "uam.input": {
         "type": "Project",
         "dependencies": {
-          "UAM.Core": "[1.2.3, )"
+          "UAM.Core": "[1.2.7, )"
         }
       }
     }

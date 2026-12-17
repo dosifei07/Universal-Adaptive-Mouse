@@ -56,6 +56,7 @@ internal static class AppComposition
         var profileService = new ProfileService(storeFactory, options);
         var maintenanceService = new DatabaseMaintenanceService(options);
         var dataManagementService = new DataManagementService(storeFactory);
+        var runSummaryService = new TransformationRunSummaryService(storeFactory);
         var importService = aimlabs.ImportService;
         var healthService = new ProviderHealthService(
             storeFactory,
@@ -92,6 +93,7 @@ internal static class AppComposition
                 profileService),
             new ProfilesViewModel(profileService),
             new HistoryViewModel(historyService, progressService),
+            new TransformationRunsViewModel(runSummaryService),
             new IntegrationsViewModel(
                 labService,
                 healthService,
@@ -123,7 +125,8 @@ internal static class AppComposition
                 runningApplications: new DesktopRunningApplicationCatalog(),
                 boundaryPreferences:
                     TransformationBoundaryPreferences.ForDatabase(
-                        options.DatabasePath))
+                        options.DatabasePath),
+                runSummaries: runSummaryService)
         ]);
 
         return new DesktopComposition(main, watcher, importService);

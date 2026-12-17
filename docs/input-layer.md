@@ -165,6 +165,33 @@ EvdevFrameBatcher
   the study/Lab lease are shared with the Windows path; only the OS boundary
   differs.
 
+## Opt-in run capture
+
+The input layer has a small aggregate collector behind
+`ITransformationRunObserver` (`TransformationRunCapture.cs`). It is passed on
+`InputTransformationRequest.RunObserver` only when the user ticked
+`Save a private summary of this run` in Settings before starting. With no
+observer the Windows hook and Linux reader skip every call site: no extra
+work, no allocation, no I/O and no stored row.
+
+- The collector keeps fixed counters and arrays only: boundary matched and
+  waiting time, match transitions, transformed and passed-through counts,
+  panic/resume events, bypass time, injection failures, the global-mode probe
+  flag and, for transformed movement only, eight 45° direction sectors and six
+  coarse magnitude bands (`<1`, `1–4`, `5–15`, `16–50`, `51–150`, `>150` px).
+- Per-event updates use interlocked counters only; state changes and
+  finalization use a short lock. Motion outside the matched boundary, during
+  panic bypass, or while waiting does not add a sector or magnitude sample.
+- `Complete(status)` runs once on stop/quit/disable and returns a
+  `TransformationRunSummary` with an explicit lifecycle status (`Completed`,
+  `ExperimentalModeDisabled`, `ApplicationQuit`, `Interrupted`, `Truncated`,
+  `CaptureFailed`). Panic/resume stays inside one run. A documented cap turns a
+  normally stopped run into `Truncated` with `CapReached` and `IsPartial`.
+- No raw deltas, coordinates, per-event timestamps, window titles, keystrokes
+  or game outcomes are captured, and the collector never writes to disk. The
+  Settings page saves the finalized summary through the application service and
+  reports a failed save without stopping the transformation.
+
 ## Starting a session
 
 - **Settings → Input transformation** is the in-app start and stop. It takes

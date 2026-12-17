@@ -178,32 +178,32 @@
       "uam.adaptiveengine": {
         "type": "Project",
         "dependencies": {
-          "UAM.Analytics": "[1.2.3, )",
-          "UAM.Core": "[1.2.3, )"
+          "UAM.Analytics": "[1.2.7, )",
+          "UAM.Core": "[1.2.7, )"
         }
       },
       "uam.aimlabsexperimental": {
         "type": "Project",
         "dependencies": {
-          "UAM.Analytics": "[1.2.3, )",
-          "UAM.Application": "[1.2.3, )",
-          "UAM.Core": "[1.2.3, )"
+          "UAM.Analytics": "[1.2.7, )",
+          "UAM.Application": "[1.2.7, )",
+          "UAM.Core": "[1.2.7, )"
         }
       },
       "uam.analytics": {
         "type": "Project",
         "dependencies": {
-          "UAM.Core": "[1.2.3, )"
+          "UAM.Core": "[1.2.7, )"
         }
       },
       "uam.application": {
         "type": "Project",
         "dependencies": {
-          "UAM.AdaptiveEngine": "[1.2.3, )",
-          "UAM.Analytics": "[1.2.3, )",
-          "UAM.Core": "[1.2.3, )",
-          "UAM.Data": "[1.2.3, )",
-          "UAM.Input": "[1.2.3, )"
+          "UAM.AdaptiveEngine": "[1.2.7, )",
+          "UAM.Analytics": "[1.2.7, )",
+          "UAM.Core": "[1.2.7, )",
+          "UAM.Data": "[1.2.7, )",
+          "UAM.Input": "[1.2.7, )"
         }
       },
       "uam.core": {
@@ -213,13 +213,13 @@
         "type": "Project",
         "dependencies": {
           "Microsoft.EntityFrameworkCore.Sqlite": "[10.0.15, )",
-          "UAM.Core": "[1.2.3, )"
+          "UAM.Core": "[1.2.7, )"
         }
       },
       "uam.input": {
         "type": "Project",
         "dependencies": {
-          "UAM.Core": "[1.2.3, )"
+          "UAM.Core": "[1.2.7, )"
         }
       }
     }

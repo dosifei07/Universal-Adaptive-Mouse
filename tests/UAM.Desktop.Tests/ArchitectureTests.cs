@@ -44,7 +44,7 @@ public sealed class ArchitectureTests
             .Where(x => !x.IsAbstract && typeof(PageViewModelBase).IsAssignableFrom(x))
             .ToList();
 
-        Assert.Equal(7, pageTypes.Count);
+        Assert.Equal(8, pageTypes.Count);
     }
 
     [Fact]
@@ -114,6 +114,7 @@ public sealed class ArchitectureTests
             "src/UAM.Desktop.ViewModels/TrayPreferences.cs",
             "src/UAM.Desktop.ViewModels/TutorialPreferences.cs",
             "src/UAM.Desktop.ViewModels/TransformationBoundaryPreferences.cs",
+            "src/UAM.Desktop.ViewModels/TransformationRunCheckpoint.cs",
             "src/UAM.Desktop/Theming/ThemePreferences.cs",
             "src/UAM.Desktop/SingleInstanceGuard.cs",
             "src/UAM.Desktop/SelfTestRunner.cs"
@@ -132,6 +133,97 @@ public sealed class ArchitectureTests
             .ToList();
 
         Assert.Empty(offenders);
+    }
+
+    [Fact]
+    public void AnalysisOptimizationAndProfileCode_DoNotReadRunSummaries()
+    {
+        var root = FindRepositoryRoot();
+        var files = new List<string>();
+
+        foreach (var folder in new[] { "UAM.Analytics", "UAM.AdaptiveEngine" })
+        {
+            files.AddRange(Directory
+                .GetFiles(Path.Combine(root, "src", folder), "*.cs", SearchOption.AllDirectories)
+                .Where(path =>
+                    !path.Contains(Path.DirectorySeparatorChar + "bin" +
+                        Path.DirectorySeparatorChar) &&
+                    !path.Contains(Path.DirectorySeparatorChar + "obj" +
+                        Path.DirectorySeparatorChar)));
+        }
+
+        foreach (var name in new[]
+                 {
+                     "AnalysisService.cs",
+                     "OptimizationService.cs",
+                     "ProfileService.cs",
+                     "HistoryService.cs",
+                     "DashboardService.cs",
+                     "ProgressService.cs"
+                 })
+        {
+            files.Add(Path.Combine(root, "src", "UAM.Application", name));
+        }
+
+        var offenders = files
+            .Where(path =>
+            {
+                var text = File.ReadAllText(path);
+                return text.Contains("TransformationRun", StringComparison.Ordinal) ||
+                       text.Contains("TransformationRuns", StringComparison.Ordinal);
+            })
+            .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
+            .ToList();
+
+        Assert.Empty(offenders);
+    }
+
+    [Fact]
+    public void RunSummaryService_ExposesNoAnalysisOrProfileOperation()
+    {
+        var methods = typeof(UAM.Application.ITransformationRunSummaryService)
+            .GetMethods()
+            .Select(method => method.Name)
+            .ToList();
+
+        Assert.Equal(5, methods.Count);
+        Assert.Contains("SaveAsync", methods);
+        Assert.Contains("GetSummariesAsync", methods);
+        Assert.Contains("GetSummaryAsync", methods);
+        Assert.Contains("DeleteAsync", methods);
+        Assert.Contains("ClearAsync", methods);
+
+        foreach (var forbidden in new[]
+                 {
+                     "Analyze", "Optimize", "Recommend", "Approve",
+                     "Apply", "Profile", "Export", "Import"
+                 })
+        {
+            Assert.DoesNotContain(
+                methods,
+                name => name.Contains(forbidden, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    [Fact]
+    public void RunSummaryFormat_HasNoRawMovementOrOutcomeFields()
+    {
+        var fields = typeof(UAM.Core.Models.TransformationRunSummary)
+            .GetProperties()
+            .Select(property => property.Name)
+            .ToList();
+
+        foreach (var forbidden in new[]
+                 {
+                     "Delta", "Coordinate", "Cursor", "Timestamp", "Trace",
+                     "Hit", "Miss", "Error", "Keystroke", "WindowTitle",
+                     "Observation", "Replay"
+                 })
+        {
+            Assert.DoesNotContain(
+                fields,
+                name => name.Contains(forbidden, StringComparison.OrdinalIgnoreCase));
+        }
     }
 
     private static string FindRepositoryRoot()

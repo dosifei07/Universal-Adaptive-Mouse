@@ -131,7 +131,7 @@ internal sealed class UinputVirtualMouse : IDisposable
     /// A key or axis the device does not advertise is dropped, because the
     /// kernel would reject the whole frame and lose the movement with it.
     /// </summary>
-    public void EmitFrame(
+    public bool EmitFrame(
         IReadOnlyList<LinuxInputEvent> passThrough,
         int deltaX,
         int deltaY,
@@ -139,7 +139,7 @@ internal sealed class UinputVirtualMouse : IDisposable
     {
         if (_descriptor < 0)
         {
-            return;
+            return false;
         }
 
         _frame.Clear();
@@ -174,7 +174,7 @@ internal sealed class UinputVirtualMouse : IDisposable
 
         if (_frame.Count == 0)
         {
-            return;
+            return true;
         }
 
         _frame.Add(new LinuxNative.RawInputEvent
@@ -189,8 +189,14 @@ internal sealed class UinputVirtualMouse : IDisposable
 
         // A short write or an error leaves the pointer where it is; the caller
         // counts the frame either way. There is no safe retry for a movement
-        // that has already been swallowed from the physical device.
-        LinuxNative.Write(_descriptor, bytes, (nuint)bytes.Length);
+        // that has already been swallowed from the physical device. The return
+        // value lets an opted-in summary count the failed injection.
+        var written = LinuxNative.Write(
+            _descriptor,
+            bytes,
+            (nuint)bytes.Length);
+
+        return written == bytes.Length;
     }
 
     public void Dispose()

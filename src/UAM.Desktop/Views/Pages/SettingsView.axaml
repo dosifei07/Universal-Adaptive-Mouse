@@ -261,6 +261,19 @@
                               IsChecked="{Binding AllowExtremeGains}"
                               IsVisible="{Binding NeedsExtremeGainConfirmation}" />
 
+                    <CheckBox Content="Save a private summary of this run"
+                              AutomationProperties.Name="Save a private summary of this run"
+                              IsEnabled="{Binding CanChangeRunSummaryOptIn}"
+                              IsChecked="{Binding SaveRunSummary, Mode=TwoWay}" />
+                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                               Text="{Binding RunSummaryHelpText}" />
+                    <TextBlock Classes="success" FontWeight="SemiBold" TextWrapping="Wrap"
+                               IsVisible="{Binding HasActiveCapture}"
+                               Text="{Binding CaptureStatusText}" />
+                    <TextBlock Classes="error" TextWrapping="Wrap"
+                               IsVisible="{Binding HasRunSummaryErrorMessage}"
+                               Text="{Binding RunSummaryErrorMessage}" />
+
                     <WrapPanel>
                         <Button Content="Start transformation" Classes="primary"
                                 Margin="0,0,8,0"

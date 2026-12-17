@@ -4,7 +4,7 @@ using UAM.Desktop.Shared.Navigation;
 namespace UAM.Desktop.ViewModels;
 
 /// <summary>
-/// Shell view model. Owns the seven pages, the sidebar, and routing. Pages
+/// Shell view model. Owns the pages, the sidebar, and routing. Pages
 /// can ask for navigation (for example "review the pending recommendation")
 /// through <see cref="ViewModelBase.NavigationRequested"/>; they never hold a
 /// reference to each other.

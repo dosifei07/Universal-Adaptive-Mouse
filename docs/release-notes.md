@@ -1,5 +1,42 @@
 # Release notes
 
+## v1.2.7 — Opt-in transformation run summaries
+
+Released 2026-12-17.
+
+- Transformation runs can now be reviewed descriptively. The Settings
+  transformation card has a separate **Save a private summary of this run**
+  checkbox, unchecked at every launch and not remembered across runs, and an
+  inline **Summary capture is on for this run** note while capture is active.
+  With the box unticked no observer is handed to the session and nothing is
+  stored. A capture or store failure is shown in the card as “summary could not
+  be saved” and the transformation still starts and stops normally.
+- Capture is aggregate only: run id and UTC times, app version, platform,
+  boundary, gain model/gains, adapter description, lifecycle status, matched and
+  waiting time, transformed and passed-through counts, panic/resume/bypass,
+  quality notes, and eight direction-sector plus six magnitude-band counters for
+  movement that was actually transformed. It stores no raw deltas, cursor
+  coordinates, per-event timestamps, titles, keystrokes or outcomes, and keeps
+  no movement detail outside the matched boundary or during panic bypass. A
+  small `uam.transformation-run.json` marker holds only metadata while a run is
+  active; a leftover marker becomes an `Interrupted` partial record with zero
+  counts at the next start.
+- Summaries live in their own `TransformationRuns` SQLite table (migration
+  `AddTransformationRuns`), never in training sessions or observations. Backup
+  and restore include them. The new dedicated **Transformation runs** page lists
+  runs with date, duration, boundary, status, transformed count and a factual
+  one-line summary; the detail view shows configuration, what happened, coarse
+  movement buckets and limits/completeness, including honest zero-movement,
+  partial, truncated and capture-failed states. Per-run delete and a confirmed
+  **Delete all summaries** are the only actions; there is no apply, optimize,
+  recommend or send-to-analysis action and the page is separate from Training
+  History and its filters/trends.
+- Architecture tests now also reject any run-summary reference in analytics,
+  optimization, profile or history application code, and pin the
+  description-only service surface and the no-raw-movement model shape.
+- Full suite: 1062 tests (89 engine, 30 CLI, 732 desktop, 135 research, 76
+  input).
+
 ## v1.2.6 — Data management, explainability and reproducible releases
 
 - Deterministic synthetic dataset generation is available as
