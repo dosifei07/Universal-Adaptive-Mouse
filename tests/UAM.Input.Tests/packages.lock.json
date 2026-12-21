@@ -105,13 +105,13 @@
       "uam.input": {
         "type": "Project",
         "dependencies": {
-          "UAM.Core": "[1.2.7, )"
+          "UAM.Core": "[1.2.8, )"
         }
       },
       "uam.input.linux": {
         "type": "Project",
         "dependencies": {
-          "UAM.Input": "[1.2.7, )"
+          "UAM.Input": "[1.2.8, )"
         }
       }
     }

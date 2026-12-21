@@ -22,6 +22,11 @@ public sealed class PageGridLayoutTests
         "ProfilesView.axaml",
         "HistoryView.axaml",
         "IntegrationsView.axaml",
+        "CrosshairView.axaml",
+        "AssistantView.axaml",
+        "InputView.axaml",
+        "GameFeedbackView.axaml",
+        "DataView.axaml",
         "SettingsView.axaml"
     };
 
@@ -74,7 +79,10 @@ public sealed class PageGridLayoutTests
     }
 
     [Theory]
-    [InlineData("SettingsView.axaml", 6)]
+    [InlineData("InputView.axaml", 1)]
+    [InlineData("GameFeedbackView.axaml", 1)]
+    [InlineData("DataView.axaml", 4)]
+    [InlineData("SettingsView.axaml", 1)]
     [InlineData("IntegrationsView.axaml", 3)]
     public void StackedGridsGiveEveryLabelAndValueItsOwnCell(
         string fileName,
@@ -82,9 +90,10 @@ public sealed class PageGridLayoutTests
     {
         var grids = StackedGrids(fileName);
 
-        // Settings has the Identity, Local database and Input transformation
-        // cards; Integrations has the cm/360 panel, the study session panel and
-        // the Lab progress/trials/hit rate/session table.
+        // Settings keeps the Identity card. Input, Game Feedback and Data hold
+        // the transformation, calibration and database cards that moved out
+        // of Settings. Integrations has the cm/360 panel, the study session
+        // panel and the Lab progress/trials/hit rate/session table.
         Assert.Equal(expectedGrids, grids.Count);
 
         foreach (var grid in grids)

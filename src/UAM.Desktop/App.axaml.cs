@@ -290,29 +290,21 @@ public partial class App : Avalonia.Application
 
     private void SetupTray(IClassicDesktopStyleApplicationLifetime desktop)
     {
-        var settings = Settings;
-
         try
         {
             var showItem = new NativeMenuItem("Show UAM");
             showItem.Click += (_, _) => ShowMainWindow();
 
             var panicItem = new NativeMenuItem("Instant restore (1.0x)");
-            panicItem.Click += async (_, _) =>
+            panicItem.Click += (_, _) =>
             {
-                if (settings is not null)
-                {
-                    await settings.PanicTransformationAsync();
-                }
+                _composition?.Transformation?.Panic();
             };
 
             var resumeItem = new NativeMenuItem("Resume gains");
-            resumeItem.Click += async (_, _) =>
+            resumeItem.Click += (_, _) =>
             {
-                if (settings is not null)
-                {
-                    await settings.ResumeTransformationAsync();
-                }
+                _composition?.Transformation?.Resume();
             };
 
             var quitItem = new NativeMenuItem("Quit UAM");
@@ -371,9 +363,9 @@ public partial class App : Avalonia.Application
         try
         {
             // Release the hook before the process ends.
-            if (Settings is { } settings)
+            if (_composition?.Transformation is { } transformation)
             {
-                await settings.StopTransformationAsync(
+                await transformation.StopAsync(
                     UAM.Core.Models.TransformationRunStatus.ApplicationQuit);
             }
         }
@@ -386,6 +378,9 @@ public partial class App : Avalonia.Application
     private SettingsViewModel? Settings =>
         _composition?.Main.GetPage(PageKey.Settings) as SettingsViewModel;
 
+    private TransformationCoordinator? Transformation =>
+        _composition?.Transformation;
+
     /// <summary>
     /// True only while a transformation is running or the user asked to keep
     /// UAM in the tray. Watching the imports folder is not enough on its own,
@@ -393,7 +388,7 @@ public partial class App : Avalonia.Application
     /// </summary>
     private bool ShouldStayInTray()
     {
-        return Settings?.IsTransforming == true ||
+        return Transformation?.IsTransforming == true ||
                Settings?.KeepRunningInTray == true;
     }
 
@@ -411,7 +406,7 @@ public partial class App : Avalonia.Application
             return;
         }
 
-        if (Settings?.IsTransforming != true)
+        if (Transformation?.IsTransforming != true)
         {
             return;
         }

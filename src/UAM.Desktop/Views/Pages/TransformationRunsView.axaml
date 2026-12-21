@@ -195,6 +195,37 @@
                         </StackPanel>
 
                         <StackPanel Spacing="6">
+                            <TextBlock Classes="section"
+                                       Text="INFERRED GAME FEEDBACK (EXPERIMENTAL)" />
+                            <TextBlock Classes="muted" TextWrapping="Wrap"
+                                       Text="{Binding FeedbackSectionNote}" />
+                            <TextBlock TextWrapping="Wrap"
+                                       Text="{Binding FeedbackStatusText}"
+                                       IsVisible="{Binding HasFeedbackRun}" />
+                            <TextBlock TextWrapping="Wrap"
+                                       FontWeight="SemiBold"
+                                       IsVisible="{Binding CanShowFeedbackRate}"
+                                       Text="{Binding FeedbackRateText}" />
+                            <TextBlock Classes="muted" TextWrapping="Wrap"
+                                       IsVisible="{Binding HasFeedbackRun}"
+                                       Text="{Binding FeedbackRateHiddenReason}" />
+                            <TextBlock TextWrapping="Wrap"
+                                       IsVisible="{Binding HasFeedbackRun}"
+                                       Text="{Binding FeedbackCountsText}" />
+                            <TextBlock Classes="muted" TextWrapping="Wrap"
+                                       IsVisible="{Binding HasFeedbackRun}"
+                                       Text="{Binding FeedbackQualityText}" />
+                            <TextBlock Classes="muted" TextWrapping="Wrap"
+                                       IsVisible="{Binding HasFeedbackRun}"
+                                       Text="{Binding FeedbackProvenanceText}" />
+                            <TextBlock Classes="muted" TextWrapping="Wrap"
+                                       Text="{Binding FeedbackClaimsText}" />
+                            <TextBlock Classes="error" TextWrapping="Wrap"
+                                       IsVisible="{Binding HasFeedbackError}"
+                                       Text="{Binding FeedbackErrorText}" />
+                        </StackPanel>
+
+                        <StackPanel Spacing="6">
                             <TextBlock Classes="section" Text="LIMITS AND COMPLETENESS" />
                             <TextBlock TextWrapping="Wrap"
                                        Text="{Binding CompletenessText}" />

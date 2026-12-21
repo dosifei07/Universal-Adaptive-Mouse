@@ -29,6 +29,7 @@ public sealed class LabViewModel : ObservableObject
     private readonly ILabSessionService? _service;
     private readonly IPointerAccelerationProbe _accelerationProbe;
     private readonly IHostActivityGuard? _activityGuard;
+    private readonly CrosshairPreferences? _crosshairPreferences;
     private readonly Stopwatch _clock = new();
     private readonly List<LabTarget> _targets = [];
     private readonly List<LabTrial> _trials = [];
@@ -76,7 +77,8 @@ public sealed class LabViewModel : ObservableObject
         double surfaceWidth = CanvasWidth,
         double surfaceHeight = CanvasHeight,
         double displayScaleFactor = 1.0,
-        IHostActivityGuard? activityGuard = null)
+        IHostActivityGuard? activityGuard = null,
+        CrosshairPreferences? crosshairPreferences = null)
     {
         if (!double.IsFinite(surfaceWidth) || surfaceWidth <= 0 ||
             !double.IsFinite(surfaceHeight) || surfaceHeight <= 0)
@@ -97,6 +99,13 @@ public sealed class LabViewModel : ObservableObject
         _accelerationProbe =
             accelerationProbe ?? new EnvironmentPointerAccelerationProbe();
         _activityGuard = activityGuard;
+        _crosshairPreferences = crosshairPreferences;
+
+        if (_crosshairPreferences is not null)
+        {
+            _crosshairPreferences.Changed += OnCrosshairChanged;
+        }
+
         _surfaceWidth = surfaceWidth;
         _surfaceHeight = surfaceHeight;
         _displayScaleFactor = displayScaleFactor;
@@ -140,6 +149,13 @@ public sealed class LabViewModel : ObservableObject
         "Your pointer input is captured locally and imported automatically.";
 
     public string Limitation => LabSessionEngine.Limitation;
+
+    /// <summary>
+    /// The crosshair drawn at this Lab grid's own cursor. It comes from the
+    /// Crosshair page and is presentation only.
+    /// </summary>
+    public CrosshairSettings Crosshair =>
+        _crosshairPreferences?.Current ?? CrosshairSettings.Default;
 
     /// <summary>The hint shown beside the canvas while a block runs.</summary>
     public const string AbortHintText =
@@ -702,6 +718,11 @@ public sealed class LabViewModel : ObservableObject
         _droppedPointerEvents = Math.Max(0, droppedEvents);
         RaisePointerConfinementChanged();
         return true;
+    }
+
+    private void OnCrosshairChanged(object? sender, EventArgs e)
+    {
+        OnPropertyChanged(nameof(Crosshair));
     }
 
     private void RaisePointerConfinementChanged()

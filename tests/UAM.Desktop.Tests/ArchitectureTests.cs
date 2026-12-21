@@ -1,3 +1,4 @@
+using UAM.Desktop.Shared.Navigation;
 using UAM.Desktop.ViewModels;
 
 namespace UAM.Desktop.Tests;
@@ -44,7 +45,7 @@ public sealed class ArchitectureTests
             .Where(x => !x.IsAbstract && typeof(PageViewModelBase).IsAssignableFrom(x))
             .ToList();
 
-        Assert.Equal(8, pageTypes.Count);
+        Assert.Equal(NavigationCatalog.Items.Count, pageTypes.Count);
     }
 
     [Fact]
@@ -114,6 +115,9 @@ public sealed class ArchitectureTests
             "src/UAM.Desktop.ViewModels/TrayPreferences.cs",
             "src/UAM.Desktop.ViewModels/TutorialPreferences.cs",
             "src/UAM.Desktop.ViewModels/TransformationBoundaryPreferences.cs",
+            "src/UAM.Desktop.ViewModels/CrosshairPreferences.cs",
+            "src/UAM.Desktop.ViewModels/AssistantPreferences.cs",
+            "src/UAM.Desktop/Assistant/AssistantVoiceService.cs",
             "src/UAM.Desktop.ViewModels/TransformationRunCheckpoint.cs",
             "src/UAM.Desktop/Theming/ThemePreferences.cs",
             "src/UAM.Desktop/SingleInstanceGuard.cs",
@@ -170,12 +174,127 @@ public sealed class ArchitectureTests
             {
                 var text = File.ReadAllText(path);
                 return text.Contains("TransformationRun", StringComparison.Ordinal) ||
-                       text.Contains("TransformationRuns", StringComparison.Ordinal);
+                       text.Contains("TransformationRuns", StringComparison.Ordinal) ||
+                       text.Contains("GameFeedback", StringComparison.Ordinal);
             })
             .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
             .ToList();
 
         Assert.Empty(offenders);
+    }
+
+    [Fact]
+    public void GameFeedbackService_ExposesOnlyDescriptiveStorageOperations()
+    {
+        var methods = typeof(UAM.Application.IGameFeedbackService)
+            .GetMethods()
+            .Select(method => method.Name)
+            .ToList();
+
+        Assert.Equal(10, methods.Count);
+
+        foreach (var forbidden in new[]
+                 {
+                     "Analyze", "Optimize", "Recommend", "Approve",
+                     "Apply", "Export", "Import", "Send"
+                 })
+        {
+            Assert.DoesNotContain(
+                methods,
+                name => name.Contains(forbidden, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    [Fact]
+    public void GameFeedbackFormat_HasNoRawAudioOrOutcomeFields()
+    {
+        var fields = new[]
+            {
+                typeof(UAM.GameFeedback.GameFeedbackProfile),
+                typeof(UAM.GameFeedback.GameFeedbackRunSummary)
+            }
+            .SelectMany(type => type.GetProperties())
+            .Select(property => property.Name)
+            .ToList();
+
+        foreach (var forbidden in new[]
+                 {
+                     "Pcm", "Waveform", "Wave", "Clip", "Spectrogram",
+                     "RawAudio", "AudioData", "Transcript", "Coordinate",
+                     "Timestamp", "WindowTitle", "Keystroke", "ProcessName",
+                     "ProcessList", "Screenshot", "Network", "Outcome"
+                 })
+        {
+            Assert.DoesNotContain(
+                fields,
+                name => name.Contains(forbidden, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    [Fact]
+    public void GameFeedbackCode_WritesNoAudioFileAndUsesNoNetwork()
+    {
+        var root = FindRepositoryRoot();
+        var folders = new[]
+        {
+            "UAM.GameFeedback",
+            "UAM.GameFeedback.Windows",
+            "UAM.GameFeedback.Linux"
+        };
+        var forbidden = new[]
+        {
+            "File.Write", "File.Create", "File.Append", "FileStream",
+            "File.Open", "new StreamWriter", "HttpClient", "WebClient",
+            "System.Net", "Socket",
+            "ReadProcessMemory", "WriteProcessMemory", "OpenProcess"
+        };
+
+        foreach (var folder in folders)
+        {
+            foreach (var path in Directory.GetFiles(
+                         Path.Combine(root, "src", folder),
+                         "*.cs",
+                         SearchOption.AllDirectories).Where(path =>
+                !path.Contains(Path.DirectorySeparatorChar + "bin" +
+                    Path.DirectorySeparatorChar) &&
+                !path.Contains(Path.DirectorySeparatorChar + "obj" +
+                    Path.DirectorySeparatorChar)))
+            {
+                var text = File.ReadAllText(path);
+
+                foreach (var token in forbidden)
+                {
+                    Assert.False(
+                        text.Contains(token, StringComparison.Ordinal),
+                        $"{Path.GetRelativePath(root, path)} contains '{token}'.");
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void GameFeedbackAssemblies_DoNotReferenceANetworkClient()
+    {
+        var assemblies = new[]
+        {
+            typeof(UAM.GameFeedback.GameFeedbackProfile).Assembly,
+            typeof(UAM.GameFeedback.Windows.WindowsGameFeedbackModule).Assembly,
+            typeof(UAM.GameFeedback.Linux.LinuxGameFeedbackModule).Assembly
+        };
+
+        foreach (var assembly in assemblies)
+        {
+            var references = assembly.GetReferencedAssemblies()
+                .Select(x => x.Name ?? string.Empty)
+                .ToList();
+
+            Assert.DoesNotContain(
+                references,
+                name => name is "System.Net.Http" or
+                    "System.Net.Sockets" or
+                    "System.Net.WebSockets" or
+                    "System.Net.WebSockets.Client");
+        }
     }
 
     [Fact]

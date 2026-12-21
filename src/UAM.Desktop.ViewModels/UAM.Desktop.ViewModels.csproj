@@ -7,6 +7,11 @@
     interfaces; it must never reference UAM.Data directly (enforced by a test).
   -->
   <ItemGroup>
+    <EmbeddedResource Include="Assistant\voice-lines.json"
+                      LogicalName="UAM.Desktop.ViewModels.Assistant.voice-lines.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\UAM.Core\UAM.Core.csproj" />
     <ProjectReference Include="..\UAM.Application\UAM.Application.csproj" />
     <ProjectReference Include="..\UAM.Input\UAM.Input.csproj" />

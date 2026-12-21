@@ -90,7 +90,7 @@ public sealed class DataManagementAndMaintenanceTests : IDisposable
         var imported = await ImportAsync("session-a", 5);
         await ImportAsync("session-b", 3);
         var service = new DataManagementService(_factory);
-        var vm = new SettingsViewModel(
+        var vm = new DataViewModel(
             _options,
             new FakeDashboardService(),
             maintenance: new DatabaseMaintenanceService(_options),
@@ -119,10 +119,10 @@ public sealed class DataManagementAndMaintenanceTests : IDisposable
     }
 
     [Fact]
-    public async Task SettingsUi_ShowsConfirmationBeforeDeletingImport()
+    public async Task DataUi_ShowsConfirmationBeforeDeletingImport()
     {
         await ImportAsync("session-a", 4);
-        var vm = new SettingsViewModel(
+        var vm = new DataViewModel(
             _options,
             new FakeDashboardService(),
             maintenance: new DatabaseMaintenanceService(_options),
@@ -178,10 +178,10 @@ public sealed class DataManagementAndMaintenanceTests : IDisposable
     }
 
     [Fact]
-    public async Task SettingsViewModel_CanExcludeUndoAndDeleteSessionThroughConfirmation()
+    public async Task DataViewModel_CanExcludeUndoAndDeleteSessionThroughConfirmation()
     {
         await ImportAsync("session-a", 6);
-        var vm = new SettingsViewModel(
+        var vm = new DataViewModel(
             _options,
             new FakeDashboardService(),
             maintenance: new DatabaseMaintenanceService(_options),
@@ -210,7 +210,7 @@ public sealed class DataManagementAndMaintenanceTests : IDisposable
         await ImportAsync("old-session", 4, Start.AddYears(-2));
         await ImportAsync("new-session", 3, Start);
         var service = new DataManagementService(_factory);
-        var vm = new SettingsViewModel(
+        var vm = new DataViewModel(
             _options,
             new FakeDashboardService(),
             maintenance: new DatabaseMaintenanceService(_options),
@@ -245,7 +245,7 @@ public sealed class DataManagementAndMaintenanceTests : IDisposable
     public async Task ConfirmArchiveCommand_ListsCountsBeforeArchiving()
     {
         await ImportAsync("old-session", 2, Start.AddYears(-2));
-        var vm = new SettingsViewModel(
+        var vm = new DataViewModel(
             _options,
             new FakeDashboardService(),
             maintenance: new DatabaseMaintenanceService(_options),
@@ -289,11 +289,11 @@ public sealed class DataManagementAndMaintenanceTests : IDisposable
     }
 
     [Fact]
-    public async Task Maintenance_ActionsRunSafelyAndShowThroughSettingsViewModel()
+    public async Task Maintenance_ActionsRunSafelyAndShowThroughDataViewModel()
     {
         await ImportAsync("session-a", 40);
         var maintenance = new DatabaseMaintenanceService(_options);
-        var vm = new SettingsViewModel(
+        var vm = new DataViewModel(
             _options,
             new FakeDashboardService(),
             maintenance: maintenance);
@@ -333,7 +333,7 @@ public sealed class DataManagementAndMaintenanceTests : IDisposable
             Assert.True(health.IsReadOnly);
             Assert.Contains("read-only", health.Summary, StringComparison.OrdinalIgnoreCase);
 
-            var vm = new SettingsViewModel(
+            var vm = new DataViewModel(
                 _options,
                 new FakeDashboardService(),
                 maintenance: maintenance);

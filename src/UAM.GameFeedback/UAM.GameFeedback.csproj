@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Experimental, separately gated game feedback capture. This project is
+    platform-neutral: it holds the aggregate models, the in-memory hitmarker
+    detector, calibration and validation rules, and the run collector. It never
+    writes audio to disk, uses the network, reads game memory or injects input.
+    Platform audio capture lives in UAM.GameFeedback.Windows and
+    UAM.GameFeedback.Linux; a disabled module keeps the feature optional.
+  -->
+  <PropertyGroup>
+    <RootNamespace>UAM.GameFeedback</RootNamespace>
+    <AssemblyName>UAM.GameFeedback</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\UAM.Core\UAM.Core.csproj" />
+    <ProjectReference Include="..\UAM.Input\UAM.Input.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -4,6 +4,7 @@ using UAM.Application;
 using UAM.Core.Models;
 using UAM.Desktop.Shared.Mvvm;
 using UAM.Desktop.Shared.Navigation;
+using UAM.GameFeedback;
 
 namespace UAM.Desktop.ViewModels;
 
@@ -127,15 +128,21 @@ public sealed class TransformationRunRowViewModel
 public sealed class TransformationRunsViewModel : PageViewModelBase
 {
     private readonly ITransformationRunSummaryService _service;
+    private readonly IGameFeedbackService? _gameFeedback;
 
     private TransformationRunRowViewModel? _selectedRun;
+    private GameFeedbackRunSummary? _selectedFeedbackRun;
     private string? _pendingClearAllText;
     private string? _statusMessage;
+    private string _feedbackErrorText = string.Empty;
 
-    public TransformationRunsViewModel(ITransformationRunSummaryService service)
+    public TransformationRunsViewModel(
+        ITransformationRunSummaryService service,
+        IGameFeedbackService? gameFeedback = null)
         : base(PageKey.TransformationRuns)
     {
         _service = service ?? throw new ArgumentNullException(nameof(service));
+        _gameFeedback = gameFeedback;
 
         RefreshCommand = new AsyncRelayCommand(
             () => RefreshAsync(),
@@ -189,6 +196,7 @@ public sealed class TransformationRunsViewModel : PageViewModelBase
                 OnPropertyChanged(nameof(HasSelectedRun));
                 RefreshSelectedDetail();
                 DeleteSelectedCommand.RaiseCanExecuteChanged();
+                _ = LoadSelectedFeedbackAsync(CancellationToken.None);
             }
         }
     }
@@ -232,7 +240,7 @@ public sealed class TransformationRunsViewModel : PageViewModelBase
         : string.Empty;
 
     public string BoundaryMatchCountText => SelectedSummary is { } summary
-        ? $"{summary.BoundaryMatchCount.ToString("N0", CultureInfo.InvariantCulture)} matched transition(s)"
+        ? CountNoun(summary.BoundaryMatchCount, "matched transition")
         : string.Empty;
 
     public string TransformedCountText =>
@@ -246,8 +254,8 @@ public sealed class TransformationRunsViewModel : PageViewModelBase
             : string.Empty;
 
     public string PanicResumeText => SelectedSummary is { } summary
-        ? $"{summary.PanicActivations} panic activation(s), " +
-          $"{summary.ResumeActivations} resume(s), " +
+        ? $"{CountNoun(summary.PanicActivations, "panic activation")}, " +
+          $"{CountNoun(summary.ResumeActivations, "resume")}, " +
           $"{FormatMilliseconds(summary.BypassMilliseconds)} in bypass"
         : string.Empty;
 
@@ -290,9 +298,8 @@ public sealed class TransformationRunsViewModel : PageViewModelBase
             if (summary.InjectionFailureCount > 0)
             {
                 notes.Add(
-                    $"{summary.InjectionFailureCount.ToString("N0", CultureInfo.InvariantCulture)} " +
-                    "injected movement write(s) failed; those movements passed " +
-                    "through unchanged.");
+                    $"{CountNoun(summary.InjectionFailureCount, "injected movement write")} " +
+                    "failed; those movements passed through unchanged.");
             }
 
             if (summary.CapReached)
@@ -319,6 +326,121 @@ public sealed class TransformationRunsViewModel : PageViewModelBase
                 : string.Join(" ", notes);
         }
     }
+
+    // ---- Detail: inferred game feedback (experimental) ----
+
+    public GameFeedbackRunSummary? SelectedFeedbackRun => _selectedFeedbackRun;
+
+    public bool HasFeedbackRun => _selectedFeedbackRun is not null;
+
+    public string FeedbackSectionNote => _selectedFeedbackRun is { } run
+        ? $"Stored inferred feedback record for this run (profile v{run.ProfileVersion})."
+        : "No inferred game feedback is stored for this run.";
+
+    public string FeedbackStatusText => _selectedFeedbackRun is { } run
+        ? $"Capture status: {run.Status}"
+        : string.Empty;
+
+    public string FeedbackRateText
+    {
+        get
+        {
+            if (_selectedFeedbackRun is not { CanShowInferredRate: true } run ||
+                run.TriggerPulls == 0)
+            {
+                return string.Empty;
+            }
+
+            var rate = (double)run.TriggerPullsWithHit / run.TriggerPulls;
+            var percent = (rate * 100).ToString("0.#", CultureInfo.InvariantCulture);
+
+            return $"{run.TriggerPullsWithHit:N0} of {run.TriggerPulls:N0} trigger " +
+                $"pulls ({percent}%) had at least one detected hitmarker with " +
+                $"profile v{run.ProfileVersion}. This is an inferred proxy, " +
+                "not game telemetry.";
+        }
+    }
+
+    public bool CanShowFeedbackRate =>
+        _selectedFeedbackRun is { CanShowInferredRate: true, TriggerPulls: > 0 };
+
+    public string FeedbackRateHiddenReason
+    {
+        get
+        {
+            if (_selectedFeedbackRun is not { } run)
+            {
+                return string.Empty;
+            }
+
+            if (run.CanShowInferredRate && run.TriggerPulls > 0)
+            {
+                return string.Empty;
+            }
+
+            if (run.Status == GameFeedbackRunStatus.AutomaticFireUnsupported ||
+                (run.QualityFlags & GameFeedbackQualityFlag.AutomaticFireUnsupported) != 0)
+            {
+                return "No inferred rate is shown because automatic fire or a " +
+                    "held trigger is not supported. Counts are descriptive only.";
+            }
+
+            if ((run.QualityFlags & (GameFeedbackQualityFlag.AudioSourceChanged |
+                                     GameFeedbackQualityFlag.PacketLoss |
+                                     GameFeedbackQualityFlag.AudioGap)) != 0)
+            {
+                return "No inferred rate is shown because the audio source " +
+                    "was not stable for the whole run.";
+            }
+
+            if (run.ValidationTriggerPullsSnapshot < GameFeedbackFormat.MinimumValidationTriggerPulls ||
+                run.ValidationPrecisionSnapshot < GameFeedbackFormat.MinimumValidationPrecision ||
+                run.ValidationRecallSnapshot < GameFeedbackFormat.MinimumValidationRecall ||
+                (run.QualityFlags & GameFeedbackQualityFlag.ProfileUnvalidated) != 0)
+            {
+                return "No inferred rate is shown because the calibration profile " +
+                    "did not pass the validation gate.";
+            }
+
+            if (run.IsPartial || run.Status != GameFeedbackRunStatus.Completed)
+            {
+                return "No inferred rate is shown because capture was not " +
+                    "complete for this run.";
+            }
+
+            return "No inferred rate is shown because this run has no trigger " +
+                "pulls or did not meet the rate conditions.";
+        }
+    }
+
+    public string FeedbackCountsText => _selectedFeedbackRun is { } run
+        ? $"Trigger pulls: {run.TriggerPulls:N0} · Hit-confirmed pulls: " +
+          $"{run.TriggerPullsWithHit:N0} · Hitmarker events: " +
+          $"{run.HitmarkerEvents:N0} · Multi-hit pulls: " +
+          $"{run.MultiHitTriggerPulls:N0} · Ambiguous events: " +
+          $"{run.AmbiguousEvents:N0}"
+        : string.Empty;
+
+    public string FeedbackQualityText => _selectedFeedbackRun is { } run
+        ? $"Audio frames processed: {run.AudioFramesProcessed:N0} · " +
+          $"Audio gap: {run.AudioGapMilliseconds:N0} ms · " +
+          $"Quality flags: {(run.QualityFlags == GameFeedbackQualityFlag.None ? "none" : run.QualityFlags.ToString())}"
+        : string.Empty;
+
+    public string FeedbackProvenanceText => _selectedFeedbackRun is { } run
+        ? $"Profile v{run.ProfileVersion}; calibration " +
+          $"{FormatPercent(run.ValidationPrecisionSnapshot)} precision / " +
+          $"{FormatPercent(run.ValidationRecallSnapshot)} recall " +
+          $"({run.ValidationTriggerPullsSnapshot} labelled trigger pulls); " +
+          $"audio source: {run.AudioSourceDescription} " +
+          $"({(run.AudioSourceKind == GameFeedbackAudioSourceKind.PerProcess ? "per-process capture" : "system-wide capture")})."
+        : string.Empty;
+
+    public string FeedbackClaimsText => GameFeedbackClaims.PlainStatement;
+
+    public string FeedbackErrorText => _feedbackErrorText;
+
+    public bool HasFeedbackError => _feedbackErrorText.Length > 0;
 
     public string LimitsText =>
         "This summary does not measure game outcomes, aim error, hit rate or " +
@@ -379,9 +501,9 @@ public sealed class TransformationRunsViewModel : PageViewModelBase
         return RefreshAsync(cancellationToken);
     }
 
-    public Task RefreshAsync(CancellationToken cancellationToken = default)
+    public async Task RefreshAsync(CancellationToken cancellationToken = default)
     {
-        return LoadLatestAsync(
+        await LoadLatestAsync(
             token => _service.GetSummariesAsync(token),
             summaries =>
             {
@@ -406,7 +528,57 @@ public sealed class TransformationRunsViewModel : PageViewModelBase
                 DeleteSelectedCommand.RaiseCanExecuteChanged();
             },
             cancellationToken);
+
+        await LoadSelectedFeedbackAsync(cancellationToken);
     }
+
+    private async Task LoadSelectedFeedbackAsync(
+        CancellationToken cancellationToken)
+    {
+        var selected = _selectedRun;
+        GameFeedbackRunSummary? feedback = null;
+        var error = string.Empty;
+
+        if (selected is not null && _gameFeedback is not null)
+        {
+            try
+            {
+                feedback = await _gameFeedback.GetRunForTransformationAsync(
+                    selected.Id,
+                    cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                error = "Inferred feedback for this run could not be read: " +
+                    exception.Message;
+            }
+        }
+
+        if (!ReferenceEquals(selected, _selectedRun) &&
+            selected?.Id != _selectedRun?.Id)
+        {
+            return;
+        }
+
+        _selectedFeedbackRun = feedback;
+        _feedbackErrorText = error;
+        OnPropertyChanged(nameof(SelectedFeedbackRun));
+        OnPropertyChanged(nameof(HasFeedbackRun));
+        OnPropertyChanged(nameof(FeedbackSectionNote));
+        OnPropertyChanged(nameof(FeedbackStatusText));
+        OnPropertyChanged(nameof(FeedbackRateText));
+        OnPropertyChanged(nameof(CanShowFeedbackRate));
+        OnPropertyChanged(nameof(FeedbackRateHiddenReason));
+        OnPropertyChanged(nameof(FeedbackCountsText));
+        OnPropertyChanged(nameof(FeedbackQualityText));
+        OnPropertyChanged(nameof(FeedbackProvenanceText));
+        OnPropertyChanged(nameof(FeedbackClaimsText));
+        OnPropertyChanged(nameof(FeedbackErrorText));
+        OnPropertyChanged(nameof(HasFeedbackError));
+    }
+
+    private static string FormatPercent(double value) =>
+        (value * 100).ToString("0", CultureInfo.InvariantCulture) + "%";
 
     /// <summary>Deletes the selected summary after the user chose Delete.</summary>
     public async Task DeleteSelectedRunAsync(
@@ -537,5 +709,12 @@ public sealed class TransformationRunsViewModel : PageViewModelBase
     private static string FormatGain(double gain)
     {
         return gain.ToString("0.###", CultureInfo.InvariantCulture) + "x";
+    }
+
+    private static string CountNoun(long count, string singular)
+    {
+        var noun = count == 1 ? singular : singular + "s";
+
+        return $"{count.ToString("N0", CultureInfo.InvariantCulture)} {noun}";
     }
 }

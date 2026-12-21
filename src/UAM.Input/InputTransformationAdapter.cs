@@ -90,6 +90,13 @@ public sealed record InputTransformationRequest
     /// </summary>
     public ITransformationRunObserver? RunObserver { get; init; }
 
+    /// <summary>
+    /// Optional receiver for physical trigger pulls used by the experimental
+    /// game feedback capture. It is null unless the user opted in for this
+    /// run, so the hook path does no extra work otherwise.
+    /// </summary>
+    public IGameFeedbackTriggerObserver? GameFeedbackObserver { get; init; }
+
     public string GainModeDescription => GainMode == InputGainMode.EightSector
         ? EightSectorGainModeDescription
         : SimpleGainModeDescription;

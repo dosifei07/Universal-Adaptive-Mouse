@@ -50,6 +50,8 @@ public sealed class DatabaseMigrationTests : IDisposable
                      "ProfileRevisions",
                      "ImportRecords",
                      "TransformationRuns",
+                     "GameFeedbackProfiles",
+                     "GameFeedbackRuns",
                      "__EFMigrationsHistory"
                  })
         {
@@ -58,7 +60,7 @@ public sealed class DatabaseMigrationTests : IDisposable
 
         var applied = await ReadAppliedMigrationsAsync(path);
 
-        Assert.Equal(3, applied.Count);
+        Assert.Equal(4, applied.Count);
         Assert.EndsWith("_InitialCreate", applied[0], StringComparison.Ordinal);
         Assert.EndsWith(
             "_AddRecommendationEvidence",
@@ -67,6 +69,10 @@ public sealed class DatabaseMigrationTests : IDisposable
         Assert.EndsWith(
             "_AddTransformationRuns",
             applied[2],
+            StringComparison.Ordinal);
+        Assert.EndsWith(
+            "_AddGameFeedback",
+            applied[3],
             StringComparison.Ordinal);
     }
 
@@ -95,7 +101,7 @@ public sealed class DatabaseMigrationTests : IDisposable
         // The file is stamped, not migrated: one history row, and the same rows
         // are still there.
         var applied = await ReadAppliedMigrationsAsync(path);
-        Assert.Equal(3, applied.Count);
+        Assert.Equal(4, applied.Count);
 
         // Opening it again must not add a second history row or repeat the
         // additive repair.
@@ -105,11 +111,13 @@ public sealed class DatabaseMigrationTests : IDisposable
             Assert.Single(await store.LoadObservationsAsync());
         }
 
-        Assert.Equal(3, (await ReadAppliedMigrationsAsync(path)).Count);
+        Assert.Equal(4, (await ReadAppliedMigrationsAsync(path)).Count);
 
         var tables = await ReadTableNamesAsync(path);
         Assert.Contains("ProfileRevisions", tables);
         Assert.Contains("TransformationRuns", tables);
+        Assert.Contains("GameFeedbackProfiles", tables);
+        Assert.Contains("GameFeedbackRuns", tables);
 
         var columns = await ReadColumnsAsync(path, "TrainingObservations");
         Assert.Contains("ExclusionReason", columns);
@@ -236,7 +244,7 @@ public sealed class DatabaseMigrationTests : IDisposable
 
         // Nothing was applied or removed: the known migration rows and the
         // unknown row are all still recorded.
-        Assert.Equal(4, (await ReadAppliedMigrationsAsync(path)).Count);
+        Assert.Equal(5, (await ReadAppliedMigrationsAsync(path)).Count);
     }
 
     private static async Task<HashSet<string>> ReadTableNamesAsync(string path)

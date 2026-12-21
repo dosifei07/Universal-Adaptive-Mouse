@@ -44,9 +44,21 @@ public sealed class MainViewModel : ViewModelBase
                 nameof(pages));
         }
 
-        NavigationItems = NavigationCatalog.Items
-            .Select(x => new NavigationItemViewModel(x))
-            .ToList();
+        var navigationItems = new List<NavigationItemViewModel>();
+        string? currentSection = null;
+
+        foreach (var item in NavigationCatalog.Items)
+        {
+            navigationItems.Add(new NavigationItemViewModel(
+                item,
+                showSectionHeader: !string.Equals(
+                    item.Section,
+                    currentSection,
+                    StringComparison.Ordinal)));
+            currentSection = item.Section;
+        }
+
+        NavigationItems = navigationItems;
 
         foreach (var page in _pages.Values)
         {

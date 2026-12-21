@@ -11,6 +11,8 @@ internal static class NativeMethods
 {
     internal const int WhMouseLl = 14;
     internal const int WmMouseMove = 0x0200;
+    internal const int WmLeftButtonDown = 0x0201;
+    internal const int WmLeftButtonUp = 0x0202;
     internal const int WmQuit = 0x0012;
     internal const int WmHotkey = 0x0312;
 

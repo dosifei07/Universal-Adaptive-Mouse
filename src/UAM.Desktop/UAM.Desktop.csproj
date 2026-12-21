@@ -36,6 +36,8 @@
   <ItemGroup>
     <ProjectReference Include="..\UAM.Input.Windows\UAM.Input.Windows.csproj" />
     <ProjectReference Include="..\UAM.Input.Linux\UAM.Input.Linux.csproj" />
+    <ProjectReference Include="..\UAM.GameFeedback.Windows\UAM.GameFeedback.Windows.csproj" />
+    <ProjectReference Include="..\UAM.GameFeedback.Linux\UAM.GameFeedback.Linux.csproj" />
   </ItemGroup>
 
 </Project>

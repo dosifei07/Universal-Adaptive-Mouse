@@ -46,7 +46,8 @@ public sealed class IntegrationsViewModel : PageViewModelBase
         IHostActivityGuard? activityGuard = null,
         IImportService? importService = null,
         string? importFolderPath = null,
-        Func<CancellationToken, Task>? warmCache = null)
+        Func<CancellationToken, Task>? warmCache = null,
+        CrosshairPreferences? crosshairPreferences = null)
         : base(PageKey.Integrations)
     {
         _healthService = healthService;
@@ -68,7 +69,10 @@ public sealed class IntegrationsViewModel : PageViewModelBase
             () => ImportAimlabsReplaysAsync(),
             () => !IsBusy && _aimlabs?.IsAvailable == true);
         ArgumentNullException.ThrowIfNull(attemptService);
-        Lab = new LabViewModel(labService, activityGuard: activityGuard);
+        Lab = new LabViewModel(
+            labService,
+            activityGuard: activityGuard,
+            crosshairPreferences: crosshairPreferences);
         Study = new StudySessionViewModel(
             Lab,
             attemptService,

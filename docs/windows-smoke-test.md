@@ -33,7 +33,7 @@ dotnet run --project src/UAM.Cli -- transform --boundary notepad.exe --x-gain 1.
 - [ ] `--boundary UAM.Desktop.exe` (also `UAM.Cli.exe`, and a path form such as
       `C:\tools\UAM.Desktop.exe`, in any case): prints `error: the transformation
       boundary may not name UAM's own process.`, exits `1`, and nothing is
-      hooked. The same is true on the Settings page.
+      hooked. The same is true on the Input page.
 - [ ] Start a calibration session (or any Lab block) in the app, then run the
       same command: it prints `error: A study session (…) is running, so input
       transformation cannot be started.` and exits `2`. The pointer is
@@ -68,7 +68,7 @@ dotnet run --project src/UAM.Cli -- transform --boundary notepad.exe --x-gain 1.
 
 ## 4. The in-app start and stop
 
-Settings → **Input transformation**:
+**Input** page → **Input transformation** card:
 
 - [ ] The adapter line reads `A low-level mouse hook can scale movement …` and
       the requirement text is visible.
@@ -80,11 +80,11 @@ Settings → **Input transformation**:
       stays open** (it re-reads about every second; no reload is needed).
 - [ ] Type `UAM.Desktop.exe` as the boundary and start: the error says the
       boundary may not name UAM's own process, and nothing starts.
-- [ ] Start a study session or Lab block, come back to Settings: Start is
+- [ ] Start a study session or Lab block, come back to Input: Start is
       disabled, the card names the running session beside it, and the study
       checklist row **No input transformation running** reads Missing. Invoking
       the command anyway reports the running session by id and starts nothing.
-- [ ] Abort the block with Settings still open: the reason clears on its own
+- [ ] Abort the block with Input still open: the reason clears on its own
       within a second and Start becomes available again.
 - [ ] Stop the transformation (or abort the block) and confirm the other side
       starts immediately: the block is refused only while the hook is live.
@@ -96,7 +96,7 @@ Settings → **Input transformation**:
 ## 5. Failure paths
 
 - [ ] Set both gains to `1.0`: an error is shown and no session starts.
-- [ ] Delete `uam-experimental.json`, reopen Settings, and start: the error says
+- [ ] Delete `uam-experimental.json`, reopen Input, and start: the error says
       Experimental Mode must be enabled.
 - [ ] On macOS, the same page reports that transformation is implemented for
       Windows and Linux only, and no session can start. On Linux, the card

@@ -108,12 +108,10 @@ public sealed class TransformationRunsViewModelTests
 
         Assert.Equal("10m 00s", viewModel.MatchedTimeText);
         Assert.Equal("2m 04s", viewModel.WaitingTimeText);
-        Assert.Contains("2 matched transition(s)", viewModel.BoundaryMatchCountText);
+        Assert.Equal("2 matched transitions", viewModel.BoundaryMatchCountText);
         Assert.Equal("1,204", viewModel.TransformedCountText);
         Assert.Equal("900", viewModel.PassedThroughCountText);
-        Assert.Contains("1 panic activation(s)", viewModel.PanicResumeText);
-        Assert.Contains("1 resume(s)", viewModel.PanicResumeText);
-        Assert.Contains("5s in bypass", viewModel.PanicResumeText);
+        Assert.Equal("1 panic activation, 1 resume, 5s in bypass", viewModel.PanicResumeText);
 
         Assert.True(viewModel.HasMovementObserved);
         Assert.Equal(8, viewModel.DirectionBuckets.Count);
@@ -164,13 +162,16 @@ public sealed class TransformationRunsViewModelTests
         Assert.Equal(
             "No transformed movement observed in this run.",
             viewModel.MovementNote);
+        Assert.Equal(
+            "0 panic activations, 0 resumes, 0s in bypass",
+            viewModel.PanicResumeText);
 
         viewModel.SelectedRun = Row(viewModel, "run_partial");
         Assert.True(viewModel.HasMovementObserved);
         Assert.Contains("Interrupted", viewModel.CompletenessText);
         Assert.Contains("partial", viewModel.CompletenessText, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("global mode", viewModel.QualityNotesText);
-        Assert.Contains("2 injected movement write(s) failed", viewModel.QualityNotesText);
+        Assert.Contains("2 injected movement writes failed", viewModel.QualityNotesText);
         Assert.Contains("documented limit", viewModel.QualityNotesText);
         Assert.Contains("incomplete", viewModel.QualityNotesText);
 

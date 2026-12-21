@@ -1,5 +1,77 @@
 # Release notes
 
+## v1.2.8 — Game feedback capture, crosshair export, voice lines, menu reorganisation
+
+Released 2026-12-21.
+
+- **Menu and Settings reorganisation.** The sidebar now groups its 13 pages
+  under small **Analyze**, **Practice**, **Input** and **App** headings. Three
+  pages moved out of Settings: **Input** (input operating modes, boundary
+  picker, gain controls, approved profile loader, start/stop/panic/resume and
+  live hook status), **Game Feedback** (experimental calibration, saved profiles
+  and the per-run capture checkbox) and **Data & Backup** (database path and
+  counts, backup/export/restore, health/maintenance and data management).
+  Settings keeps tutorial, appearance, window/tray, the Experimental Mode
+  opt-in gate, updates, diagnostics and identity. A shared
+  `TransformationCoordinator` owns the transformation session, run-summary and
+  game-feedback capture state for the pages and the app shell (tray
+  panic/resume, close-to-tray and quit cleanup). Experimental Mode remains in
+  Settings; the Input and Game Feedback pages show a message and an **Open
+  Settings** link when it is off. No database schema, preference file, input
+  behaviour or safety rule changed.
+- **Crosshair PNG export.** The Crosshair page has **Export PNG…** with a save
+  dialog. The exporter renders the normalized crosshair with a transparent
+  background, centered on the crosshair origin with offsets preserved, at a
+  selectable 1×–8× scale. UAM does not create a game overlay or change the OS
+  pointer; `uam.crosshair.json` is unchanged.
+- **Pre-recorded voice assistant lines.** The Assistant page now uses 33 fixed
+  lines (15 tips, 14 game comments, 4 compliments) from one embedded manifest,
+  with no counts, percentages, durations, dates or game names read aloud. The
+  offline recorder `scripts/generate-assistant-voice-bank.py` runs the user's
+  Piper + RVC pipeline once at pitch -4 (CPU, offline) and writes 48 kHz mono
+  PCM16 WAVs plus `bank.json` under `<voiceFolder>/lines/`; the bank is not
+  shipped. At runtime the app only validates `bank.json`/WAV headers and plays
+  the matching file with a local player: no Python process, model load,
+  synthesis, temporary audio file or network. A missing or outdated bank shows
+  the line text with a "voice bank incomplete" notice and the missing IDs.
+
+### Experimental inferred game feedback capture
+
+- The **Game Feedback** page has a separate **Game feedback (experimental)**
+  section, off at every launch. Calibration records physical trigger pulls while the user starts it,
+  keeps derived feature frames in memory and lets the user label finished pulls
+  as hitmarkers or non-hitmarkers; it saves only a compact template plus
+  validation counts and the audio source kind. A profile becomes valid only at
+  50 labelled trigger pulls, 95% precision and 80% recall on an allowed source.
+  No raw audio is written, logged, sent over the network or included in
+  diagnostics.
+- The per-run **Capture inferred feedback for this run** checkbox is separate
+  from the private summary checkbox, unchecked at every launch, disabled while
+  a run is active and reset when the run ends. With no validated profile or no
+  audio source it stays unavailable. Per-process capture is preferred: Windows
+  targets the game process tree with WASAPI process loopback (build 20348+) and
+  Linux records the game's PipeWire stream with `pw-record --target`. The
+  default-device WASAPI loopback or Linux default-output monitor is a
+  system-wide fallback that needs the explicit warning. A capture failure never
+  stops the transformation.
+- Physical left-button pulls are paired with in-memory hitmarker detections.
+  Overlapping trigger windows are marked ambiguous; held triggers and repeated
+  fire are flagged `AutomaticFireUnsupported` and never show a rate. Runs are
+  stored in the new `GameFeedbackRuns` table and profiles in
+  `GameFeedbackProfiles` (migration `AddGameFeedback`), never in training
+  tables. Backup and restore include them.
+- **Transformation runs** detail has a labelled **Inferred game feedback
+  (experimental)** section. The inferred rate appears only for a complete,
+  validated and stable-source run, with the plain statement that it is inferred
+  from audio and click timing, not game telemetry, and not evidence that the
+  gains helped. There is no apply, optimize, recommend or profile action.
+- Deleting a transformation summary deletes its linked feedback row in the same
+  transaction; **Delete all summaries** deletes linked feedback rows too.
+  Deleting a calibration profile is separate and keeps historical run
+  snapshots. Architecture tests reject raw-audio model fields, audio file
+  writes, network references, feedback reads from analysis/optimization/profile/
+  history code and analysis/apply operations on the feedback service.
+
 ## v1.2.7 — Opt-in transformation run summaries
 
 Released 2026-12-17.

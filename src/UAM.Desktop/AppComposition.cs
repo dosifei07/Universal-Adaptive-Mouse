@@ -1,5 +1,9 @@
 using UAM.Application;
+using UAM.Desktop.Controls;
 using UAM.Desktop.ViewModels;
+using UAM.GameFeedback;
+using UAM.GameFeedback.Linux;
+using UAM.GameFeedback.Windows;
 using UAM.Input;
 using UAM.Input.Linux;
 using UAM.Input.Windows;
@@ -57,12 +61,19 @@ internal static class AppComposition
         var maintenanceService = new DatabaseMaintenanceService(options);
         var dataManagementService = new DataManagementService(storeFactory);
         var runSummaryService = new TransformationRunSummaryService(storeFactory);
+        var gameFeedbackService = new GameFeedbackService(storeFactory);
+        var gameFeedbackModule = CreateGameFeedbackModule();
         var importService = aimlabs.ImportService;
         var healthService = new ProviderHealthService(
             storeFactory,
             authorizations);
         var labService = new LabSessionService(importService);
         var attemptService = new StudySessionAttemptService(storeFactory);
+        var crosshairPreferences = CrosshairPreferences.ForDatabase(
+            options.DatabasePath);
+        var assistantPreferences = AssistantPreferences.ForDatabase(
+            options.DatabasePath);
+        var assistantVoice = new AssistantVoiceService();
 
         // One lease file decides which of the two input-transforming activities
         // may run: a study session or an input transformation, never both.
@@ -83,6 +94,19 @@ internal static class AppComposition
             ? new WatchedFolderImportService(importService, options.ImportFolderPath)
             : null;
 
+        var boundaryPreferences = TransformationBoundaryPreferences.ForDatabase(
+            options.DatabasePath);
+        var coordinator = new TransformationCoordinator(
+            new ExperimentalInputTransformationService(
+                experimentalMode,
+                CreateInputTransformationAdapter()),
+            activityGuard,
+            runSummaryService,
+            gameFeedbackService,
+            gameFeedbackModule,
+            new GameFeedbackCaptureSettings(),
+            options.DatabasePath);
+
         var main = new MainViewModel(
         [
             new DashboardViewModel(dashboardService),
@@ -93,7 +117,9 @@ internal static class AppComposition
                 profileService),
             new ProfilesViewModel(profileService),
             new HistoryViewModel(historyService, progressService),
-            new TransformationRunsViewModel(runSummaryService),
+            new TransformationRunsViewModel(
+                runSummaryService,
+                gameFeedback: gameFeedbackService),
             new IntegrationsViewModel(
                 labService,
                 healthService,
@@ -107,29 +133,46 @@ internal static class AppComposition
                 activityGuard: activityGuard,
                 importService: importService,
                 importFolderPath: options.ImportFolderPath,
-                warmCache: token => storeFactory.WarmObservationsCacheAsync(token)),
+                warmCache: token => storeFactory.WarmObservationsCacheAsync(token),
+                crosshairPreferences: crosshairPreferences),
+            new CrosshairViewModel(
+                crosshairPreferences,
+                new CrosshairImageExporter()),
+            new AssistantViewModel(
+                assistantPreferences,
+                assistantVoice,
+                dashboardService,
+                gameFeedbackService,
+                runSummaryService),
+            new InputViewModel(
+                coordinator,
+                experimentalMode,
+                profileService,
+                activityGuard,
+                new DesktopForegroundApplicationDetector(),
+                new DesktopRunningApplicationCatalog(),
+                boundaryPreferences),
+            new GameFeedbackViewModel(coordinator, experimentalMode),
+            new DataViewModel(
+                options,
+                dashboardService,
+                maintenanceService,
+                dataManagementService),
             new SettingsViewModel(
                 options,
                 dashboardService,
                 experimentalMode,
-                maintenanceService,
-                new ExperimentalInputTransformationService(
-                    experimentalMode,
-                    CreateInputTransformationAdapter()),
-                activityGuard: activityGuard,
                 diagnostics: new DiagnosticBundleService(),
-                profiles: profileService,
                 tray: TrayPreferences.ForDatabase(options.DatabasePath),
-                dataManagement: dataManagementService,
-                foregroundDetector: new DesktopForegroundApplicationDetector(),
-                runningApplications: new DesktopRunningApplicationCatalog(),
-                boundaryPreferences:
-                    TransformationBoundaryPreferences.ForDatabase(
-                        options.DatabasePath),
-                runSummaries: runSummaryService)
+                coordinator: coordinator)
         ]);
 
-        return new DesktopComposition(main, watcher, importService);
+        return new DesktopComposition(
+            main,
+            watcher,
+            importService,
+            assistantVoice,
+            coordinator);
     }
 
     public static MainViewModel CreateMainViewModel(
@@ -160,15 +203,42 @@ internal static class AppComposition
             "Input transformation is implemented for Windows and Linux only " +
             "in this build.");
     }
+
+    /// <summary>
+    /// The optional game feedback module. A host with no audio capture gets
+    /// the disabled implementation, which opens no audio source and exposes
+    /// no capture.
+    /// </summary>
+    private static IGameFeedbackModule CreateGameFeedbackModule()
+    {
+        if (OperatingSystem.IsLinux())
+        {
+            return new LinuxGameFeedbackModule();
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            return new WindowsGameFeedbackModule();
+        }
+
+        return new DisabledGameFeedbackModule(
+            "other",
+            "Game feedback audio capture is implemented for Windows and Linux " +
+            "only in this build.");
+    }
 }
 
 internal sealed record DesktopComposition(
     MainViewModel Main,
     WatchedFolderImportService? Watcher,
-    IImportService ImportService) : IAsyncDisposable
+    IImportService ImportService,
+    IDisposable? AssistantVoice = null,
+    TransformationCoordinator? Transformation = null) : IAsyncDisposable
 {
     public async ValueTask DisposeAsync()
     {
+        AssistantVoice?.Dispose();
+
         if (Watcher is not null)
         {
             await Watcher.DisposeAsync();

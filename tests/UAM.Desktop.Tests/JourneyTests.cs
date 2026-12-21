@@ -74,7 +74,7 @@ public sealed class JourneyTests : IDisposable
     {
         await SeedAsync("session-before", 4);
         var options = new UamApplicationOptions { DatabasePath = _databasePath };
-        var vm = new SettingsViewModel(
+        var vm = new DataViewModel(
             options,
             new FakeDashboardService(),
             maintenance: new DatabaseMaintenanceService(options));

@@ -1,0 +1,271 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:UAM.Desktop.ViewModels"
+             x:Class="UAM.Desktop.Views.Pages.InputView"
+             x:DataType="vm:InputViewModel"
+             x:CompileBindings="False">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="30,24,30,32" Spacing="14">
+
+            <Border Classes="card" IsVisible="{Binding ShowsExperimentalGate}">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                    <TextBlock Classes="warning" TextWrapping="Wrap" VerticalAlignment="Center"
+                               Text="{Binding ExperimentalGateMessage}" />
+                    <Button Grid.Column="1" Content="Open Settings" Classes="ghost"
+                            VerticalAlignment="Center"
+                            Command="{Binding OpenSettingsCommand}" />
+                </Grid>
+            </Border>
+
+            <Border Classes="card">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Input Operating Modes" FontSize="17" FontWeight="SemiBold" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="The input layer normalizes physical movement into observations and sends them through an explicit sink. It never calls the adaptive engine directly. Transformation is off by default and requires the explicit start below." />
+                    <ItemsControl ItemsSource="{Binding InputModes}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Classes="card" Margin="0,6,0,0">
+                                    <StackPanel Spacing="4">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <Ellipse Width="7" Height="7"
+                                                     VerticalAlignment="Center"
+                                                     Fill="{DynamicResource AccentBrush}" />
+                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                                            <TextBlock Classes="caption" FontWeight="SemiBold"
+                                                       VerticalAlignment="Center"
+                                                       Text="{Binding StatusText}" />
+                                        </StackPanel>
+                                        <TextBlock Classes="caption" Text="{Binding ModeName}" />
+                                        <TextBlock Classes="muted" TextWrapping="Wrap"
+                                                   Text="{Binding StatusDetail}" />
+                                        <TextBlock Classes="muted" TextWrapping="Wrap"
+                                                   Text="{Binding Description}" />
+                                        <TextBlock Classes="muted" TextWrapping="Wrap"
+                                                   Text="{Binding ModificationText}" />
+                                        <Button Content="{Binding ActionText}" Classes="ghost"
+                                                HorizontalAlignment="Left"
+                                                Command="{Binding Command}"
+                                                IsVisible="{Binding HasAction}" />
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <Border Classes="card" x:Name="TransformationCard">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Input transformation" FontSize="17" FontWeight="SemiBold" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="{Binding TransformationPlatformDetail}" />
+                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                               Text="{Binding TransformationRequirementText}" />
+                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                               Text="Matches a process name (sober, notepad.exe) or a desktop app id (org.vinegarhq.Sober). Type one name per session, pick the current foreground window, or choose a recent or running application; use the same name the game runs under." />
+                    <TextBlock Classes="warning" TextWrapping="Wrap"
+                               Text="On Windows only cursor-based input is affected: games that read raw device input bypass the hook. On Linux every application is affected because UAM reads the device and sends a virtual mouse. Injected movement is visible to anti-cheat software." />
+
+                    <StackPanel Spacing="8">
+                        <WrapPanel>
+                            <Button Content="Use current foreground window" Classes="ghost"
+                                    Margin="0,0,8,6"
+                                    AutomationProperties.Name="Use current foreground window"
+                                    Command="{Binding UseCurrentWindowCommand}"
+                                    IsEnabled="{Binding CanDetectForegroundWindow}" />
+                            <Button Content="Refresh running applications" Classes="ghost"
+                                    Margin="0,0,8,6"
+                                    Command="{Binding RefreshRunningApplicationsCommand}"
+                                    IsEnabled="{Binding HasRunningApplicationCatalog}" />
+                        </WrapPanel>
+                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                   Text="{Binding ForegroundDetectionHint}" />
+                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                   IsVisible="{Binding HasBoundaryDetectionMessage}"
+                                   Text="{Binding BoundaryDetectionMessage}" />
+
+                        <StackPanel Spacing="4"
+                                    IsVisible="{Binding HasRecentBoundaries}">
+                            <TextBlock Classes="inputLabel" Text="Recent boundaries" />
+                            <ItemsControl ItemsSource="{Binding RecentBoundaries}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Content="{Binding Name}" Classes="ghost"
+                                                Margin="0,0,8,6"
+                                                Command="{Binding UseCommand}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+
+                        <StackPanel Spacing="4"
+                                    IsVisible="{Binding HasRunningApplicationCatalog}">
+                            <TextBlock Classes="inputLabel"
+                                       Text="Search running applications" />
+                            <TextBox AutomationProperties.Name="Search running applications"
+                                     PlaceholderText="Type part of a process name, for example note or sober"
+                                     Text="{Binding BoundarySearchText, Mode=TwoWay}" />
+                            <ScrollViewer MaxHeight="130"
+                                          VerticalScrollBarVisibility="Auto">
+                                <ItemsControl ItemsSource="{Binding FilteredRunningApplications}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Content="{Binding Name}" Classes="ghost"
+                                                    Margin="0,0,8,6"
+                                                    Command="{Binding UseCommand}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <Grid ColumnDefinitions="160,*" RowDefinitions="Auto,Auto,Auto,Auto"
+                          RowSpacing="8" ColumnSpacing="10">
+                        <TextBlock Grid.Row="0" Grid.Column="0" Classes="inputLabel"
+                                   VerticalAlignment="Center" Text="Boundary" />
+                        <TextBox Grid.Row="0" Grid.Column="1"
+                                 AutomationProperties.Name="Transformation boundary"
+                                 Text="{Binding TransformationBoundary, Mode=TwoWay}"
+                                 PlaceholderText="Process or app name, for example notepad.exe or sober" />
+                        <TextBlock Grid.Row="1" Grid.Column="0" Classes="inputLabel"
+                                   VerticalAlignment="Center" Text="Horizontal gain" />
+                        <TextBox Grid.Row="1" Grid.Column="1"
+                                 AutomationProperties.Name="Horizontal gain"
+                                 Text="{Binding HorizontalGainText, Mode=TwoWay}" />
+                        <TextBlock Grid.Row="2" Grid.Column="0" Classes="inputLabel"
+                                   VerticalAlignment="Center" Text="Vertical gain" />
+                        <TextBox Grid.Row="2" Grid.Column="1"
+                                 AutomationProperties.Name="Vertical gain"
+                                 Text="{Binding VerticalGainText, Mode=TwoWay}" />
+                        <TextBlock Grid.Row="3" Grid.Column="0" Classes="inputLabel"
+                                   VerticalAlignment="Center" Text="Mode" />
+                        <TextBlock Grid.Row="3" Grid.Column="1" VerticalAlignment="Center"
+                                   Text="{Binding TransformationModeText}" />
+                    </Grid>
+
+                    <StackPanel Spacing="4">
+                        <TextBlock Classes="inputLabel" Text="Gain mode" />
+                        <ComboBox Width="380" HorizontalAlignment="Left"
+                                  AutomationProperties.Name="Gain mode"
+                                  ItemsSource="{Binding GainModeOptions}"
+                                  SelectedItem="{Binding SelectedGainModeOption, Mode=TwoWay}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Label}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
+
+                    <StackPanel Spacing="6" IsVisible="{Binding IsEightSectorMode}">
+                        <TextBlock Classes="muted" TextWrapping="Wrap"
+                                   Text="8-Sector blends the two nearest direction gains with a cosine curve. Both parts of a movement are scaled by one gain, so its angle stays the same and each diagonal can differ." />
+                        <ComboBox Width="280" HorizontalAlignment="Left"
+                                  AutomationProperties.Name="Approved profile to load"
+                                  PlaceholderText="Approved profile"
+                                  ItemsSource="{Binding ApprovedProfiles}"
+                                  SelectedItem="{Binding SelectedApprovedProfile, Mode=TwoWay}" />
+                        <Button Content="Load approved profile" Classes="ghost"
+                                HorizontalAlignment="Left"
+                                Command="{Binding LoadApprovedProfileCommand}" />
+                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                   Text="{Binding SectorGainSummary}" />
+                        <TextBlock Classes="muted" TextWrapping="Wrap"
+                                   IsVisible="{Binding HasLoadedGainProfile}"
+                                   Text="{Binding LoadedGainProfileText}" />
+                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                   Text="Only an approved profile can be loaded. A pending recommendation has no route here." />
+                    </StackPanel>
+
+                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                               IsVisible="{Binding IsSimpleGainMode}"
+                               Text="The horizontal and vertical boxes apply in Simple mode only." />
+
+                    <TextBlock Classes="warning" TextWrapping="Wrap"
+                               IsVisible="{Binding HasGainNotice}"
+                               Text="{Binding GainNoticeText}" />
+                    <CheckBox Content="Use these gains anyway"
+                              IsChecked="{Binding AllowExtremeGains}"
+                              IsVisible="{Binding NeedsExtremeGainConfirmation}" />
+
+                    <CheckBox Content="Save a private summary of this run"
+                              AutomationProperties.Name="Save a private summary of this run"
+                              IsEnabled="{Binding CanChangeRunSummaryOptIn}"
+                              IsChecked="{Binding SaveRunSummary, Mode=TwoWay}" />
+                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                               Text="{Binding RunSummaryHelpText}" />
+                    <TextBlock Classes="success" FontWeight="SemiBold" TextWrapping="Wrap"
+                               IsVisible="{Binding HasActiveCapture}"
+                               Text="{Binding CaptureStatusText}" />
+                    <TextBlock Classes="error" TextWrapping="Wrap"
+                               IsVisible="{Binding HasRunSummaryErrorMessage}"
+                               Text="{Binding RunSummaryErrorMessage}" />
+
+                    <WrapPanel>
+                        <Button Content="Start transformation" Classes="primary"
+                                Margin="0,0,8,0"
+                                Command="{Binding StartTransformationCommand}" />
+                        <Button Content="Stop transformation" Classes="ghost"
+                                Margin="0,0,8,0"
+                                Command="{Binding StopTransformationCommand}" />
+                        <Button Content="Instant restore (1.0x)" Classes="ghost"
+                                Margin="0,0,8,0"
+                                Command="{Binding PanicTransformationCommand}" />
+                        <Button Content="Resume gains" Classes="ghost"
+                                Command="{Binding ResumeTransformationCommand}" />
+                    </WrapPanel>
+
+                    <TextBlock Classes="error" TextWrapping="Wrap"
+                               IsVisible="{Binding HasTransformationErrorMessage}"
+                               Text="{Binding TransformationErrorMessage}" />
+
+                    <TextBlock Classes="warning" TextWrapping="Wrap"
+                               IsVisible="{Binding HasTransformationBlockedReason}"
+                               Text="{Binding TransformationBlockedReason}" />
+
+                    <Border Background="{DynamicResource AppBackgroundBrush}"
+                            CornerRadius="10" Padding="12,10"
+                            IsVisible="{Binding IsTransforming}">
+                        <StackPanel Spacing="3">
+                            <TextBlock Text="LIVE HOOK STATUS"
+                                       FontSize="10" FontWeight="SemiBold" LetterSpacing="0.9"
+                                       Foreground="{DynamicResource TextMutedBrush}" />
+                            <TextBlock Classes="caption" TextWrapping="Wrap"
+                                       Text="{Binding BoundaryMatchText}" />
+                            <TextBlock Classes="caption" TextWrapping="Wrap"
+                                       Text="{Binding TransformedEventsText}" />
+                            <TextBlock Classes="caption" TextWrapping="Wrap"
+                                       Text="{Binding PanicStateText}" />
+                            <TextBlock Classes="caption" TextWrapping="Wrap"
+                                       Text="{Binding PanicHotkeyText}" />
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="{Binding TransformationStatusText}" FontWeight="SemiBold"
+                               TextWrapping="Wrap" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="Stopping unhooks immediately. Turning Experimental Mode off also stops a running transformation. A study session and a transformation cannot run at the same time. The counters refresh while this page is open." />
+
+                    <TextBlock Text="{Binding StatusMessage}" Classes="success"
+                               IsVisible="{Binding HasStatusMessage}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <TextBlock Text="{Binding ErrorMessage}" Classes="error"
+                       IsVisible="{Binding HasError}" TextWrapping="Wrap" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

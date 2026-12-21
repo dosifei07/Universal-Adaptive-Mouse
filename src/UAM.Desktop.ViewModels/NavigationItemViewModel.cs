@@ -11,11 +11,15 @@ public sealed class NavigationItemViewModel : ObservableObject
 {
     private bool _isSelected;
 
-    public NavigationItemViewModel(NavigationItem item)
+    public NavigationItemViewModel(
+        NavigationItem item,
+        bool showSectionHeader = true)
     {
         Key = item.Key;
         Title = item.Title;
         Description = item.Description;
+        Section = item.Section;
+        ShowSectionHeader = showSectionHeader;
     }
 
     public PageKey Key { get; }
@@ -23,6 +27,15 @@ public sealed class NavigationItemViewModel : ObservableObject
     public string Title { get; }
 
     public string Description { get; }
+
+    /// <summary>The sidebar group heading this item belongs to.</summary>
+    public string Section { get; }
+
+    /// <summary>
+    /// True only for the first item in each section, so the sidebar shows one
+    /// small caption above each group.
+    /// </summary>
+    public bool ShowSectionHeader { get; }
 
     public bool IsSelected
     {

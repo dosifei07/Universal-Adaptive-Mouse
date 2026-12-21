@@ -1,0 +1,123 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:UAM.Desktop.ViewModels"
+             x:Class="UAM.Desktop.Views.Pages.AssistantView"
+             x:DataType="vm:AssistantViewModel"
+             x:CompileBindings="False">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="30,24,30,32" Spacing="14">
+
+            <Border Classes="card">
+                <StackPanel Spacing="10">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                        <StackPanel Grid.Column="0" Spacing="4">
+                            <TextBlock Text="Voice assistant (optional)"
+                                       FontSize="17" FontWeight="SemiBold" />
+                            <TextBlock Classes="muted" TextWrapping="Wrap"
+                                       Text="Turn this on to hear short aim tips, compliments and comments about your last game. Every line is pre-recorded once from your voice model into a local voice bank, and the assistant only plays the matching WAV file. It is local only: it uses no network, runs no model while you play, does not overlay a game, does not touch mouse input or a profile, and speaks only when you press a button on this page." />
+                        </StackPanel>
+                        <CheckBox Grid.Column="1"
+                                  VerticalAlignment="Center"
+                                  AutomationProperties.Name="Enable voice assistant"
+                                  Content="Enable assistant"
+                                  IsChecked="{Binding IsEnabled, Mode=TwoWay}" />
+                    </Grid>
+
+                    <StackPanel Spacing="4">
+                        <TextBlock Classes="inputLabel" Text="Voice model folder" />
+                        <TextBox AutomationProperties.Name="Voice model folder"
+                                 Text="{Binding VoiceFolder, Mode=TwoWay}"
+                                 PlaceholderText="Folder with the RVC .pth model and .index file" />
+                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                   Text="The folder holds the generated voice bank in lines/ with a bank.json manifest. Record it once with scripts/generate-assistant-voice-bank.py on this computer; the app only plays those WAV files and starts no model. All files stay on this computer." />
+                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                   Text="How to generate the bank: run the script once with the voice model folder and its .uam-runtime voice engine. The bank has 33 short lines at pitch -4. Record again only if a line changes or a file is missing." />
+                    </StackPanel>
+
+                    <TextBlock Text="{Binding VoiceStatusText}"
+                               FontWeight="SemiBold" TextWrapping="Wrap"
+                               IsVisible="{Binding IsVoiceReady}" />
+                    <TextBlock Text="{Binding VoiceStatusText}"
+                               Classes="warning" FontWeight="SemiBold" TextWrapping="Wrap"
+                               IsVisible="{Binding !IsVoiceReady}" />
+                    <TextBlock Text="{Binding VoiceStatusDetail}"
+                               Classes="caption" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <Border Classes="card">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Read aloud" FontSize="17" FontWeight="SemiBold" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="Pick a line type. The assistant plays the matching pre-recorded line and shows the same text here. If the voice bank is incomplete, the text is shown with a missing-lines notice and nothing is played. Game comments use your latest stored capture or transformation run. They are supportive only: they never claim a game outcome, that aim improved or that a profile helped." />
+                    <WrapPanel>
+                        <Button Content="Read a tip" Classes="primary"
+                                Margin="0,0,8,8"
+                                AutomationProperties.Name="Read a tip aloud"
+                                Command="{Binding ReadTipCommand}" />
+                        <Button Content="Comment on my last game" Classes="ghost"
+                                Margin="0,0,8,8"
+                                AutomationProperties.Name="Comment on my last game aloud"
+                                Command="{Binding CommentOnGameCommand}" />
+                        <Button Content="Compliment me" Classes="ghost"
+                                Margin="0,0,8,8"
+                                AutomationProperties.Name="Read a compliment aloud"
+                                Command="{Binding ComplimentCommand}" />
+                        <Button Content="Stop speaking" Classes="ghost"
+                                Margin="0,0,8,8"
+                                AutomationProperties.Name="Stop speaking"
+                                Command="{Binding StopSpeakingCommand}" />
+                    </WrapPanel>
+                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                               IsVisible="{Binding !IsEnabled}"
+                               Text="The assistant is off. Turn on Enable assistant to read lines aloud." />
+                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                               IsVisible="{Binding IsSpeaking}"
+                               Text="{Binding SpeakingText}" />
+                    <Border Background="{DynamicResource AppBackgroundBrush}"
+                            CornerRadius="10" Padding="12,10"
+                            IsVisible="{Binding HasCurrentMessage}">
+                        <StackPanel Spacing="4">
+                            <TextBlock Classes="section" Text="CURRENT LINE" />
+                            <TextBlock Text="{Binding CurrentMessage}"
+                                       TextWrapping="Wrap" FontSize="15" />
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Classes="success" TextWrapping="Wrap"
+                               IsVisible="{Binding HasStatusMessage}"
+                               Text="{Binding StatusMessage}" />
+                    <TextBlock Classes="error" TextWrapping="Wrap"
+                               IsVisible="{Binding HasAssistantError}"
+                               Text="{Binding AssistantError}" />
+                </StackPanel>
+            </Border>
+
+            <Border Classes="card">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="Recent lines" FontSize="17" FontWeight="SemiBold" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               IsVisible="{Binding !HasRecentMessages}"
+                               Text="No lines yet. Choose Read a tip or Comment on my last game." />
+                    <ItemsControl ItemsSource="{Binding RecentMessages}"
+                                  IsVisible="{Binding HasRecentMessages}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Classes="card" Margin="0,0,0,6" Padding="10,8">
+                                    <StackPanel Spacing="2">
+                                        <TextBlock Classes="caption" FontWeight="SemiBold"
+                                                   Text="{Binding KindLabel}" />
+                                        <TextBlock Text="{Binding Text}"
+                                                   TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                               Text="Recent lines are kept in this window only and are not saved. They are never read by analysis, optimization or profile approval." />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

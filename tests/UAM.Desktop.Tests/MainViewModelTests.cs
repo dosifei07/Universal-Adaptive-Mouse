@@ -44,6 +44,27 @@ public sealed class MainViewModelTests
     }
 
     [Fact]
+    public void NavigationItems_ShowOneSectionHeaderPerGroup()
+    {
+        var (main, _) = Create();
+
+        var headers = main.NavigationItems
+            .Where(x => x.ShowSectionHeader)
+            .ToList();
+
+        Assert.Equal(
+            ["Analyze", "Practice", "Input", "App"],
+            headers.Select(x => x.Section).ToArray());
+        Assert.Equal(
+            [PageKey.Dashboard, PageKey.Integrations, PageKey.Input, PageKey.Data],
+            headers.Select(x => x.Key).ToArray());
+        Assert.All(main.NavigationItems, item =>
+            Assert.Equal(
+                NavigationCatalog.Get(item.Key).Section,
+                item.Section));
+    }
+
+    [Fact]
     public void BeforeInitialization_NoPageIsCurrent()
     {
         var (main, _) = Create();

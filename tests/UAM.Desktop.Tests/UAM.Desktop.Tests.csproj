@@ -37,6 +37,9 @@
     <ProjectReference Include="..\..\src\UAM.Desktop.Shared\UAM.Desktop.Shared.csproj" />
     <ProjectReference Include="..\..\src\UAM.Desktop.ViewModels\UAM.Desktop.ViewModels.csproj" />
     <ProjectReference Include="..\..\src\UAM.Desktop\UAM.Desktop.csproj" />
+    <ProjectReference Include="..\..\src\UAM.GameFeedback\UAM.GameFeedback.csproj" />
+    <ProjectReference Include="..\..\src\UAM.GameFeedback.Windows\UAM.GameFeedback.Windows.csproj" />
+    <ProjectReference Include="..\..\src\UAM.GameFeedback.Linux\UAM.GameFeedback.Linux.csproj" />
   </ItemGroup>
 
 </Project>

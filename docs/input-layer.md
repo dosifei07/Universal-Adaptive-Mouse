@@ -91,10 +91,10 @@ WindowsMouseTransformationSession
   1.0x in every direction without unhooking, so the pointer keeps moving and one
   press of `Resume()` brings the gains back. The Windows session also registers a
   global hotkey, `Ctrl+Shift+X`, on the hook thread; the session reports whether
-  Windows accepted it, and the Settings button works either way. The Settings
+  Windows accepted it, and the Input page button works either way. The Input
   page shows the boundary match (yes/no), the gain model, the replaced count and
   the panic state while a session runs.
-- **Gain guardrail.** The Settings page and `UAM.Cli transform` treat a gain
+- **Gain guardrail.** The Input page and `UAM.Cli transform` treat a gain
   above 2.0 or below 0.5 as a possible typo (11.0 for 1.10). The desktop page
   needs the "Use these gains anyway" tick; the CLI needs
   `--allow-extreme-gains`. A value above 10 or below 0.1 is clamped and said so
@@ -107,7 +107,7 @@ WindowsMouseTransformationSession
   the same gain, so the movement angle is unchanged.
 - The sub-pixel remainder is kept per axis in both models: 1 px at 1.006x
   becomes 1 px and carries 0.006, so a small gain is not rounded to zero.
-- The Settings page offers the mode switch and `Load approved profile`, which
+- The Input page offers the mode switch and `Load approved profile`, which
   copies the directional gains of an approved profile into the 8-sector model.
   Only an approved profile is readable there; a pending recommendation has no
   route to it. A sector the profile does not carry stays at 1.0.
@@ -170,7 +170,7 @@ EvdevFrameBatcher
 The input layer has a small aggregate collector behind
 `ITransformationRunObserver` (`TransformationRunCapture.cs`). It is passed on
 `InputTransformationRequest.RunObserver` only when the user ticked
-`Save a private summary of this run` in Settings before starting. With no
+`Save a private summary of this run` on the Input page before starting. With no
 observer the Windows hook and Linux reader skip every call site: no extra
 work, no allocation, no I/O and no stored row.
 
@@ -189,16 +189,37 @@ work, no allocation, no I/O and no stored row.
   normally stopped run into `Truncated` with `CapReached` and `IsPartial`.
 - No raw deltas, coordinates, per-event timestamps, window titles, keystrokes
   or game outcomes are captured, and the collector never writes to disk. The
-  Settings page saves the finalized summary through the application service and
-  reports a failed save without stopping the transformation.
+  coordinator saves the finalized summary through the application service and
+  the Input page reports a failed save without stopping the transformation.
+
+## Physical trigger capture for game feedback
+
+The optional `IGameFeedbackTriggerObserver` (`GameFeedbackTriggerCapture.cs`)
+is passed on `InputTransformationRequest.GameFeedbackObserver` only when the
+user ticked the experimental per-run feedback checkbox with a validated
+profile. It is separate from `RunObserver`: either can be present without the
+other. The Windows hook and Linux evdev path forward boundary/panic state and
+physical left-button press/release events to it; injected or synthetic button
+events are ignored, and with no observer every call site is skipped. The
+observer only updates aggregate counters from the in-memory detector and never
+blocks, changes or fails the transformed input.
+
+Calibration uses the separate `IPhysicalTriggerSource` (`PhysicalTriggerSource`
+in `UAM.Input`, with platform implementations in `UAM.Input.Linux` and
+`UAM.Input.Windows`) without starting a transformation. It reads the first
+physical left button only so the user can label recorded trigger pulls as
+hitmarkers or misses. On Linux it reads evdev without grabbing the device; on
+Windows it uses a temporary low-level hook that lets every event pass through
+and ignores injected buttons. It never injects input, changes movement or
+writes raw audio.
 
 ## Starting a session
 
-- **Settings → Input transformation** is the in-app start and stop. It takes
+- **Input → Input transformation** is the in-app start and stop. It takes
   the boundary, both gains, and reports the adapter's own detail text; the
-  status line shows the replaced and passed-through counts when the page
-  reloads, and stopping unhooks or releases the devices immediately.
-  Disabling Experimental Mode stops a running session in the same action.
+  status line shows the replaced and passed-through counts while the page is
+  open, and stopping unhooks or releases the devices immediately.
+  Disabling Experimental Mode in Settings stops a running session in the same action.
 - `UAM.Cli transform --boundary <process> [--x-gain n] [--y-gain n]` runs the
   same session from a terminal, with `--seconds` for a bounded test. It prints
   the gain model and the panic hotkey, and `--allow-extreme-gains` is required

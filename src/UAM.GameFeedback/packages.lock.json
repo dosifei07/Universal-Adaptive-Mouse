@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "uam.core": {
+        "type": "Project"
+      },
+      "uam.input": {
+        "type": "Project",
+        "dependencies": {
+          "UAM.Core": "[1.2.8, )"
+        }
+      }
+    }
+  }
+}

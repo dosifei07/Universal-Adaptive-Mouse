@@ -5,7 +5,7 @@
       "uam.analytics": {
         "type": "Project",
         "dependencies": {
-          "UAM.Core": "[1.2.7, )"
+          "UAM.Core": "[1.2.8, )"
         }
       },
       "uam.core": {

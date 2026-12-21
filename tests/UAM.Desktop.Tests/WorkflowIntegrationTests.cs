@@ -38,7 +38,7 @@ public sealed class WorkflowIntegrationTests : IDisposable
         OptimizationViewModel Optimization,
         ProfilesViewModel Profiles,
         HistoryViewModel History,
-        SettingsViewModel Settings,
+        DataViewModel Data,
         IProfileService ProfileService);
 
     private Pages CreatePages()
@@ -56,7 +56,7 @@ public sealed class WorkflowIntegrationTests : IDisposable
             new OptimizationViewModel(optimization, analysis),
             new ProfilesViewModel(profiles, Path.Combine(_directory, "exports")),
             new HistoryViewModel(history),
-            new SettingsViewModel(_options, dashboard),
+            new DataViewModel(_options, dashboard),
             profiles);
     }
 
@@ -96,7 +96,7 @@ public sealed class WorkflowIntegrationTests : IDisposable
         await pages.Optimization.OnActivatedAsync();
         await pages.Profiles.OnActivatedAsync();
         await pages.History.OnActivatedAsync();
-        await pages.Settings.OnActivatedAsync();
+        await pages.Data.OnActivatedAsync();
 
         Assert.False(pages.Dashboard.HasError);
         Assert.True(pages.Dashboard.IsEmpty);
@@ -104,9 +104,9 @@ public sealed class WorkflowIntegrationTests : IDisposable
         Assert.True(pages.Optimization.NeedsTrainingData);
         Assert.True(pages.Profiles.IsEmpty);
         Assert.True(pages.History.IsEmpty);
-        Assert.Equal("Connected", pages.Settings.DatabaseStatus);
+        Assert.Equal("Connected", pages.Data.DatabaseStatus);
         Assert.False(pages.Optimization.HasError);
-        Assert.False(pages.Settings.HasError);
+        Assert.False(pages.Data.HasError);
     }
 
     [Fact]

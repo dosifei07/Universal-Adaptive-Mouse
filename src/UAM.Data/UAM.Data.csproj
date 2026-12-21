@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\UAM.Core\UAM.Core.csproj" />
+    <ProjectReference Include="..\UAM.GameFeedback\UAM.GameFeedback.csproj" />
   </ItemGroup>
 
 </Project>

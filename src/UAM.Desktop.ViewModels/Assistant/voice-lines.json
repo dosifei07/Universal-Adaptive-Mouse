@@ -1,0 +1,238 @@
+{
+  "bankVersion": 1,
+  "pitch": -4,
+  "sampleRate": 48000,
+  "lines": [
+    {
+      "id": "tip.general.01",
+      "kind": "Tip",
+      "condition": "always",
+      "text": "Okay sweetie, keep your crosshair at head height while you move. You will need so much less correction when a target pops out.",
+      "file": "tip.general.01.wav"
+    },
+    {
+      "id": "tip.general.02",
+      "kind": "Tip",
+      "condition": "always",
+      "text": "Aww, pause for just a moment before your first shot, honey. A tiny little stop gives your clever hand time to settle.",
+      "file": "tip.general.02.wav"
+    },
+    {
+      "id": "tip.general.03",
+      "kind": "Tip",
+      "condition": "always",
+      "text": "Stick with the same sensitivity for a whole session, sweetie. Changing it all the time makes your aim so much harder to read.",
+      "file": "tip.general.03.wav"
+    },
+    {
+      "id": "tip.general.04",
+      "kind": "Tip",
+      "condition": "always",
+      "text": "Practice short, controlled clicks, darling, and let your hand come right back to the centre. Nice and tidy!",
+      "file": "tip.general.04.wav"
+    },
+    {
+      "id": "tip.general.05",
+      "kind": "Tip",
+      "condition": "always",
+      "text": "Eyes on the target, not on your crosshair, sweetheart. Your hand always follows those lovely eyes.",
+      "file": "tip.general.05.wav"
+    },
+    {
+      "id": "tip.general.06",
+      "kind": "Tip",
+      "condition": "always",
+      "text": "Finish each session with one calm, cozy round. Good practice is steady, not rushed. Mommy is cheering for you!",
+      "file": "tip.general.06.wav"
+    },
+    {
+      "id": "tip.general.07",
+      "kind": "Tip",
+      "condition": "always",
+      "text": "Keep your grip nice and loose, honey. Tension sneaks tiny little wobbles into every movement.",
+      "file": "tip.general.07.wav"
+    },
+    {
+      "id": "tip.general.08",
+      "kind": "Tip",
+      "condition": "always",
+      "text": "Take a sweet little break after a long set, okay? Fresh hands are so much more consistent, and you deserve a breather.",
+      "file": "tip.general.08.wav"
+    },
+    {
+      "id": "tip.sessions",
+      "kind": "Tip",
+      "condition": "sessions",
+      "text": "You have training sessions stored, sweetie. Pick one direction and give it a short, cozy practice round.",
+      "file": "tip.sessions.wav"
+    },
+    {
+      "id": "tip.observations",
+      "kind": "Tip",
+      "condition": "observations",
+      "text": "UAM has observations from your sessions, honey. Open the Aim Analysis page and choose your next little practice goal.",
+      "file": "tip.observations.wav"
+    },
+    {
+      "id": "tip.recommendation",
+      "kind": "Tip",
+      "condition": "recommendation",
+      "text": "Ooh, you have a recommendation waiting on the Optimization page, sweetie. Read the before and after values before you decide, okay?",
+      "file": "tip.recommendation.wav"
+    },
+    {
+      "id": "tip.profile",
+      "kind": "Tip",
+      "condition": "profile",
+      "text": "You have an approved profile. Keep that same cozy setup for a full session so your notes stay easy to compare, darling.",
+      "file": "tip.profile.wav"
+    },
+    {
+      "id": "tip.capture",
+      "kind": "Tip",
+      "condition": "capture",
+      "text": "Your last inferred capture is stored. Use the same practice range for the next capture, so the records are nice and easy to compare.",
+      "file": "tip.capture.wav"
+    },
+    {
+      "id": "tip.transformation",
+      "kind": "Tip",
+      "condition": "transformation",
+      "text": "Your last transformation run is stored, honey. Open the Transformation runs page and take a peek at its descriptive summary.",
+      "file": "tip.transformation.wav"
+    },
+    {
+      "id": "tip.first-step",
+      "kind": "Tip",
+      "condition": "first-step",
+      "text": "Start with a short UAM Lab session, sweetie. It records clean practice data without changing your mouse input. What a lovely first step!",
+      "file": "tip.first-step.wav"
+    },
+    {
+      "id": "comment.capture-rate.01",
+      "kind": "GameComment",
+      "condition": "branch:A",
+      "text": "Nice work, sweetie! Your last capture shows the share of trigger pulls with a detected hitmarker. That is an inferred proxy from audio and click timing, not game telemetry. Keep up that lovely practice!",
+      "file": "comment.capture-rate.01.wav"
+    },
+    {
+      "id": "comment.capture-rate.02",
+      "kind": "GameComment",
+      "condition": "branch:A",
+      "text": "Good effort, honey! Your last capture shows the share of trigger pulls with a detected hitmarker. That is an inferred proxy from audio and click timing, not game telemetry. Keep up that lovely practice!",
+      "file": "comment.capture-rate.02.wav"
+    },
+    {
+      "id": "comment.capture-rate.03",
+      "kind": "GameComment",
+      "condition": "branch:A",
+      "text": "That was a solid session, darling! Your last capture shows the share of trigger pulls with a detected hitmarker. That is an inferred proxy from audio and click timing, not game telemetry. Keep up that lovely practice!",
+      "file": "comment.capture-rate.03.wav"
+    },
+    {
+      "id": "comment.capture-pulls.01",
+      "kind": "GameComment",
+      "condition": "branch:B",
+      "text": "Nice work, sweetie! UAM recorded trigger pulls during your last capture. That is useful feedback data. Keep practicing, okay? Remember that this is an inferred signal, not game telemetry.",
+      "file": "comment.capture-pulls.01.wav"
+    },
+    {
+      "id": "comment.capture-pulls.02",
+      "kind": "GameComment",
+      "condition": "branch:B",
+      "text": "Good effort, honey! UAM recorded trigger pulls during your last capture. That is useful feedback data. Keep practicing, okay? Remember that this is an inferred signal, not game telemetry.",
+      "file": "comment.capture-pulls.02.wav"
+    },
+    {
+      "id": "comment.capture-pulls.03",
+      "kind": "GameComment",
+      "condition": "branch:B",
+      "text": "That was a solid session, darling! UAM recorded trigger pulls during your last capture. That is useful feedback data. Keep practicing, okay? Remember that this is an inferred signal, not game telemetry.",
+      "file": "comment.capture-pulls.03.wav"
+    },
+    {
+      "id": "comment.capture-no-pulls.01",
+      "kind": "GameComment",
+      "condition": "branch:C",
+      "text": "Nice work, sweetie! Your last game capture is stored, but it recorded no trigger pulls. Let us aim for lots more pulls next time, okay? You have got this!",
+      "file": "comment.capture-no-pulls.01.wav"
+    },
+    {
+      "id": "comment.capture-no-pulls.02",
+      "kind": "GameComment",
+      "condition": "branch:C",
+      "text": "Good effort, honey! Your last game capture is stored, but it recorded no trigger pulls. Let us aim for lots more pulls next time, okay? You have got this!",
+      "file": "comment.capture-no-pulls.02.wav"
+    },
+    {
+      "id": "comment.capture-no-pulls.03",
+      "kind": "GameComment",
+      "condition": "branch:C",
+      "text": "That was a solid session, darling! Your last game capture is stored, but it recorded no trigger pulls. Let us aim for lots more pulls next time, okay? You have got this!",
+      "file": "comment.capture-no-pulls.03.wav"
+    },
+    {
+      "id": "comment.transformation.01",
+      "kind": "GameComment",
+      "condition": "branch:D",
+      "text": "Nice work, sweetie! Your last transformation run is stored. That record describes the run only. It does not measure game outcomes. Keep it up, honey!",
+      "file": "comment.transformation.01.wav"
+    },
+    {
+      "id": "comment.transformation.02",
+      "kind": "GameComment",
+      "condition": "branch:D",
+      "text": "Good effort, honey! Your last transformation run is stored. That record describes the run only. It does not measure game outcomes. Keep it up!",
+      "file": "comment.transformation.02.wav"
+    },
+    {
+      "id": "comment.transformation.03",
+      "kind": "GameComment",
+      "condition": "branch:D",
+      "text": "That was a solid session, darling! Your last transformation run is stored. That record describes the run only. It does not measure game outcomes. Keep it up!",
+      "file": "comment.transformation.03.wav"
+    },
+    {
+      "id": "comment.no-capture",
+      "kind": "GameComment",
+      "condition": "branch:E",
+      "text": "Hey sweetie, you have training sessions stored, but no game capture to comment on yet. Play a session, then ask me to comment on your game, okay?",
+      "file": "comment.no-capture.wav"
+    },
+    {
+      "id": "comment.no-data",
+      "kind": "GameComment",
+      "condition": "branch:F",
+      "text": "Aww, I do not have a game session to comment on yet, honey. Try a short UAM Lab session or a game capture, then ask me again. Starting practice is a win by itself, and I am proud of you for being here!",
+      "file": "comment.no-data.wav"
+    },
+    {
+      "id": "compliment.sessions",
+      "kind": "Compliment",
+      "condition": "sessions",
+      "text": "Look at you, sweetie! You have recorded training sessions and observations, and that is real practice. Well done, I am so proud of you!",
+      "file": "compliment.sessions.wav"
+    },
+    {
+      "id": "compliment.games",
+      "kind": "Compliment",
+      "condition": "games",
+      "text": "You have worked on games in UAM, honey. Curiosity and steady practice are exactly how aim gets better. Great job showing up, darling!",
+      "file": "compliment.games.wav"
+    },
+    {
+      "id": "compliment.profile",
+      "kind": "Compliment",
+      "condition": "profile",
+      "text": "You approved a profile after a full review instead of rushing. That is so responsible of you. Nice work, sweetie!",
+      "file": "compliment.profile.wav"
+    },
+    {
+      "id": "compliment.first-step",
+      "kind": "Compliment",
+      "condition": "first-step",
+      "text": "You opened UAM and asked for feedback, and that is a wonderful first step. Keep going, honey. I am cheering for you!",
+      "file": "compliment.first-step.wav"
+    }
+  ]
+}

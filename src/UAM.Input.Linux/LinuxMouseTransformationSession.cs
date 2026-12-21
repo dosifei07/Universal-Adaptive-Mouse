@@ -26,6 +26,8 @@ internal sealed class LinuxMouseTransformationSession :
 
     private readonly ITransformationRunObserver? _observer;
 
+    private readonly IGameFeedbackTriggerObserver? _feedbackObserver;
+
     private readonly List<MouseChannel> _channels = [];
 
     private readonly List<PosixSignalRegistration> _signals = [];
@@ -72,6 +74,7 @@ internal sealed class LinuxMouseTransformationSession :
         _probe = probe;
         _expectedApplication = request.ApplicationBoundary;
         _observer = request.RunObserver;
+        _feedbackObserver = request.GameFeedbackObserver;
     }
 
     public string ApplicationBoundary => _expectedApplication;
@@ -113,6 +116,7 @@ internal sealed class LinuxMouseTransformationSession :
 
         _panic = true;
         _observer?.RecordPanic();
+        _feedbackObserver?.SetBypass(true);
     }
 
     public void Resume()
@@ -124,6 +128,7 @@ internal sealed class LinuxMouseTransformationSession :
 
         _panic = false;
         _observer?.RecordResume();
+        _feedbackObserver?.SetBypass(false);
     }
 
     public async Task StartAsync(CancellationToken cancellationToken = default)
@@ -333,6 +338,28 @@ internal sealed class LinuxMouseTransformationSession :
             }
         }
 
+        if (_feedbackObserver is not null)
+        {
+            // Physical left-button press and release are the semi-automatic
+            // trigger pulls used by the feedback capture. Injected events
+            // never reach this physical device path.
+            foreach (var value in frame.PassThrough)
+            {
+                if (value.Type == LinuxNative.EvKey &&
+                    value.Code == LinuxNative.BtnLeft)
+                {
+                    if (value.Value == 1)
+                    {
+                        _feedbackObserver.RecordPhysicalTriggerPress();
+                    }
+                    else if (value.Value == 0)
+                    {
+                        _feedbackObserver.RecordPhysicalTriggerRelease();
+                    }
+                }
+            }
+        }
+
         var emitted = _uinput?.EmitFrame(
             frame.PassThrough,
             deltaX,
@@ -355,6 +382,7 @@ internal sealed class LinuxMouseTransformationSession :
             {
                 _boundaryMatched = true;
                 _observer?.RecordBoundary(true);
+                _feedbackObserver?.SetBoundaryMatched(true);
             }
 
             _observer?.RecordBoundaryProbeUnavailable();
@@ -383,6 +411,7 @@ internal sealed class LinuxMouseTransformationSession :
         {
             _boundaryMatched = allowed;
             _observer?.RecordBoundary(allowed);
+            _feedbackObserver?.SetBoundaryMatched(allowed);
         }
 
         return allowed;

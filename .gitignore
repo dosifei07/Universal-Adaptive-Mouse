@@ -35,3 +35,6 @@ uam.tray.json
 *.db
 uam-exclusions.log
 uam-input-activity.json
+uam.db.version
+uam.*.json
+uam.transformation-run.json

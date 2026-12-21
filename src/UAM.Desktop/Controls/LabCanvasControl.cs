@@ -50,8 +50,14 @@ public sealed class LabCanvasControl : Control
     private int _lastBlockNumber;
     private int _trajectoryCheckpoint;
     private int _sessionDropped;
+    public static readonly StyledProperty<CrosshairSettings?> CrosshairProperty =
+        AvaloniaProperty.Register<LabCanvasControl, CrosshairSettings?>(
+            nameof(Crosshair),
+            CrosshairSettings.Default);
+
     private LabGainSet _gains = LabGainSet.Neutral();
     private double _windowMs = MotionGainTransform.DefaultWindowMilliseconds;
+    private CrosshairSettings _crosshair = CrosshairSettings.Default;
 
     public LabCanvasControl()
     {
@@ -91,6 +97,8 @@ public sealed class LabCanvasControl : Control
                 SyncGains();
             }
 
+            SyncCrosshair();
+
             ResetSurface();
             UpdateSessionState();
         }
@@ -118,6 +126,25 @@ public sealed class LabCanvasControl : Control
 
         _subscribedLab.PropertyChanged -= OnLabPropertyChanged;
         _subscribedLab = null;
+    }
+
+    /// <summary>The crosshair drawn at this canvas's own cursor.</summary>
+    public CrosshairSettings? Crosshair
+    {
+        get => GetValue(CrosshairProperty);
+        set => SetValue(CrosshairProperty, value);
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+
+        if (change.Property == CrosshairProperty)
+        {
+            _crosshair = (change.GetNewValue<CrosshairSettings?>() ??
+                          CrosshairSettings.Default).Normalize();
+            InvalidateVisual();
+        }
     }
 
     /// <summary>The session surface, created from the arranged canvas size.</summary>
@@ -153,6 +180,7 @@ public sealed class LabCanvasControl : Control
         if (_lab is not null)
         {
             SyncGains();
+            SyncCrosshair();
         }
 
         AttachWindow();
@@ -372,12 +400,10 @@ public sealed class LabCanvasControl : Control
             return;
         }
 
-        context.DrawEllipse(
-            Brushes.White,
-            new Pen(Brushes.Black, 1),
+        CrosshairRenderer.Draw(
+            context,
             new Point(_surface.Cursor.X, _surface.Cursor.Y),
-            4,
-            4);
+            _crosshair);
     }
 
     private void AttachWindow()
@@ -783,6 +809,10 @@ public sealed class LabCanvasControl : Control
         {
             SyncGains();
         }
+        else if (e.PropertyName == nameof(LabViewModel.Crosshair))
+        {
+            SyncCrosshair();
+        }
     }
 
     private void ArmBlockIfPending()
@@ -795,6 +825,11 @@ public sealed class LabCanvasControl : Control
         _blockArmPending = false;
         UamTrace.Write($"Lab block arming (block {_lab?.CurrentBlockNumber}).");
         _lab?.ArmCurrentBlock();
+    }
+
+    private void SyncCrosshair()
+    {
+        Crosshair = _lab?.Crosshair ?? CrosshairSettings.Default;
     }
 
     private void SyncGains()

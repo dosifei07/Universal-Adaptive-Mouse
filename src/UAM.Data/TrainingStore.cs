@@ -10,6 +10,7 @@ using UAM.Core.Models;
 using UAM.Core.Serialization;
 using UAM.Core.Validation;
 using UAM.Data.Entities;
+using UAM.GameFeedback;
 
 namespace UAM.Data;
 
@@ -498,6 +499,31 @@ public sealed class TrainingStore : IAsyncDisposable
             "SchemaVersion" TEXT NOT NULL,
             "SummaryJson" TEXT NOT NULL
         );
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS "GameFeedbackProfiles" (
+            "Id" TEXT NOT NULL CONSTRAINT "PK_GameFeedbackProfiles" PRIMARY KEY,
+            "GameId" TEXT NOT NULL,
+            "Boundary" TEXT NOT NULL,
+            "Platform" TEXT NOT NULL,
+            "Status" INTEGER NOT NULL,
+            "CreatedAtUtc" TEXT NOT NULL,
+            "UpdatedAtUtc" TEXT NOT NULL,
+            "ProfileJson" TEXT NOT NULL
+        );
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS "GameFeedbackRuns" (
+            "Id" TEXT NOT NULL CONSTRAINT "PK_GameFeedbackRuns" PRIMARY KEY,
+            "TransformationRunId" TEXT NULL,
+            "ProfileId" TEXT NOT NULL,
+            "GameId" TEXT NOT NULL,
+            "StartedAtUtc" TEXT NOT NULL,
+            "EndedAtUtc" TEXT NOT NULL,
+            "Status" INTEGER NOT NULL,
+            "SchemaVersion" TEXT NOT NULL,
+            "SummaryJson" TEXT NOT NULL
+        );
         """
     ];
 
@@ -583,6 +609,22 @@ public sealed class TrainingStore : IAsyncDisposable
         """
         CREATE INDEX IF NOT EXISTS "IX_TransformationRuns_StartedAtUtc"
             ON "TransformationRuns" ("StartedAtUtc");
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS "IX_GameFeedbackProfiles_GameId"
+            ON "GameFeedbackProfiles" ("GameId");
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS "IX_GameFeedbackProfiles_UpdatedAtUtc"
+            ON "GameFeedbackProfiles" ("UpdatedAtUtc");
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS "IX_GameFeedbackRuns_StartedAtUtc"
+            ON "GameFeedbackRuns" ("StartedAtUtc");
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS "IX_GameFeedbackRuns_TransformationRunId"
+            ON "GameFeedbackRuns" ("TransformationRunId");
         """
     ];
 
@@ -2356,6 +2398,19 @@ public sealed class TrainingStore : IAsyncDisposable
                 }
 
                 _db.TransformationRuns.Remove(entity);
+
+                // A linked inferred-feedback row goes in the same transaction,
+                // so a deleted summary never leaves a hidden feedback record.
+                var linked = await _db.GameFeedbackRuns
+                    .Where(x => x.TransformationRunId == id)
+                    .ToListAsync(token)
+                    .ConfigureAwait(false);
+
+                if (linked.Count > 0)
+                {
+                    _db.GameFeedbackRuns.RemoveRange(linked);
+                }
+
                 await _db.SaveChangesAsync(token).ConfigureAwait(false);
                 deleted = true;
             },
@@ -2381,7 +2436,291 @@ public sealed class TrainingStore : IAsyncDisposable
         await WriteWithRevisionAsync(
             async token =>
             {
+                await _db.GameFeedbackRuns
+                    .Where(x => x.TransformationRunId != null)
+                    .ExecuteDeleteAsync(token)
+                    .ConfigureAwait(false);
+
                 deleted = await _db.TransformationRuns
+                    .ExecuteDeleteAsync(token)
+                    .ConfigureAwait(false);
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        return deleted;
+    }
+
+    /// <summary>
+    /// Stores a local game feedback calibration profile in its own table. The
+    /// profile holds only a derived feature template and validation metadata.
+    /// </summary>
+    public Task SaveGameFeedbackProfileAsync(
+        GameFeedbackProfile profile,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        GameFeedbackValidator.ValidateProfile(profile);
+
+        return RetryWriteAsync(
+            () => SaveGameFeedbackProfileCoreAsync(profile, cancellationToken),
+            cancellationToken);
+    }
+
+    private async Task SaveGameFeedbackProfileCoreAsync(
+        GameFeedbackProfile profile,
+        CancellationToken cancellationToken)
+    {
+        var json = GameFeedbackJson.SerializeProfile(profile);
+
+        await WriteWithRevisionAsync(
+            async token =>
+            {
+                var entity = await _db.GameFeedbackProfiles
+                    .FirstOrDefaultAsync(x => x.Id == profile.Id, token)
+                    .ConfigureAwait(false);
+
+                if (entity is null)
+                {
+                    entity = new GameFeedbackProfileEntity { Id = profile.Id };
+                    _db.GameFeedbackProfiles.Add(entity);
+                }
+
+                entity.GameId = profile.GameId;
+                entity.Boundary = profile.Boundary;
+                entity.Platform = profile.Platform;
+                entity.Status = (int)profile.Status;
+                entity.CreatedAtUtc = profile.CreatedAtUtc;
+                entity.UpdatedAtUtc = profile.UpdatedAtUtc;
+                entity.ProfileJson = json;
+
+                await _db.SaveChangesAsync(token).ConfigureAwait(false);
+            },
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<GameFeedbackProfile>>
+        GetGameFeedbackProfilesAsync(CancellationToken cancellationToken = default)
+    {
+        var entities = await _db.GameFeedbackProfiles
+            .AsNoTracking()
+            .OrderByDescending(x => x.UpdatedAtUtc)
+            .ThenBy(x => x.Id)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        return entities
+            .Select(x => GameFeedbackJson.DeserializeProfile(x.ProfileJson))
+            .ToList();
+    }
+
+    public async Task<GameFeedbackProfile?> GetGameFeedbackProfileAsync(
+        string id,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
+        var entity = await _db.GameFeedbackProfiles
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == id, cancellationToken)
+            .ConfigureAwait(false);
+
+        return entity is null
+            ? null
+            : GameFeedbackJson.DeserializeProfile(entity.ProfileJson);
+    }
+
+    /// <summary>
+    /// Deletes one profile explicitly. Historical feedback runs keep their own
+    /// snapshots, so they are not deleted silently with the profile.
+    /// </summary>
+    public Task<bool> DeleteGameFeedbackProfileAsync(
+        string id,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
+        return RetryWriteAsync(
+            () => DeleteGameFeedbackProfileCoreAsync(id, cancellationToken),
+            cancellationToken);
+    }
+
+    private async Task<bool> DeleteGameFeedbackProfileCoreAsync(
+        string id,
+        CancellationToken cancellationToken)
+    {
+        var deleted = false;
+
+        await WriteWithRevisionAsync(
+            async token =>
+            {
+                var entity = await _db.GameFeedbackProfiles
+                    .FirstOrDefaultAsync(x => x.Id == id, token)
+                    .ConfigureAwait(false);
+
+                if (entity is null)
+                {
+                    return;
+                }
+
+                _db.GameFeedbackProfiles.Remove(entity);
+                await _db.SaveChangesAsync(token).ConfigureAwait(false);
+                deleted = true;
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        return deleted;
+    }
+
+    public Task SaveGameFeedbackRunAsync(
+        GameFeedbackRunSummary run,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        GameFeedbackValidator.ValidateRun(run);
+
+        return RetryWriteAsync(
+            () => SaveGameFeedbackRunCoreAsync(run, cancellationToken),
+            cancellationToken);
+    }
+
+    private async Task SaveGameFeedbackRunCoreAsync(
+        GameFeedbackRunSummary run,
+        CancellationToken cancellationToken)
+    {
+        var json = GameFeedbackJson.SerializeRun(run);
+
+        await WriteWithRevisionAsync(
+            async token =>
+            {
+                var entity = await _db.GameFeedbackRuns
+                    .FirstOrDefaultAsync(x => x.Id == run.Id, token)
+                    .ConfigureAwait(false);
+
+                if (entity is null)
+                {
+                    entity = new GameFeedbackRunEntity { Id = run.Id };
+                    _db.GameFeedbackRuns.Add(entity);
+                }
+
+                entity.TransformationRunId = run.TransformationRunId;
+                entity.ProfileId = run.ProfileId;
+                entity.GameId = run.GameId;
+                entity.StartedAtUtc = run.StartedAtUtc;
+                entity.EndedAtUtc = run.EndedAtUtc;
+                entity.Status = (int)run.Status;
+                entity.SchemaVersion = run.SchemaVersion;
+                entity.SummaryJson = json;
+
+                await _db.SaveChangesAsync(token).ConfigureAwait(false);
+            },
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<GameFeedbackRunSummary>>
+        GetGameFeedbackRunsAsync(CancellationToken cancellationToken = default)
+    {
+        var entities = await _db.GameFeedbackRuns
+            .AsNoTracking()
+            .OrderByDescending(x => x.StartedAtUtc)
+            .ThenByDescending(x => x.Id)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        return entities
+            .Select(x => GameFeedbackJson.DeserializeRun(x.SummaryJson))
+            .ToList();
+    }
+
+    public async Task<GameFeedbackRunSummary?> GetGameFeedbackRunAsync(
+        string id,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
+        var entity = await _db.GameFeedbackRuns
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == id, cancellationToken)
+            .ConfigureAwait(false);
+
+        return entity is null
+            ? null
+            : GameFeedbackJson.DeserializeRun(entity.SummaryJson);
+    }
+
+    public async Task<GameFeedbackRunSummary?>
+        GetGameFeedbackRunForTransformationAsync(
+            string transformationRunId,
+            CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(transformationRunId);
+
+        var entity = await _db.GameFeedbackRuns
+            .AsNoTracking()
+            .Where(x => x.TransformationRunId == transformationRunId)
+            .OrderByDescending(x => x.StartedAtUtc)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        return entity is null
+            ? null
+            : GameFeedbackJson.DeserializeRun(entity.SummaryJson);
+    }
+
+    public Task<bool> DeleteGameFeedbackRunAsync(
+        string id,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
+        return RetryWriteAsync(
+            () => DeleteGameFeedbackRunCoreAsync(id, cancellationToken),
+            cancellationToken);
+    }
+
+    private async Task<bool> DeleteGameFeedbackRunCoreAsync(
+        string id,
+        CancellationToken cancellationToken)
+    {
+        var deleted = false;
+
+        await WriteWithRevisionAsync(
+            async token =>
+            {
+                var entity = await _db.GameFeedbackRuns
+                    .FirstOrDefaultAsync(x => x.Id == id, token)
+                    .ConfigureAwait(false);
+
+                if (entity is null)
+                {
+                    return;
+                }
+
+                _db.GameFeedbackRuns.Remove(entity);
+                await _db.SaveChangesAsync(token).ConfigureAwait(false);
+                deleted = true;
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        return deleted;
+    }
+
+    public Task<int> ClearGameFeedbackRunsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        return RetryWriteAsync(
+            () => ClearGameFeedbackRunsCoreAsync(cancellationToken),
+            cancellationToken);
+    }
+
+    private async Task<int> ClearGameFeedbackRunsCoreAsync(
+        CancellationToken cancellationToken)
+    {
+        var deleted = 0;
+
+        await WriteWithRevisionAsync(
+            async token =>
+            {
+                deleted = await _db.GameFeedbackRuns
                     .ExecuteDeleteAsync(token)
                     .ConfigureAwait(false);
             },

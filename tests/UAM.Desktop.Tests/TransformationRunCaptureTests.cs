@@ -119,7 +119,7 @@ public sealed class TransformationRunCaptureTests : IDisposable
         Assert.Equal(1, summary.MagnitudeBucketCounts[3]);
         Assert.Equal(1, summary.MagnitudeBucketCounts[5]);
         Assert.Equal(1, summary.MagnitudeBucketCounts[2]);
-        Assert.Equal("1.2.7", summary.AppVersion);
+        Assert.Equal("1.2.8", summary.AppVersion);
         Assert.False(File.Exists(
             Path.Combine(_directory, TransformationRunCheckpoint.FileName)));
     }
@@ -190,13 +190,14 @@ public sealed class TransformationRunCaptureTests : IDisposable
     {
         var service = new RecordingSummaryService();
         var adapter = new FakeAdapter();
-        var viewModel = await CreateAsync(adapter, service);
+        var context = await CreateContextAsync(adapter, service);
+        var viewModel = context.Input;
 
         viewModel.SaveRunSummary = true;
         viewModel.TransformationBoundary = "notepad.exe";
         await viewModel.StartTransformationAsync();
 
-        await viewModel.DisableExperimentalModeAsync();
+        await context.Settings.DisableExperimentalModeAsync();
 
         var summary = Assert.Single(service.Saved);
         Assert.Equal(
@@ -283,7 +284,14 @@ public sealed class TransformationRunCaptureTests : IDisposable
                 TransformationRunStatus.CaptureFailed));
     }
 
-    private async Task<SettingsViewModel> CreateAsync(
+    private async Task<InputViewModel> CreateAsync(
+        FakeAdapter adapter,
+        ITransformationRunSummaryService service)
+    {
+        return (await CreateContextAsync(adapter, service)).Input;
+    }
+
+    private async Task<(InputViewModel Input, SettingsViewModel Settings)> CreateContextAsync(
         FakeAdapter adapter,
         ITransformationRunSummaryService service)
     {
@@ -296,22 +304,25 @@ public sealed class TransformationRunCaptureTests : IDisposable
             acknowledgement: "test acknowledgement",
             utcNow: DateTime.UtcNow);
 
-        var viewModel = new SettingsViewModel(
-            new UamApplicationOptions
-            {
-                DatabasePath = Path.Combine(_directory, "uam.db")
-            },
+        var options = new UamApplicationOptions
+        {
+            DatabasePath = Path.Combine(_directory, "uam.db")
+        };
+        var coordinator = new TransformationCoordinator(
+            new ExperimentalInputTransformationService(mode, adapter),
+            runSummaries: service,
+            databasePath: options.DatabasePath);
+        var input = new InputViewModel(coordinator, mode);
+        var settings = new SettingsViewModel(
+            options,
             new FakeDashboardService(),
             mode,
-            maintenance: null,
-            transformation: new ExperimentalInputTransformationService(
-                mode,
-                adapter),
-            runSummaries: service);
+            coordinator: coordinator);
 
-        await viewModel.RefreshAsync();
+        await input.RefreshAsync();
+        await settings.RefreshAsync();
 
-        return viewModel;
+        return (input, settings);
     }
 
     private sealed class RecordingSummaryService : ITransformationRunSummaryService

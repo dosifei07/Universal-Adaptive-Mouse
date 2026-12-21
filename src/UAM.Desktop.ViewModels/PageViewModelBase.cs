@@ -39,6 +39,16 @@ public abstract class PageViewModelBase : ViewModelBase
     }
 
     /// <summary>
+    /// Marks the first load as complete for pages that manage their own load
+    /// sequence instead of calling <see cref="LoadLatestAsync{T}"/>.
+    /// </summary>
+    protected void MarkLoaded()
+    {
+        HasLoaded = true;
+        OnPropertyChanged(string.Empty);
+    }
+
+    /// <summary>
     /// True when leaving the page would discard user input. The main view
     /// model refuses to navigate away while this is set.
     /// </summary>

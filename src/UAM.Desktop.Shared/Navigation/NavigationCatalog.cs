@@ -3,6 +3,8 @@ namespace UAM.Desktop.Shared.Navigation;
 /// <summary>
 /// The top-level destinations. The first seven were required by the v0.2
 /// interface; Transformation runs is the separate, descriptive review page.
+/// Input, Game Feedback and Data hold the former Settings cards, so Settings
+/// keeps app preferences only.
 /// </summary>
 public enum PageKey
 {
@@ -13,50 +15,97 @@ public enum PageKey
     History,
     TransformationRuns,
     Integrations,
+    Crosshair,
+    Assistant,
+    Input,
+    GameFeedback,
+    Data,
     Settings
 }
 
 public sealed record NavigationItem(
     PageKey Key,
     string Title,
-    string Description);
+    string Description,
+    string Section);
 
 public static class NavigationCatalog
 {
+    public const string AnalyzeSection = "Analyze";
+
+    public const string PracticeSection = "Practice";
+
+    public const string InputSection = "Input";
+
+    public const string AppSection = "App";
+
     public static IReadOnlyList<NavigationItem> Items { get; } =
     [
         new(
             PageKey.Dashboard,
             "Dashboard",
-            "Your aiming performance overview."),
+            "Your aiming performance overview.",
+            AnalyzeSection),
         new(
             PageKey.Analysis,
             "Aim Analysis",
-            "Directional and speed weaknesses with confidence."),
+            "Directional and speed weaknesses with confidence.",
+            AnalyzeSection),
         new(
             PageKey.Optimization,
             "Optimization",
-            "Proposed adjustments and the approval workflow."),
+            "Proposed adjustments and the approval workflow.",
+            AnalyzeSection),
         new(
             PageKey.Profiles,
             "Game Profiles",
-            "Per-game configurations and approved exports."),
+            "Per-game configurations and approved exports.",
+            AnalyzeSection),
         new(
             PageKey.History,
             "Training History",
-            "Stored sessions, scenarios, and trends."),
+            "Stored sessions, scenarios, and trends.",
+            AnalyzeSection),
         new(
             PageKey.TransformationRuns,
             "Transformation runs",
-            "Private, opt-in summaries of transformation runs."),
+            "Private, opt-in summaries of transformation runs.",
+            AnalyzeSection),
         new(
             PageKey.Integrations,
             "Integrations",
-            "Aimlabs research and future training providers."),
+            "Aimlabs research and future training providers.",
+            PracticeSection),
+        new(
+            PageKey.Crosshair,
+            "Crosshair",
+            "Design the crosshair used on the UAM Lab 2D flick grid.",
+            PracticeSection),
+        new(
+            PageKey.Assistant,
+            "Assistant",
+            "Optional voice assistant that reads tips and comments on your games.",
+            PracticeSection),
+        new(
+            PageKey.Input,
+            "Input",
+            "Input modes and the optional input transformation.",
+            InputSection),
+        new(
+            PageKey.GameFeedback,
+            "Game Feedback",
+            "Experimental game feedback calibration and per-run capture.",
+            InputSection),
+        new(
+            PageKey.Data,
+            "Data & Backup",
+            "Local database, backup, health and data management.",
+            AppSection),
         new(
             PageKey.Settings,
             "Settings",
-            "Local database, player identity, and application state.")
+            "Appearance, tray, experimental mode, diagnostics and identity.",
+            AppSection)
     ];
 
     public static NavigationItem Get(PageKey key)

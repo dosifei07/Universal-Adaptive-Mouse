@@ -51,7 +51,9 @@ public sealed class SettingsTransformationTests : IDisposable
     public async Task ExperimentalModeOffRefusesToStart()
     {
         var adapter = new FakeAdapter(available: true);
-        var viewModel = await CreateAsync(adapter, experimentalEnabled: false);
+        var context = await CreateContextAsync(adapter, experimentalEnabled: false);
+        var viewModel = context.Input;
+        var settings = context.Settings;
         viewModel.TransformationBoundary = "notepad.exe";
 
         await viewModel.StartTransformationAsync();
@@ -63,12 +65,14 @@ public sealed class SettingsTransformationTests : IDisposable
             "Experimental Mode",
             viewModel.TransformationErrorMessage);
         Assert.Null(adapter.Started);
+        Assert.True(viewModel.ShowsExperimentalGate);
 
-        // Turning Experimental Mode on clears the refusal.
-        viewModel.AcknowledgeAimlabsWarning = true;
-        await viewModel.EnableExperimentalModeAsync();
+        // Turning Experimental Mode on in Settings clears the refusal.
+        settings.AcknowledgeAimlabsWarning = true;
+        await settings.EnableExperimentalModeAsync();
 
         Assert.False(viewModel.HasTransformationErrorMessage);
+        Assert.False(viewModel.ShowsExperimentalGate);
     }
 
     [Fact]
@@ -137,7 +141,7 @@ public sealed class SettingsTransformationTests : IDisposable
         await viewModel.StartTransformationAsync();
 
         Assert.True(viewModel.IsTransforming);
-        Assert.Equal(SettingsViewModel.MaximumGain, adapter.Started!.HorizontalGain);
+        Assert.Equal(InputViewModel.MaximumGain, adapter.Started!.HorizontalGain);
     }
 
     [Fact]
@@ -257,9 +261,10 @@ public sealed class SettingsTransformationTests : IDisposable
     public async Task ADiagnosticBundleIsWrittenAndReported()
     {
         var adapter = new FakeAdapter(available: true);
-        var viewModel = await CreateAsync(
+        var context = await CreateContextAsync(
             adapter,
             diagnostics: new DiagnosticBundleService());
+        var viewModel = context.Settings;
 
         var path = await viewModel.ExportDiagnosticBundleAsync("test-theme");
 
@@ -316,16 +321,18 @@ public sealed class SettingsTransformationTests : IDisposable
     public async Task DisablingExperimentalModeStopsARunningSession()
     {
         var adapter = new FakeAdapter(available: true);
-        var viewModel = await CreateAsync(adapter);
+        var context = await CreateContextAsync(adapter);
+        var viewModel = context.Input;
         viewModel.TransformationBoundary = "notepad.exe";
 
         await viewModel.StartTransformationAsync();
         Assert.True(viewModel.IsTransforming);
 
-        await viewModel.DisableExperimentalModeAsync();
+        await context.Settings.DisableExperimentalModeAsync();
 
         Assert.False(viewModel.IsTransforming);
         Assert.True(adapter.Session!.Disposed);
+        Assert.True(viewModel.ShowsExperimentalGate);
     }
 
     [Fact]
@@ -469,7 +476,7 @@ public sealed class SettingsTransformationTests : IDisposable
         viewModel.RefreshTransformationState();
 
         Assert.Contains(
-            nameof(SettingsViewModel.TransformationBlockedReason),
+            nameof(InputViewModel.TransformationBlockedReason),
             raised);
         Assert.True(viewModel.HasTransformationBlockedReason);
         Assert.Contains("calibration-1", viewModel.TransformationBlockedReason);
@@ -721,11 +728,34 @@ public sealed class SettingsTransformationTests : IDisposable
     }
 
     private static InputModeInfo ModeCard(
-        SettingsViewModel viewModel,
+        InputViewModel viewModel,
         InputOperatingMode mode) =>
         viewModel.InputModes.Single(x => x.Mode == mode);
 
-    private async Task<SettingsViewModel> CreateAsync(
+    private async Task<InputViewModel> CreateAsync(
+        FakeAdapter adapter,
+        bool experimentalEnabled = true,
+        IHostActivityGuard? activityGuard = null,
+        DiagnosticBundleService? diagnostics = null,
+        IProfileService? profiles = null,
+        IForegroundApplicationDetector? foregroundDetector = null,
+        IRunningApplicationCatalog? runningApplications = null,
+        TransformationBoundaryPreferences? boundaryPreferences = null)
+    {
+        var context = await CreateContextAsync(
+            adapter,
+            experimentalEnabled,
+            activityGuard,
+            diagnostics,
+            profiles,
+            foregroundDetector,
+            runningApplications,
+            boundaryPreferences);
+
+        return context.Input;
+    }
+
+    private async Task<(InputViewModel Input, SettingsViewModel Settings)> CreateContextAsync(
         FakeAdapter adapter,
         bool experimentalEnabled = true,
         IHostActivityGuard? activityGuard = null,
@@ -748,27 +778,33 @@ public sealed class SettingsTransformationTests : IDisposable
                 utcNow: DateTime.UtcNow);
         }
 
-        var viewModel = new SettingsViewModel(
-            new UamApplicationOptions
-            {
-                DatabasePath = Path.Combine(_directory, "uam.db")
-            },
+        var options = new UamApplicationOptions
+        {
+            DatabasePath = Path.Combine(_directory, "uam.db")
+        };
+        var coordinator = new TransformationCoordinator(
+            new ExperimentalInputTransformationService(mode, adapter),
+            activityGuard,
+            databasePath: options.DatabasePath);
+        var input = new InputViewModel(
+            coordinator,
+            mode,
+            profiles,
+            activityGuard,
+            foregroundDetector,
+            runningApplications,
+            boundaryPreferences);
+        var settings = new SettingsViewModel(
+            options,
             new FakeDashboardService(),
             mode,
-            maintenance: null,
-            transformation: new ExperimentalInputTransformationService(
-                mode,
-                adapter),
-            activityGuard: activityGuard,
             diagnostics: diagnostics,
-            profiles: profiles,
-            foregroundDetector: foregroundDetector,
-            runningApplications: runningApplications,
-            boundaryPreferences: boundaryPreferences);
+            coordinator: coordinator);
 
-        await viewModel.RefreshAsync();
+        await input.RefreshAsync();
+        await settings.RefreshAsync();
 
-        return viewModel;
+        return (input, settings);
     }
 
     private static ApprovedProfile ApprovedProfile()

@@ -1,0 +1,128 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:UAM.Desktop.ViewModels"
+             x:Class="UAM.Desktop.Views.Pages.GameFeedbackView"
+             x:DataType="vm:GameFeedbackViewModel"
+             x:CompileBindings="False">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="30,24,30,32" Spacing="14">
+
+            <Border Classes="card" IsVisible="{Binding ShowsExperimentalGate}">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                    <TextBlock Classes="warning" TextWrapping="Wrap" VerticalAlignment="Center"
+                               Text="{Binding ExperimentalGateMessage}" />
+                    <Button Grid.Column="1" Content="Open Settings" Classes="ghost"
+                            VerticalAlignment="Center"
+                            Command="{Binding OpenSettingsCommand}" />
+                </Grid>
+            </Border>
+
+            <Border Classes="card" x:Name="GameFeedbackCard">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Game feedback (experimental)"
+                               FontSize="17" FontWeight="SemiBold" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="Estimates whether a trigger pull had a detected hitmarker sound. It pairs physical left-button pulls with an in-memory audio detector and stores aggregate counts only. Per-process capture records only the named game and is preferred. System-wide capture records the whole output, includes other sounds such as voice chat or music, and needs the explicit warning below. It never stores raw audio, reads game memory, injects into a game, captures the screen or uses the network. The result is an inferred proxy, not game telemetry." />
+                    <CheckBox Content="Enable experimental game feedback (this session only)"
+                              AutomationProperties.Name="Enable experimental game feedback"
+                              IsEnabled="{Binding CanChangeGameFeedbackOptIn}"
+                              IsChecked="{Binding GameFeedbackEnabled, Mode=TwoWay}" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="{Binding GameFeedbackSourceText}" />
+
+                    <StackPanel Spacing="8"
+                                IsVisible="{Binding GameFeedbackEnabled}">
+                        <TextBlock Classes="section" Text="CALIBRATION" />
+                        <TextBlock Classes="muted" TextWrapping="Wrap"
+                                   Text="Calibration is a separate, deliberate step. Start audio and trigger sampling, then fire physical trigger pulls in a safe practice range. Label each recorded batch of pulls as hitmarker pulls or as non-hitmarker pulls (for example gunshots that show no hitmarker). Only derived feature vectors stay in memory. A profile needs at least 50 labelled trigger pulls with 95% precision and 80% recall before any inferred rate can be shown." />
+                        <Grid ColumnDefinitions="220,*"
+                              RowDefinitions="Auto,Auto,Auto"
+                              RowSpacing="6" ColumnSpacing="8">
+                            <TextBlock Grid.Row="0" Grid.Column="0"
+                                       Classes="inputLabel"
+                                       VerticalAlignment="Center"
+                                       Text="Game profile name" />
+                            <TextBox Grid.Row="0" Grid.Column="1"
+                                     AutomationProperties.Name="Game feedback profile name"
+                                     Text="{Binding GameFeedbackGameId, Mode=TwoWay}"
+                                     PlaceholderText="For example my-game" />
+                            <TextBlock Grid.Row="1" Grid.Column="0"
+                                       Classes="inputLabel"
+                                       VerticalAlignment="Center"
+                                       Text="Game process name (per-process)" />
+                            <TextBox Grid.Row="1" Grid.Column="1"
+                                     AutomationProperties.Name="Game feedback process name"
+                                     Text="{Binding GameFeedbackProcessName, Mode=TwoWay}"
+                                     PlaceholderText="For example my-game.exe; leave empty for system-wide capture" />
+                            <TextBlock Grid.Row="2" Grid.Column="0"
+                                       Classes="inputLabel"
+                                       VerticalAlignment="Center"
+                                       Text="Audio source (system-wide)" />
+                            <TextBox Grid.Row="2" Grid.Column="1"
+                                     AutomationProperties.Name="Game feedback audio source"
+                                     Text="{Binding GameFeedbackSourceHint, Mode=TwoWay}"
+                                     PlaceholderText="Optional; leave empty for the default output monitor" />
+                        </Grid>
+                        <CheckBox Content="I understand that system-wide capture records all audio on the output, including voice chat or music, and passes it through the in-memory detector buffer"
+                                  AutomationProperties.Name="Accept system audio warning"
+                                  IsChecked="{Binding GameFeedbackSystemAudioAcknowledged, Mode=TwoWay}" />
+                        <WrapPanel>
+                            <Button Content="Start calibration" Classes="primary"
+                                    Margin="0,0,8,0"
+                                    Command="{Binding StartGameFeedbackCalibrationCommand}" />
+                            <Button Content="Label captured pulls as hitmarkers" Classes="ghost"
+                                    Margin="0,0,8,0"
+                                    Command="{Binding LabelGameFeedbackHitPullsCommand}" />
+                            <Button Content="Label captured pulls as misses" Classes="ghost"
+                                    Margin="0,0,8,0"
+                                    Command="{Binding LabelGameFeedbackMissPullsCommand}" />
+                            <Button Content="Stop and save profile" Classes="ghost"
+                                    Command="{Binding StopGameFeedbackCalibrationCommand}" />
+                        </WrapPanel>
+                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                   Text="{Binding GameFeedbackCalibrationCountsText}" />
+                        <TextBlock Classes="muted" TextWrapping="Wrap"
+                                   Text="Saved profiles" />
+                        <ComboBox Width="460" HorizontalAlignment="Left"
+                                  AutomationProperties.Name="Game feedback calibration profile"
+                                  ItemsSource="{Binding GameFeedbackProfiles}"
+                                  SelectedItem="{Binding SelectedGameFeedbackProfile, Mode=TwoWay}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Label}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                   Text="{Binding SelectedGameFeedbackProfileStatusText}" />
+                        <Button Content="Delete this profile" Classes="ghost"
+                                HorizontalAlignment="Left"
+                                AutomationProperties.Name="Delete game feedback profile"
+                                Command="{Binding DeleteGameFeedbackProfileCommand}" />
+
+                        <TextBlock Classes="section" Text="RUN CAPTURE" />
+                        <CheckBox Content="Capture inferred feedback for this run"
+                                  AutomationProperties.Name="Capture inferred feedback for this run"
+                                  IsEnabled="{Binding CanCaptureGameFeedbackForRun}"
+                                  IsChecked="{Binding CaptureGameFeedbackForRun, Mode=TwoWay}" />
+                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                   Text="This checkbox is unchecked at every launch, is disabled while a run is active and resets when the run ends. It is independent of the private summary checkbox. No profile means no capture." />
+                        <TextBlock Classes="success" FontWeight="SemiBold" TextWrapping="Wrap"
+                                   IsVisible="{Binding HasActiveGameFeedbackCapture}"
+                                   Text="{Binding GameFeedbackCaptureStatusText}" />
+                        <TextBlock Classes="success" TextWrapping="Wrap"
+                                   IsVisible="{Binding HasGameFeedbackStatusMessage}"
+                                   Text="{Binding GameFeedbackStatusMessage}" />
+                        <TextBlock Classes="error" TextWrapping="Wrap"
+                                   IsVisible="{Binding HasGameFeedbackErrorMessage}"
+                                   Text="{Binding GameFeedbackErrorMessage}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <TextBlock Text="{Binding ErrorMessage}" Classes="error"
+                       IsVisible="{Binding HasError}" TextWrapping="Wrap" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

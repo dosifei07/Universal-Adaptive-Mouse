@@ -151,7 +151,7 @@ public sealed class DatabaseBackupTests : IDisposable
     {
         await SeedAsync("session-a", 4);
 
-        var viewModel = new SettingsViewModel(
+        var viewModel = new DataViewModel(
             _options,
             new FakeDashboardService(),
             maintenance: new DatabaseMaintenanceService(_options));
@@ -194,7 +194,7 @@ public sealed class DatabaseBackupTests : IDisposable
         var copy = await service.BackupAsync(Path.Combine(_directory, "copy.db"));
         await SeedAsync("session-b");
 
-        var viewModel = new SettingsViewModel(
+        var viewModel = new DataViewModel(
             _options,
             new FakeDashboardService(),
             maintenance: service);
@@ -260,7 +260,7 @@ public sealed class DatabaseBackupTests : IDisposable
     [Fact]
     public void TheUpgradeCopyIsShownInSettings()
     {
-        var viewModel = new SettingsViewModel(
+        var viewModel = new DataViewModel(
             _options with { UpgradeBackupPath = "/tmp/uam-backup-before-1.2.1.db" },
             new FakeDashboardService());
 
@@ -273,7 +273,7 @@ public sealed class DatabaseBackupTests : IDisposable
     [Fact]
     public void SettingsHidesTheUpgradeCopyWhenThereIsNone()
     {
-        var viewModel = new SettingsViewModel(_options, new FakeDashboardService());
+        var viewModel = new DataViewModel(_options, new FakeDashboardService());
 
         Assert.False(viewModel.HasUpgradeBackup);
         Assert.Empty(viewModel.UpgradeBackupMessage);

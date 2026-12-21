@@ -211,11 +211,9 @@ public sealed class ExperimentalModeTests : IDisposable
     }
 
     [Fact]
-    public void SettingsViewModel_ListsAllThreeInputModesHonestly()
+    public void InputViewModel_ListsAllThreeInputModesHonestly()
     {
-        var vm = new SettingsViewModel(
-            new UamApplicationOptions { DatabasePath = _databasePath },
-            new FakeDashboardService());
+        var vm = new InputViewModel(new TransformationCoordinator());
 
         Assert.Equal(3, vm.InputModes.Count);
         Assert.All(

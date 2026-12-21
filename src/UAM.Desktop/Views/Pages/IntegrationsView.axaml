@@ -202,7 +202,8 @@
                                        IsVisible="{Binding Lab.IsIdle}"
                                        Canvas.Left="120" Canvas.Top="145" />
                         </Canvas>
-                        <controls:LabCanvasControl x:Name="LabCanvas" />
+                        <controls:LabCanvasControl x:Name="LabCanvas"
+                                                   Crosshair="{Binding Lab.Crosshair}" />
                     </Panel>
                     </ScrollViewer>
                 </Border>

@@ -21,6 +21,7 @@ internal sealed class WindowsMouseTransformationSession :
     private readonly double _gainY;
     private readonly IGainTransform _transform;
     private readonly ITransformationRunObserver? _observer;
+    private readonly IGameFeedbackTriggerObserver? _feedbackObserver;
 
     private WindowsLowLevelMouseHook? _hook;
     private int _lastX;
@@ -52,6 +53,7 @@ internal sealed class WindowsMouseTransformationSession :
             ? new SectorGainTransform(request.SectorGainsAsProfile())
             : new SimpleGainTransform(request.HorizontalGain, request.VerticalGain);
         _observer = request.RunObserver;
+        _feedbackObserver = request.GameFeedbackObserver;
     }
 
     public string ApplicationBoundary { get; }
@@ -91,6 +93,7 @@ internal sealed class WindowsMouseTransformationSession :
         {
             _panic = true;
             _observer?.RecordPanic();
+            _feedbackObserver?.SetBypass(true);
         }
 
         ClearRemainder();
@@ -105,6 +108,7 @@ internal sealed class WindowsMouseTransformationSession :
 
         _panic = false;
         _observer?.RecordResume();
+        _feedbackObserver?.SetBypass(false);
 
         // The physical position is unknown after a bypass, so the next event
         // is treated as the first one instead of as one large jump.
@@ -129,7 +133,7 @@ internal sealed class WindowsMouseTransformationSession :
                 "Every gain is 1.0, so there is nothing to transform.");
         }
 
-        _hook = new WindowsLowLevelMouseHook(OnMove, OnPanicHotkey);
+        _hook = new WindowsLowLevelMouseHook(OnMove, OnPanicHotkey, OnLeftButton);
         await _hook.StartAsync(cancellationToken).ConfigureAwait(false);
         _active = true;
     }
@@ -271,9 +275,27 @@ internal sealed class WindowsMouseTransformationSession :
         {
             _boundaryMatched = allowed;
             _observer?.RecordBoundary(allowed);
+            _feedbackObserver?.SetBoundaryMatched(allowed);
         }
 
         return allowed;
+    }
+
+    private void OnLeftButton(bool pressed)
+    {
+        if (!_active)
+        {
+            return;
+        }
+
+        if (pressed)
+        {
+            _feedbackObserver?.RecordPhysicalTriggerPress();
+        }
+        else
+        {
+            _feedbackObserver?.RecordPhysicalTriggerRelease();
+        }
     }
 
     private void OnPanicHotkey()

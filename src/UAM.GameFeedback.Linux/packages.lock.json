@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "uam.core": {
+        "type": "Project"
+      },
+      "uam.gamefeedback": {
+        "type": "Project",
+        "dependencies": {
+          "UAM.Core": "[1.2.8, )",
+          "UAM.Input": "[1.2.8, )"
+        }
+      },
+      "uam.input": {
+        "type": "Project",
+        "dependencies": {
+          "UAM.Core": "[1.2.8, )"
+        }
+      },
+      "uam.input.linux": {
+        "type": "Project",
+        "dependencies": {
+          "UAM.Input": "[1.2.8, )"
+        }
+      }
+    }
+  }
+}

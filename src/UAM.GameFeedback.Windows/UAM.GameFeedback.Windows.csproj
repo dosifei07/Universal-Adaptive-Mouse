@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Windows audio boundary for experimental game feedback capture: WASAPI
+    loopback on the default playback device (system-wide) or on one process
+    tree (per-process, Windows 10 build 20348+), converted in memory to 48 kHz
+    mono float frames. It targets net10.0 so the desktop app can reference it
+    everywhere; entry points check OperatingSystem.IsWindows() and refuse
+    elsewhere.
+  -->
+  <PropertyGroup>
+    <RootNamespace>UAM.GameFeedback.Windows</RootNamespace>
+    <AssemblyName>UAM.GameFeedback.Windows</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\UAM.GameFeedback\UAM.GameFeedback.csproj" />
+    <ProjectReference Include="..\UAM.Input.Windows\UAM.Input.Windows.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -76,7 +76,7 @@ public sealed class SettingsViewModelTests
         {
             Handler = _ => Task.FromResult(Samples.Dashboard())
         };
-        var vm = new SettingsViewModel(Options, service);
+        var vm = new DataViewModel(Options, service);
 
         await vm.OnActivatedAsync();
 
@@ -102,7 +102,7 @@ public sealed class SettingsViewModelTests
             Handler = _ => throw new InvalidOperationException(
                 "Settings must not request the analyzed dashboard summary.")
         };
-        var vm = new SettingsViewModel(Options, service);
+        var vm = new DataViewModel(Options, service);
 
         await vm.OnActivatedAsync();
 
@@ -121,7 +121,7 @@ public sealed class SettingsViewModelTests
             Handler = _ => Task.FromException<DashboardSummary>(
                 new IOException("cannot open database"))
         };
-        var vm = new SettingsViewModel(Options, service);
+        var vm = new DataViewModel(Options, service);
 
         await vm.OnActivatedAsync();
 
@@ -138,7 +138,7 @@ public sealed class SettingsViewModelTests
         {
             Handler = _ => Task.FromResult(Samples.Dashboard())
         };
-        var vm = new SettingsViewModel(Options, service);
+        var vm = new DataViewModel(Options, service);
         await vm.RefreshAsync();
 
         service.Handler = _ => Task.FromException<DashboardSummary>(new IOException("gone"));

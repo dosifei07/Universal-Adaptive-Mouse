@@ -153,7 +153,7 @@ new schema change is an EF migration; the rules below still apply to it.
   service opens it, then records the new version. Installs that predate the marker
   get one copy labelled `before-previous`. A copy made before the very first
   database exists is not made, because there is nothing to lose.
-- **Settings can export and restore.** *Export my data* writes a consistent copy
+- **Data & Backup can export and restore.** *Export my data* writes a consistent copy
   (SQLite `VACUUM INTO`) to a path the user chooses. *Restore from a file* checks
   the candidate for readable pages (`PRAGMA integrity_check`) and for the six
   tables the app reads before it replaces anything, keeps the replaced file as
@@ -410,6 +410,46 @@ UAM.Desktop (Avalonia, composition root)
    └── UAM.Desktop.Shared       MVVM primitives, formatting, navigation catalog
 ```
 
+- Experimental game feedback capture is an optional module behind
+  `IGameFeedbackModule` with a disabled fallback. `UAM.GameFeedback` holds the
+  platform-neutral detector, trigger-pull calibration and aggregate collector;
+  `UAM.GameFeedback.Windows` supplies WASAPI default-device loopback and
+  per-process loopback (`VAD\\Process_Loopback`) while
+  `UAM.GameFeedback.Linux` captures a per-application PipeWire stream
+  (`pw-dump` and `pw-record --target`) or the default-output monitor fallback,
+  all as 48 kHz mono frames in memory. Storage lives in a separate application
+  service and the dedicated `GameFeedbackProfiles` and `GameFeedbackRuns`
+  tables, and the Transformation runs detail only displays the descriptive
+  record.
+- The **Crosshair** page can export its crosshair as a transparent PNG through
+  `CrosshairImageExporter` (local Skia rendering from the normalized
+  `CrosshairSettings`; no overlay, screen capture or input change).
+- The optional **Assistant** page reads 33 fixed tips, compliments and game
+  comments aloud through `IAssistantVoiceService`. The line inventory lives in
+  one embedded manifest (`Assistant/voice-lines.json` in
+  `UAM.Desktop.ViewModels`); `AssistantMessages` selects an applicable line and
+  `AssistantVoiceService` validates `<voiceFolder>/lines/bank.json` and plays
+  the matching WAV with a local audio player. No Python process, model load,
+  synthesis or network runs at runtime; the bank is recorded offline once with
+  `scripts/generate-assistant-voice-bank.py` from the user's own Piper + RVC
+  voice at pitch -4. It is off by default and is not read by analysis,
+  optimization or profile approval.
+- The sidebar groups its 13 destinations under **Analyze** (Dashboard, Aim
+  Analysis, Optimization, Game Profiles, Training History, Transformation
+  runs), **Practice** (Integrations, Crosshair, Assistant), **Input** (Input,
+  Game Feedback) and **App** (Data & Backup, Settings). `NavigationCatalog`
+  carries the section and order; the sidebar renders one small caption per
+  group.
+- `TransformationCoordinator` owns the optional transformation session and its
+  lifecycle for the Input page, the shared game-feedback opt-in for the Game
+  Feedback page, the opt-in run summary and the app shell (tray panic/resume,
+  close-to-tray and quit cleanup in `App.axaml.cs`). The Input page holds the
+  boundary picker, gain controls, start/stop/panic/resume and live status; the
+  Game Feedback page holds calibration, saved profiles and the per-run capture
+  checkbox; Data & Backup holds the database path, counts, backup/export/
+  restore, health/maintenance and data management; Settings keeps tutorial,
+  appearance, tray, the Experimental Mode opt-in gate, updates, diagnostics and
+  identity.
 - `MainViewModel` owns the pages and routing, including the dedicated
   Transformation runs review page. Pages request navigation
   through `NavigationRequested`; they never reference each other. Navigation is

@@ -53,8 +53,10 @@ Implemented through v0.3:
   second game id.
 - Profile export to JSON, TOML or INI. JSON is the canonical round-trip format.
 - CLI for the full pipeline: load → analyze → recommend → store → approve → export.
-- Avalonia desktop app with eight pages: Dashboard, Analysis, Optimization,
-  Profiles, History, Transformation runs, Integrations, Settings.
+- Avalonia desktop app with thirteen pages grouped under Analyze, Practice,
+  Input and App sections: Dashboard, Aim Analysis, Optimization, Game Profiles,
+  Training History, Transformation runs, Integrations, Crosshair, Assistant,
+  Input, Game Feedback, Data & Backup and Settings.
 - Canonical versioned training documents (`schemaVersion` 1.0) carrying provider,
   capture method, source session id, observations, and optional raw capture.
 - Idempotent import: identity is provider + source session + content hash. A
@@ -84,12 +86,12 @@ Implemented through v0.3:
   the boundary falls back to all applications. Linux needs the bundled
   `99-uam-input.rules` and membership of the `input` group.
   It is off by default, requires Experimental Mode and an explicit activation,
-  and starts from Settings or `UAM.Cli transform`. It may not name UAM's own
+  and starts from the Input page or `UAM.Cli transform`. It may not name UAM's own
   process as the boundary, and it cannot run while a study session or Lab block
   is running (nor the reverse): a lease file beside the database keeps the two
   activities exclusive across processes. The Windows manual check list is
   [`docs/windows-smoke-test.md`](docs/windows-smoke-test.md).
-- Opt-in transformation run summaries: the Settings transformation card has a
+- Opt-in transformation run summaries: the Input transformation card has a
   separate **Save a private summary of this run** checkbox, unchecked on every
   launch and not remembered, with a **Summary capture is on for this run**
   indicator while active. With it off, nothing is collected or written. With it
@@ -105,6 +107,27 @@ Implemented through v0.3:
   it is separate from Training History and has no profile-adjustment action.
   Summaries are descriptive records, not evidence for changing gains or a
   profile.
+- Experimental opt-in game feedback capture (inferred, not game telemetry): the
+  separate **Game feedback (experimental)** section on the Game Feedback page is off at every
+  launch. Calibration records physical trigger pulls only while the user starts
+  it, keeps derived feature frames in memory and lets the user label finished
+  pulls as hitmarker or non-hitmarker pulls; it stores a compact derived feature
+  template and validation counts in `GameFeedbackProfiles`, and no raw audio is
+  written or logged. A profile is usable only after the validation gate (at
+  least 50 labelled trigger pulls, 95% precision, 80% recall) on an allowed
+  source: per-process capture is preferred (Windows process-tree loopback, Linux
+  per-application PipeWire), and system-wide capture needs the explicit
+  system-audio warning accepted. The per-run **Capture inferred feedback for
+  this run** checkbox is unchecked at every launch, disabled while a run is
+  active and reset when the run ends. When on, physical left-button pulls are
+  paired with in-memory hitmarker detections from the profile's audio source and
+  stored as aggregate counts in the dedicated `GameFeedbackRuns` table, never
+  in training tables. The Transformation runs detail adds a labelled **Inferred game
+  feedback (experimental)** section; the inferred rate appears only for a
+  complete, validated, stable-source run, and the section states that it is not
+  game telemetry and not evidence that the gains helped. Capture failures never
+  stop the transformation. Linked feedback rows go with summary delete and
+  clear-all; profile delete is separate and keeps run snapshots.
 - A directional bias map on the Dashboard that projects the eight ring
   estimates into one confidence-weighted vector.
 - Session progress on the History page: mean absolute error and hit rate per
@@ -117,7 +140,7 @@ Implemented through v0.3:
   JSON.
 - Packaged-app `--self-test` health check run by the release workflow on both
   the extracted `.deb` and the Windows single-file executable before publishing.
-- Data management and maintenance in **Settings**: per-import history with
+- Data management and maintenance on **Data & Backup**: per-import history with
   observation and excluded-row counts, bulk session exclusion with undo,
   archive of old sessions, and an atomic one-step delete for a bad import or
   session after showing exactly what will be removed. **Database health** runs
@@ -133,7 +156,18 @@ Implemented through v0.3:
   maps source paths, emits `release-provenance.json` (commit, toolchain, build
   flags and artifact hashes) and `scripts/verify-release.sh` checks checksums,
   provenance and optional GPG signatures in the release workflow.
-- 1062 automated tests across five test projects, covering the engine,
+- Crosshair PNG export: the Crosshair page saves the designed crosshair as a
+  transparent PNG for use with an external overlay or crosshair tool. UAM does
+  not create an overlay, capture the screen or change the OS pointer;
+  `uam.crosshair.json` and its presets are unchanged.
+- Optional voice assistant with pre-recorded lines: 33 fixed tips, compliments
+  and game comments are recorded once, offline, from the user's own Piper + RVC
+  voice at pitch -4 with `scripts/generate-assistant-voice-bank.py` into
+  `<voiceFolder>/lines/` (`bank.json` plus WAVs; not shipped). At runtime the
+  Assistant page only validates and plays the matching WAV locally — no Python
+  process, model load, synthesis, temp audio or network — and shows a "voice
+  bank incomplete" notice with missing IDs when the bank is absent.
+- 1141 automated tests across five test projects, covering the engine,
 
 Deliberately not included yet:
 
@@ -148,20 +182,20 @@ Deliberately not included yet:
 ---
 
 <!-- release-artifacts:start -->
-## Download and install (v1.2.7)
+## Download and install (v1.2.8)
 
-The v1.2.7 desktop binaries are published at
-**[github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.7](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.7)**:
+The v1.2.8 desktop binaries are published at
+**[github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.8](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.8)**:
 
 | Platform | Asset | Size |
 | --- | --- | --- |
-| Windows 10/11 x64 | `UAM-1.2.7-win-x64.exe` | 51 MB |
-| Linux x64 (Debian/Ubuntu/Kali) | `uam_1.2.7_amd64.deb` | 34 MB |
+| Windows 10/11 x64 | `UAM-1.2.8-win-x64.exe` | 52 MB |
+| Linux x64 (Debian/Ubuntu/Kali) | `uam_1.2.8_amd64.deb` | 34 MB |
 
 `SHA256SUMS.txt` ships beside them and checks out on the published files:
 
 ```bash
-sha256sum -c SHA256SUMS.txt   # 34ef756d… UAM-1.2.7-win-x64.exe, 0a913735… uam_1.2.7_amd64.deb
+sha256sum -c SHA256SUMS.txt   # 12fcb5d0… UAM-1.2.8-win-x64.exe, bd772bed… uam_1.2.8_amd64.deb
 ```
 <!-- release-artifacts:end -->
 
@@ -198,7 +232,7 @@ using `$HOME`. Set `UAM_DATA_DIR` to override either. Uninstall with
 
 Before a build with a new version opens your database, UAM writes a copy beside
 it, named `uam-backup-before-<version>-<date>.db`, and names that copy in
-**Settings → Local database**. Two actions there keep your data portable:
+**Data & Backup**. Two actions there keep your data portable:
 **Export my data** writes a copy to a path you choose, and **Restore from a
 file** replaces the database with a copy you choose, keeping the file it
 replaced as `uam-backup-replaced-<date>.db`. A restore needs a restart to load.
@@ -210,7 +244,7 @@ place.
 No macOS build is published. The binaries are **unsigned** and have no
 auto-update. The CLI (`UAM.Cli`) and the research tools (`UAM.Research`) are not
 packaged; build them from source as described below. Both artifacts were built
-from the `v1.2.7` tag; see
+from the `v1.2.8` tag; see
 [`docs/release-readiness.md`](docs/release-readiness.md) for what was verified
 and which release gates (CI) are still open.
 
@@ -442,8 +476,8 @@ dotnet build
 dotnet test
 ```
 
-`dotnet test UAM.slnx` currently passes 1062 tests: 89 in
-`UAM.AdaptiveEngine.Tests`, 30 in `UAM.Cli.Tests`, 732 in
+`dotnet test UAM.slnx` currently passes 1141 tests: 89 in
+`UAM.AdaptiveEngine.Tests`, 30 in `UAM.Cli.Tests`, 811 in
 `UAM.Desktop.Tests`, 135 in `UAM.Research.Tests`, and 76 in
 `UAM.Input.Tests`. See [`docs/release-readiness.md`](docs/release-readiness.md)
 for the release review and its remaining open gates.
@@ -792,6 +826,7 @@ docs/
   experimental-mode.md           local opt-in gate for Aimlabs imports
   windows-smoke-test.md          manual checklist for the Windows hook
   input-layer.md                 normalized input boundary and three modes
+  game-feedback-capture.md       design draft for inferred click/hit feedback
   release-readiness.md           release readiness review and open gates
   next-release.md                open work for the next release, with reasons
   research/
@@ -863,6 +898,15 @@ docs/
   `Interrupted` partial record with zero counts. Stored summaries stay until the
   user deletes one or confirms **Delete all summaries** on the Transformation
   runs page.
+- Inferred game feedback is a separate experimental opt-in and never affects
+  training data, analysis, optimization or profile approval. It stores
+  aggregate counts and calibration feature templates in `GameFeedbackRuns` and
+  `GameFeedbackProfiles` only; no raw audio, clips, spectrograms, coordinates,
+  per-event times, titles, keystrokes or outcomes are stored or logged. Per-
+  process capture is preferred; the system-wide fallback includes other
+  playback, needs an explicit warning, and the inferred rate is hidden until
+  the validation gate and run checks pass. Deleting a summary deletes its
+  linked feedback row; deleting a profile keeps historical run snapshots.
 - Evaluation is offline. The v0.4 protocol exists as a draft (revision 3) but is
   not registered, no study data has been collected, and there is no completed
   controlled experiment showing that the proposed gains improve aim.
@@ -906,6 +950,7 @@ docs/
 | v1.2.5 | Packaged-app `--self-test` run by the release workflow on both packages, an explicit write revision so caches stay correct across processes, a retry and clear message for a busy database, and faster page navigation |
 | v1.2.6 | Synthetic performance harness, data management and database health, recommendation evidence, study bundles, import progress and cancellation, accessibility fixes, reproducible releases |
 | v1.2.7 | Opt-in aggregate transformation-run summaries, a dedicated descriptive Transformation runs review page, and an interrupted-run marker |
+| v1.2.8 | Experimental opt-in inferred game feedback capture, crosshair PNG export, pre-recorded voice assistant line bank, and Input / Game Feedback / Data & Backup pages with sidebar sections |
 | next | Code signing and an update story, per-player speed bands, automatic game detection. See [`docs/next-release.md`](docs/next-release.md) |
 
 ### Aimlabs research questions

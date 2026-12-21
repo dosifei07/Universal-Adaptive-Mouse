@@ -148,6 +148,9 @@ public sealed class AccessibilityHeadlessTests
             var options = new UamApplicationOptions { DatabasePath = databasePath };
             var settings = new SettingsViewModel(
                 options,
+                new FakeDashboardService());
+            var data = new DataViewModel(
+                options,
                 new FakeDashboardService(),
                 maintenance: new DatabaseMaintenanceService(options),
                 dataManagement: new DataManagementService(
@@ -166,6 +169,7 @@ public sealed class AccessibilityHeadlessTests
                     Children =
                     {
                         new SettingsView { DataContext = settings },
+                        new DataView { DataContext = data },
                         new IntegrationsView { DataContext = integrations }
                     }
                 }

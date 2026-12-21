@@ -69,9 +69,12 @@ public static class TutorialContent
         new(
             "6 · Make it yours",
             "Settings holds the appearance controls, the optional system tray, " +
-            "database backup and the off-by-default experimental modes. Under " +
-            "Appearance you can pick a built-in theme or save a custom palette " +
-            "with your own accent, background and text colours.\n\n" +
+            "the off-by-default Experimental Mode opt-in, diagnostics and your " +
+            "identity. Under Appearance you can pick a built-in theme or save a " +
+            "custom palette with your own accent, background and text colours.\n\n" +
+            "Data & Backup holds database backup, export, restore, health and " +
+            "maintenance, and data management. Input and Game Feedback have " +
+            "their own pages for the optional experimental features.\n\n" +
             "Shortcuts: Ctrl+R refreshes the open page; Escape cancels an " +
             "approval prompt.",
             "Your theme choice and custom palettes are remembered between launches.",

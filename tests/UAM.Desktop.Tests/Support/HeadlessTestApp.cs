@@ -17,9 +17,15 @@ namespace UAM.Desktop.Tests;
 /// </summary>
 public static class HeadlessTestApp
 {
+    // Skia gives the headless platform a real renderer, so bitmap export and
+    // pixel checks exercise the same drawing code the desktop app uses.
     public static AppBuilder BuildAvaloniaApp() =>
         AppBuilder.Configure<UAM.Desktop.App>()
-            .UseHeadless(new AvaloniaHeadlessPlatformOptions());
+            .UseSkia()
+            .UseHeadless(new AvaloniaHeadlessPlatformOptions
+            {
+                UseHeadlessDrawing = false
+            });
 
     /// <summary>
     /// Waits for a task while pumping the Avalonia dispatcher, so continuations

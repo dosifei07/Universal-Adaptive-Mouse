@@ -30,6 +30,12 @@ public sealed class UamDbContext : DbContext
     public DbSet<TransformationRunEntity> TransformationRuns =>
         Set<TransformationRunEntity>();
 
+    public DbSet<GameFeedbackProfileEntity> GameFeedbackProfiles =>
+        Set<GameFeedbackProfileEntity>();
+
+    public DbSet<GameFeedbackRunEntity> GameFeedbackRuns =>
+        Set<GameFeedbackRunEntity>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var session = modelBuilder.Entity<TrainingSessionEntity>();
@@ -131,5 +137,27 @@ public sealed class UamDbContext : DbContext
         transformationRun.Property(x => x.ApplicationBoundary).HasMaxLength(500);
         transformationRun.Property(x => x.SchemaVersion).HasMaxLength(16);
         transformationRun.HasIndex(x => x.StartedAtUtc);
+
+        var gameFeedbackProfile =
+            modelBuilder.Entity<GameFeedbackProfileEntity>();
+        gameFeedbackProfile.ToTable("GameFeedbackProfiles");
+        gameFeedbackProfile.HasKey(x => x.Id);
+        gameFeedbackProfile.Property(x => x.Id).HasMaxLength(64);
+        gameFeedbackProfile.Property(x => x.GameId).HasMaxLength(200);
+        gameFeedbackProfile.Property(x => x.Boundary).HasMaxLength(500);
+        gameFeedbackProfile.Property(x => x.Platform).HasMaxLength(40);
+        gameFeedbackProfile.HasIndex(x => x.GameId);
+        gameFeedbackProfile.HasIndex(x => x.UpdatedAtUtc);
+
+        var gameFeedbackRun = modelBuilder.Entity<GameFeedbackRunEntity>();
+        gameFeedbackRun.ToTable("GameFeedbackRuns");
+        gameFeedbackRun.HasKey(x => x.Id);
+        gameFeedbackRun.Property(x => x.Id).HasMaxLength(64);
+        gameFeedbackRun.Property(x => x.TransformationRunId).HasMaxLength(64);
+        gameFeedbackRun.Property(x => x.ProfileId).HasMaxLength(64);
+        gameFeedbackRun.Property(x => x.GameId).HasMaxLength(200);
+        gameFeedbackRun.Property(x => x.SchemaVersion).HasMaxLength(16);
+        gameFeedbackRun.HasIndex(x => x.StartedAtUtc);
+        gameFeedbackRun.HasIndex(x => x.TransformationRunId);
     }
 }

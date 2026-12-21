@@ -14,6 +14,7 @@ internal sealed class WindowsLowLevelMouseHook : IDisposable
 
     private readonly Func<int, int, bool, bool> _onMove;
     private readonly Action? _onPanic;
+    private readonly Action<bool>? _onLeftButton;
     private readonly NativeMethods.LowLevelMouseProc _callback;
     private readonly TaskCompletionSource<Exception?> _ready =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -35,10 +36,12 @@ internal sealed class WindowsLowLevelMouseHook : IDisposable
     /// </param>
     public WindowsLowLevelMouseHook(
         Func<int, int, bool, bool> onMove,
-        Action? onPanic = null)
+        Action? onPanic = null,
+        Action<bool>? onLeftButton = null)
     {
         _onMove = onMove ?? throw new ArgumentNullException(nameof(onMove));
         _onPanic = onPanic;
+        _onLeftButton = onLeftButton;
 
         // Held in a field so the delegate cannot be collected while Windows
         // still calls it.
@@ -207,6 +210,24 @@ internal sealed class WindowsLowLevelMouseHook : IDisposable
                 if (_onMove(data.Pt.X, data.Pt.Y, injected))
                 {
                     return 1;
+                }
+            }
+            else if (_onLeftButton is not null &&
+                     (wParam == NativeMethods.WmLeftButtonDown ||
+                      wParam == NativeMethods.WmLeftButtonUp))
+            {
+                var data = Marshal.PtrToStructure<NativeMethods.MsllHookStruct>(
+                    lParam);
+                var injected =
+                    (data.Flags &
+                     (NativeMethods.LlmhfInjected |
+                      NativeMethods.LlmhfLowerIlInjected)) != 0 ||
+                    data.ExtraInfo == NativeMethods.TransformationMarker;
+
+                // Injected and synthetic buttons are never trigger pulls.
+                if (!injected)
+                {
+                    _onLeftButton(wParam == NativeMethods.WmLeftButtonDown);
                 }
             }
         }
