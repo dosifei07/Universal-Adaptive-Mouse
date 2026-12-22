@@ -132,7 +132,7 @@ Nothing here is implemented unless the item says so. No item has a start date.
 Lower-value ideas: a macOS package and adapter (large effort, low user count),
 assistant voice controls such as volume or voice selection (small gain).
 
-Completed after v1.2.8 (on `main`, not in a tagged release yet): automatic
+Completed in v1.2.9: automatic
 game detection, read-only passive monitoring sources, CSV/table import with
 column mapping and preview, CLI packaging in the releases, per-player speed
 bands, automatic local backups with a visible retention limit, headless page

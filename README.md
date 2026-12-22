@@ -187,20 +187,21 @@ Deliberately not included yet:
 ---
 
 <!-- release-artifacts:start -->
-## Download and install (v1.2.8)
+## Download and install (v1.2.9)
 
-The v1.2.8 desktop binaries are published at
-**[github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.8](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.8)**:
+The v1.2.9 desktop binaries are published at
+**[github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.9](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.9)**:
 
 | Platform | Asset | Size |
 | --- | --- | --- |
-| Windows 10/11 x64 | `UAM-1.2.8-win-x64.exe` | 52 MB |
-| Linux x64 (Debian/Ubuntu/Kali) | `uam_1.2.8_amd64.deb` | 34 MB |
+| Windows 10/11 x64 | `UAM-1.2.9-win-x64.exe` | 52 MB |
+| Linux x64 (Debian/Ubuntu/Kali) | `uam_1.2.9_amd64.deb` | 62 MB |
+| Windows CLI x64 | `UAM-Cli-1.2.9-win-x64.zip` | 34 MB |
 
 `SHA256SUMS.txt` ships beside them and checks out on the published files:
 
 ```bash
-sha256sum -c SHA256SUMS.txt   # 3e9a718e… UAM-1.2.8-win-x64.exe, ed2d6bb5… uam_1.2.8_amd64.deb
+sha256sum -c SHA256SUMS.txt   # e712015e… UAM-1.2.9-win-x64.exe, 05324915… uam_1.2.9_amd64.deb, 5fdc24f2… UAM-Cli-1.2.9-win-x64.zip
 ```
 <!-- release-artifacts:end -->
 
@@ -218,20 +219,19 @@ explicitly.
 ### Linux (Debian/Ubuntu/Kali)
 
 ```bash
-sudo apt install ./uam_1.2.8_amd64.deb
-# or: sudo dpkg -i ./uam_1.2.8_amd64.deb
+sudo apt install ./uam_1.2.9_amd64.deb
+# or: sudo dpkg -i ./uam_1.2.9_amd64.deb
 
 uam                # or launch "Universal Adaptive Mouse" from the menu
+uam-cli --help     # command-line pipeline (same tool as the Windows CLI zip)
 ```
 
-The package built from this tree installs `/opt/uam` (the self-contained app),
-`/opt/uam/cli` (the self-contained `UAM.Cli`), `/usr/bin/uam` and
-`/usr/bin/uam-cli` launchers, `/usr/share/applications/uam.desktop`, a 256×256
-hicolor icon and the licence text in `/usr/share/doc/uam/copyright`; the
-published v1.2.8 `.deb` predates the CLI and installs only the desktop
-launchers. The package depends on `libc6 (>= 2.34)`, `libfontconfig1`,
-`libfreetype6`, `libx11-6`, `libice6`, `libsm6`, `libxrandr2`, `libxi6`,
-`libgl1` and `libglib2.0-0`.
+The package installs `/opt/uam` (the self-contained app), `/opt/uam/cli` (the
+self-contained `UAM.Cli`), `/usr/bin/uam` and `/usr/bin/uam-cli` launchers,
+`/usr/share/applications/uam.desktop`, a 256×256 hicolor icon and the licence
+text in `/usr/share/doc/uam/copyright`. It depends on `libc6 (>= 2.34)`,
+`libfontconfig1`, `libfreetype6`, `libx11-6`, `libice6`, `libsm6`,
+`libxrandr2`, `libxi6`, `libgl1` and `libglib2.0-0`.
 A fresh install keeps `uam.db`, `uam.db.version`, `uam-experimental.json`,
 `uam.themes.json`, `uam.tutorial.json`, `uam.boundaries.json` and `imports/` in
 `~/.local/share/UAM`; an existing install with local state in `$HOME` keeps
@@ -256,14 +256,13 @@ place.
 ### What the packages do not include
 
 No macOS build is published. The binaries are **unsigned** and have no
-auto-update. Builds from this tree package the CLI as a small Windows archive
+auto-update. The CLI ships as a small Windows archive
 (`UAM-Cli-<version>-win-x64.zip`, containing one self-contained `UAM.Cli.exe`)
-and inside the `.deb` as `uam-cli`. The published v1.2.8 assets listed above
-predate that packaging; the research tools (`UAM.Research`) are not packaged,
-so build them from source as described below. The two v1.2.8 artifacts were
-built from the `v1.2.8` tag; a build from this tree adds the CLI archive as a
-third artifact. See [`docs/release-readiness.md`](docs/release-readiness.md)
-for what was verified and which release gates (CI) are still open.
+and inside the `.deb` as `uam-cli`. The research tools (`UAM.Research`) are not
+packaged; build them from source as described below. The v1.2.9 artifacts were
+built from the `v1.2.9` tag by the release workflow. See
+[`docs/release-readiness.md`](docs/release-readiness.md) for what was verified
+and which release gates (CI) are still open.
 
 ---
 
@@ -984,6 +983,7 @@ docs/
 | v1.2.6 | Synthetic performance harness, data management and database health, recommendation evidence, study bundles, import progress and cancellation, accessibility fixes, reproducible releases |
 | v1.2.7 | Opt-in aggregate transformation-run summaries, a dedicated descriptive Transformation runs review page, and an interrupted-run marker |
 | v1.2.8 | Experimental opt-in inferred game feedback capture, crosshair PNG export, pre-recorded voice assistant line bank, and Input / Game Feedback / Data & Backup pages with sidebar sections |
+| v1.2.9 | Automatic game detection, read-only passive monitoring sources, generic CSV/table import, per-player speed bands, automatic local backups, CLI packaging, keyboard/accessibility coverage, headless state-transition tests, and crosshair overlay monitor selection/follow-cursor |
 | next | Code signing and an update story, real-desktop smoke tests for the native paths, and a native Wayland overlay path. See [`future-plans.md`](future-plans.md) |
 
 ### Aimlabs research questions
