@@ -48,6 +48,89 @@
                 </StackPanel>
             </Border>
 
+            <!-- Item 5: generic CSV/table import with column mapping and preview. -->
+            <Border Classes="card" x:Name="TableViewImportCard">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Import CSV or table" FontSize="17" FontWeight="SemiBold" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="Load a comma-, semicolon- or tab-separated table from another aim trainer. Map its columns to UAM's canonical fields, check the preview, then import. The file is only read, never changed, and every row still passes the normal validation, provenance and duplicate checks." />
+                    <WrapPanel>
+                        <Button Content="Choose CSV or TSV file" Classes="primary"
+                                AutomationProperties.Name="Choose CSV or TSV table to import"
+                                Click="OnChooseTableFile"
+                                IsEnabled="{Binding CanImportTable}" />
+                    </WrapPanel>
+                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                               IsVisible="{Binding HasTableFilePath}"
+                               Text="{Binding TableFilePath, StringFormat='File: {0}'}" />
+                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                               IsVisible="{Binding HasTableLoaded}"
+                               Text="{Binding TableFileSummary}" />
+
+                    <StackPanel Spacing="6" IsVisible="{Binding HasTableLoaded}">
+                        <TextBlock Classes="section" Text="COLUMN MAPPING" />
+                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                   Text="Required fields: session id, game id, scenario id, direction, speed, signed error ratio, acquisition time and hit. Timestamp defaults to 1970-01-01 UTC when not mapped; movement kind defaults to Flick." />
+                        <ItemsControl ItemsSource="{Binding TableMappings}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid ColumnDefinitions="190,*,Auto" ColumnSpacing="10" Margin="0,2">
+                                        <TextBlock Grid.Column="0" VerticalAlignment="Center"
+                                                   Text="{Binding Label}" />
+                                        <ComboBox Grid.Column="1" MinWidth="260"
+                                                  HorizontalAlignment="Left"
+                                                  AutomationProperties.Name="{Binding AutomationName}"
+                                                  ItemsSource="{Binding Choices}"
+                                                  SelectedItem="{Binding SelectedChoice, Mode=TwoWay}" />
+                                        <TextBlock Grid.Column="2" VerticalAlignment="Center"
+                                                   Classes="caption" Text="{Binding RequirementText}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <TextBlock Classes="section" Text="PREVIEW" Margin="0,6,0,0" />
+                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                   x:Name="TablePreviewSummaryText"
+                                   Text="{Binding TablePreviewSummary}" />
+                        <ItemsControl ItemsSource="{Binding TablePreviewRows}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Vertical" Margin="0,2">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <TextBlock FontWeight="SemiBold" MinWidth="60"
+                                                       Text="{Binding LineText}" />
+                                            <TextBlock Text="{Binding StateText}" MinWidth="60" />
+                                            <TextBlock TextWrapping="Wrap" Text="{Binding Summary}" />
+                                        </StackPanel>
+                                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                                   Text="{Binding ErrorsText}"
+                                                   IsVisible="{Binding !IsValid}" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                   IsVisible="{Binding HasTableInvalidRows}"
+                                   Text="Rows marked Skipped have a value that cannot be parsed and are left out of the import." />
+
+                        <WrapPanel>
+                            <Button Content="Import mapped rows" Classes="primary"
+                                    AutomationProperties.Name="Import mapped table rows"
+                                    Command="{Binding ImportTableCommand}"
+                                    IsEnabled="{Binding CanRunTableImport}" />
+                        </WrapPanel>
+                    </StackPanel>
+
+                    <TextBlock Text="{Binding TableStatusMessage}" Classes="success"
+                               x:Name="TableStatusMessageText"
+                               IsVisible="{Binding HasTableStatusMessage}" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding TableErrorMessage}" Classes="error"
+                               x:Name="TableErrorMessageText"
+                               IsVisible="{Binding HasTableError}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
             <TextBlock Classes="section" Text="TRAINING DATA SOURCES" />
             <ItemsControl ItemsSource="{Binding Providers}">
                 <ItemsControl.ItemTemplate>

@@ -32,6 +32,16 @@ public sealed class IntegrationsViewModel : PageViewModelBase
     private int _aimlabsReplayCount;
     private string? _importStatusMessage;
 
+    // Item 5: generic CSV/TSV import with column mapping and preview.
+    private TableImportService? _tableImport;
+    private CsvTable? _table;
+    private TableImportPreview? _tablePreview;
+    private string _tableFilePath = string.Empty;
+    private string? _tableStatusMessage;
+    private string? _tableErrorMessage;
+    private bool _isImportingTable;
+    private bool _suppressMappingChanged;
+
     public IntegrationsViewModel(
         ILabSessionService? labService,
         IProviderHealthService? healthService,
@@ -68,6 +78,9 @@ public sealed class IntegrationsViewModel : PageViewModelBase
         ImportAimlabsCommand = new AsyncRelayCommand(
             () => ImportAimlabsReplaysAsync(),
             () => !IsBusy && _aimlabs?.IsAvailable == true);
+        ImportTableCommand = new AsyncRelayCommand(
+            () => ImportMappedTableAsync(),
+            () => CanRunTableImport);
         ArgumentNullException.ThrowIfNull(attemptService);
         Lab = new LabViewModel(
             labService,
@@ -363,6 +376,270 @@ public sealed class IntegrationsViewModel : PageViewModelBase
         RefreshCommand.RaiseCanExecuteChanged();
         ScanAimlabsCommand.RaiseCanExecuteChanged();
         ImportAimlabsCommand.RaiseCanExecuteChanged();
+        ImportTableCommand.RaiseCanExecuteChanged();
+    }
+
+    // ---- Generic CSV/table import with column mapping (item 5) ----
+
+    public AsyncRelayCommand ImportTableCommand { get; }
+
+    /// <summary>True when this build can import a table file.</summary>
+    public bool CanImportTable => _importService is not null;
+
+    public ObservableCollection<TableFieldMappingViewModel> TableMappings { get; } = [];
+
+    public ObservableCollection<TablePreviewRowViewModel> TablePreviewRows { get; } = [];
+
+    public string TableFilePath
+    {
+        get => _tableFilePath;
+        private set
+        {
+            if (SetProperty(ref _tableFilePath, value ?? string.Empty))
+            {
+                OnPropertyChanged(nameof(HasTableFilePath));
+            }
+        }
+    }
+
+    public bool HasTableFilePath => !string.IsNullOrWhiteSpace(_tableFilePath);
+
+    public bool HasTableLoaded => _table is not null;
+
+    public string TableFileSummary => _table is null
+        ? string.Empty
+        : $"{_table.Rows.Count} row(s), {_table.Columns.Count} column(s), " +
+          $"{_table.DelimiterName}-separated.";
+
+    public string TablePreviewSummary => _tablePreview?.SummaryText
+        ?? "Choose a CSV or TSV file to see its columns and a preview.";
+
+    public bool HasTablePreviewRows => TablePreviewRows.Count > 0;
+
+    public bool HasTableInvalidRows =>
+        _tablePreview is { InvalidRowCount: > 0 };
+
+    public bool CanRunTableImport =>
+        _table is not null &&
+        _tablePreview?.CanImport == true &&
+        !IsImportingTable &&
+        _importService is not null;
+
+    public bool IsImportingTable
+    {
+        get => _isImportingTable;
+        private set
+        {
+            if (SetProperty(ref _isImportingTable, value))
+            {
+                OnPropertyChanged(nameof(CanRunTableImport));
+                ImportTableCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public string? TableStatusMessage
+    {
+        get => _tableStatusMessage;
+        private set
+        {
+            if (SetProperty(ref _tableStatusMessage, value))
+            {
+                OnPropertyChanged(nameof(HasTableStatusMessage));
+            }
+        }
+    }
+
+    public bool HasTableStatusMessage =>
+        !string.IsNullOrWhiteSpace(_tableStatusMessage);
+
+    public string? TableErrorMessage
+    {
+        get => _tableErrorMessage;
+        private set
+        {
+            if (SetProperty(ref _tableErrorMessage, value))
+            {
+                OnPropertyChanged(nameof(HasTableError));
+            }
+        }
+    }
+
+    public bool HasTableError => !string.IsNullOrWhiteSpace(_tableErrorMessage);
+
+    /// <summary>
+    /// Reads a delimited table, guesses the column mapping from its header
+    /// names and shows a preview. The file is only read; nothing is imported
+    /// until the user confirms the mapping and runs the import.
+    /// </summary>
+    public async Task LoadTableFileAsync(
+        string filePath,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+
+        TableErrorMessage = null;
+        TableStatusMessage = null;
+
+        try
+        {
+            var table = await TableImportService.ReadFileAsync(filePath, cancellationToken);
+            _table = table;
+            _tablePreview = null;
+            TableFilePath = filePath;
+            TableMappings.Clear();
+            TablePreviewRows.Clear();
+
+            var choices = new List<TableColumnChoice>
+            {
+                new(null, "(Not mapped)")
+            };
+
+            for (var index = 0; index < table.Columns.Count; index++)
+            {
+                choices.Add(new TableColumnChoice(
+                    index,
+                    $"{table.Columns[index]} (column {index + 1})"));
+            }
+
+            var guessed = TableImportService.GuessMapping(table.Columns);
+
+            _suppressMappingChanged = true;
+
+            try
+            {
+                foreach (var info in TrainingTableSchema.Fields)
+                {
+                    TableMappings.Add(new TableFieldMappingViewModel(
+                        info.Field,
+                        choices,
+                        guessed[info.Field],
+                        RebuildTablePreview));
+                }
+            }
+            finally
+            {
+                _suppressMappingChanged = false;
+            }
+
+            RebuildTablePreview();
+            OnPropertyChanged(nameof(HasTableLoaded));
+            OnPropertyChanged(nameof(TableFileSummary));
+        }
+        catch (Exception exception) when (
+            exception is IOException or InvalidOperationException or
+            UnauthorizedAccessException or ArgumentException or
+            System.Text.Json.JsonException)
+        {
+            _table = null;
+            _tablePreview = null;
+            TableMappings.Clear();
+            TablePreviewRows.Clear();
+            TableFilePath = string.Empty;
+            TableErrorMessage = exception.Message;
+            OnPropertyChanged(nameof(HasTableLoaded));
+            OnPropertyChanged(nameof(TableFileSummary));
+            RebuildTablePreview();
+        }
+    }
+
+    /// <summary>
+    /// Imports every valid row through the canonical import path. Rows with
+    /// errors are skipped and counted; each session becomes one document.
+    /// </summary>
+    public async Task ImportMappedTableAsync(CancellationToken cancellationToken = default)
+    {
+        if (_table is null || _tablePreview is null)
+        {
+            TableErrorMessage = "Choose a table file and review its preview first.";
+            return;
+        }
+
+        if (!_tablePreview.CanImport)
+        {
+            TableErrorMessage = _tablePreview.SummaryText;
+            return;
+        }
+
+        if (_importService is null)
+        {
+            TableErrorMessage = "Training document import is not available in this build.";
+            return;
+        }
+
+        _tableImport ??= new TableImportService(_importService);
+        TableErrorMessage = null;
+        TableStatusMessage = null;
+        IsImportingTable = true;
+
+        try
+        {
+            var result = await _tableImport.ImportAsync(
+                _table,
+                BuildTableMapping(),
+                cancellationToken);
+
+            TableStatusMessage = result.Message;
+
+            if (result.SavedCount > 0)
+            {
+                BeginCacheWarm();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            TableErrorMessage =
+                "Import cancelled. Sessions imported before cancellation " +
+                "remain stored; the current session was rolled back.";
+        }
+        catch (Exception exception) when (
+            exception is IOException or InvalidOperationException or
+            UnauthorizedAccessException or ArgumentException or
+            System.Text.Json.JsonException)
+        {
+            TableErrorMessage = exception.Message;
+        }
+        finally
+        {
+            IsImportingTable = false;
+        }
+    }
+
+    private TableColumnMapping BuildTableMapping()
+    {
+        var pairs = TableMappings.Select(
+            item => new KeyValuePair<TrainingTableField, int?>(
+                item.Field,
+                item.ColumnIndex));
+        return new TableColumnMapping(pairs);
+    }
+
+    private void RebuildTablePreview()
+    {
+        if (_suppressMappingChanged)
+        {
+            return;
+        }
+
+        _tablePreview = _table is null
+            ? null
+            : TableImportService.Preview(_table, BuildTableMapping());
+
+        TablePreviewRows.Clear();
+
+        if (_tablePreview is not null)
+        {
+            foreach (var row in _tablePreview.Rows)
+            {
+                TablePreviewRows.Add(new TablePreviewRowViewModel(row));
+            }
+        }
+
+        OnPropertyChanged(nameof(TablePreviewSummary));
+        OnPropertyChanged(nameof(HasTablePreviewRows));
+        OnPropertyChanged(nameof(HasTableInvalidRows));
+        OnPropertyChanged(nameof(CanRunTableImport));
+        ImportTableCommand.RaiseCanExecuteChanged();
     }
 
     // ---- Aimlabs local data (experimental) ----

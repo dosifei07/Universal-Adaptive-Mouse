@@ -108,6 +108,8 @@ public sealed class DataViewModel : PageViewModelBase
     private readonly IDashboardService _dashboardService;
     private readonly IDatabaseMaintenanceService? _maintenance;
     private readonly IDataManagementService? _dataManagement;
+    private readonly BackupPreferences _backupPreferences;
+    private decimal? _automaticBackupRetention;
 
     private DashboardCounts? _counts;
     private DatabaseHealthReport? _health;
@@ -125,7 +127,8 @@ public sealed class DataViewModel : PageViewModelBase
         UamApplicationOptions options,
         IDashboardService dashboardService,
         IDatabaseMaintenanceService? maintenance = null,
-        IDataManagementService? dataManagement = null)
+        IDataManagementService? dataManagement = null,
+        BackupPreferences? backupPreferences = null)
         : base(PageKey.Data)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
@@ -133,6 +136,9 @@ public sealed class DataViewModel : PageViewModelBase
             ?? throw new ArgumentNullException(nameof(dashboardService));
         _maintenance = maintenance;
         _dataManagement = dataManagement;
+        _backupPreferences = backupPreferences ??
+            BackupPreferences.ForDatabase(_options.DatabasePath);
+        _automaticBackupRetention = _backupPreferences.RetentionLimit;
         _archiveDestinationPath = Path.Combine(
             Path.GetDirectoryName(Path.GetFullPath(_options.DatabasePath)) ?? ".",
             $"uam-archive-{DateTime.UtcNow:yyyyMMdd}.json");
@@ -172,6 +178,89 @@ public sealed class DataViewModel : PageViewModelBase
     /// <summary>The folder holding the database, for the open-folder action.</summary>
     public string DatabaseFolder =>
         Path.GetDirectoryName(DatabasePath) ?? DatabasePath;
+
+    /// <summary>
+    /// Whether UAM writes one dated automatic copy per day beside the database
+    /// on start-up. Turning this off also stops retention cleanup.
+    /// </summary>
+    public bool AutomaticBackupsEnabled
+    {
+        get => _backupPreferences.AutomaticBackupsEnabled;
+        set
+        {
+            if (_backupPreferences.AutomaticBackupsEnabled == value)
+            {
+                return;
+            }
+
+            _backupPreferences.SetAutomaticBackupsEnabled(value);
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(AutomaticBackupSummaryText));
+            OnPropertyChanged(nameof(AutomaticBackupLimitText));
+            StatusMessage = string.Empty;
+            ErrorMessage = string.Empty;
+            ReportStatus(value
+                ? "Automatic backups are on. One dated automatic copy is " +
+                  "written per day beside the database, and older automatic " +
+                  $"copies beyond the newest {RetentionLimit} are removed."
+                : "Automatic backups are off. No automatic copy will be " +
+                  "written and no backup will be removed.");
+        }
+    }
+
+    /// <summary>
+    /// The visible retention limit: how many dated automatic copies are kept.
+    /// Only files named as automatic backups can be removed by this limit.
+    /// </summary>
+    public decimal? AutomaticBackupRetention
+    {
+        get => _automaticBackupRetention;
+        set
+        {
+            if (value is null)
+            {
+                return;
+            }
+
+            var rounded = (int)Math.Round(value.Value);
+            var clamped = BackupPreferences.ClampLimit(rounded);
+
+            if (_backupPreferences.RetentionLimit == clamped &&
+                _automaticBackupRetention == clamped)
+            {
+                return;
+            }
+
+            _backupPreferences.SetRetentionLimit(clamped);
+            _automaticBackupRetention = clamped;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(RetentionLimit));
+            OnPropertyChanged(nameof(AutomaticBackupSummaryText));
+            OnPropertyChanged(nameof(AutomaticBackupLimitText));
+            StatusMessage = string.Empty;
+            ErrorMessage = string.Empty;
+            ReportStatus(
+                $"Automatic backups keep the newest {clamped} dated " +
+                "copies beside the database. Older automatic copies beyond " +
+                "that limit are removed; manual and upgrade backups are not.");
+        }
+    }
+
+    public int RetentionLimit => _backupPreferences.RetentionLimit;
+
+    public string AutomaticBackupLimitText =>
+        $"Limit: keep {RetentionLimit} automatic " +
+        $"cop{(RetentionLimit == 1 ? "y" : "ies")} (allowed: " +
+        $"{BackupPreferences.MinimumRetentionLimit}-" +
+        $"{BackupPreferences.MaximumRetentionLimit}).";
+
+    public string AutomaticBackupSummaryText => AutomaticBackupsEnabled
+        ? "Automatic backups are on. UAM writes at most one dated automatic " +
+          $"copy per day beside the database and keeps the newest {RetentionLimit}. " +
+          "Older automatic copies beyond that limit are removed. Manual " +
+          "backups, upgrade copies and restore safety copies are never removed."
+        : "Automatic backups are off. UAM writes no automatic copies and " +
+          "removes no backups.";
 
     /// <summary>True when a backup can be written from this build.</summary>
     public bool CanBackUpDatabase => _maintenance is not null;
@@ -292,9 +381,38 @@ public sealed class DataViewModel : PageViewModelBase
             return;
         }
 
+        await RestoreCoreAsync(sourcePath, cancellationToken);
+    }
+
+    /// <summary>
+    /// The view's restore entry point: the file picker only chooses a file.
+    /// Replacing the live database asks for an explicit confirmation in the
+    /// page's review banner first, so a wrong pick can still be cancelled.
+    /// </summary>
+    public Task RequestRestoreDataAsync(
+        string sourcePath,
+        CancellationToken cancellationToken = default)
+    {
+        if (_maintenance is null)
+        {
+            ReportActionFailure("Restore is not configured in this build.");
+            return Task.CompletedTask;
+        }
+
+        return SetPendingConfirmationAsync(
+            $"Replace the local database with '{sourcePath}'? The data it " +
+            "currently holds is kept as a safety copy beside the database, " +
+            "and the restored data loads at the next start.",
+            cancellationToken => RestoreCoreAsync(sourcePath, cancellationToken));
+    }
+
+    private async Task RestoreCoreAsync(
+        string sourcePath,
+        CancellationToken cancellationToken)
+    {
         await RunSafeAsync(async () =>
         {
-            var result = await _maintenance.RestoreAsync(
+            var result = await _maintenance!.RestoreAsync(
                 sourcePath,
                 cancellationToken);
 
@@ -995,6 +1113,13 @@ public sealed class DataViewModel : PageViewModelBase
     protected override void OnBusyChanged()
     {
         RaiseCommands();
+    }
+
+    protected override void OnOperationFailed()
+    {
+        // A failed action must not leave the previous success message visible
+        // beside the new error.
+        StatusMessage = string.Empty;
     }
 
     private void RaiseCommands()

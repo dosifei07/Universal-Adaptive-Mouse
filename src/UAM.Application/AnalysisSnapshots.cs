@@ -4,13 +4,17 @@ using UAM.Core.Models;
 namespace UAM.Application;
 
 /// <summary>
-/// The global analysis model is used by both the Dashboard and the Analysis
-/// page. Computing it once per stored data version keeps the second page
-/// instant while both pages still see the same numbers.
+/// The global analysis model and the speed-band calibration that produced it.
+/// Computing both once per stored data version keeps the Dashboard and the
+/// Analysis page identical while both see the same numbers.
 /// </summary>
+internal sealed record GlobalAnalysisSnapshot(
+    AnalysisReport Report,
+    SpeedBandCalibration SpeedBands);
+
 internal static class AnalysisSnapshots
 {
-    public static Task<AnalysisReport> GetGlobalReportAsync(
+    public static Task<GlobalAnalysisSnapshot> GetGlobalReportAsync(
         TrainingStoreFactory storeFactory,
         string playerId,
         CancellationToken cancellationToken = default)
@@ -25,9 +29,15 @@ internal static class AnalysisSnapshots
                     .Where(x => !x.IsExcluded())
                     .ToList();
 
-                var analyzer = new PerformanceAnalyzer();
+                // Speed bands are fitted per player from the same valid rows
+                // the analyzer will accept. With too little data the defaults
+                // are used and the calibration note says so.
+                var speedBands = SpeedBandCalibration.Fit(observations);
+                var analyzer = new PerformanceAnalyzer(speedBands.Apply());
 
-                return analyzer.AnalyzeWithDiagnostics(playerId, observations);
+                return new GlobalAnalysisSnapshot(
+                    analyzer.AnalyzeWithDiagnostics(playerId, observations),
+                    speedBands);
             },
             cancellationToken);
     }

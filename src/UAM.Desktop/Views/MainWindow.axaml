@@ -14,11 +14,52 @@
         Title="Universal Adaptive Mouse">
 
     <!--
-        Two shortcuts only, both safe: Ctrl+R reloads the page that is open
-        (and refuses when it has unsaved input), Escape cancels an approval
-        prompt before it creates a profile.
+        Every shortcut is safe: Ctrl+1..9 and Ctrl+Shift+1..4 open the sidebar
+        destination named in its tooltip (refusing while the open page has
+        unsaved input), Ctrl+R reloads the page that is open (and refuses when
+        it has unsaved input), Escape cancels an approval prompt before it
+        creates a profile.
     -->
     <Window.KeyBindings>
+        <KeyBinding Gesture="Ctrl+1"
+                    Command="{Binding NavigateShortcutCommand}"
+                    CommandParameter="Dashboard" />
+        <KeyBinding Gesture="Ctrl+2"
+                    Command="{Binding NavigateShortcutCommand}"
+                    CommandParameter="Analysis" />
+        <KeyBinding Gesture="Ctrl+3"
+                    Command="{Binding NavigateShortcutCommand}"
+                    CommandParameter="Optimization" />
+        <KeyBinding Gesture="Ctrl+4"
+                    Command="{Binding NavigateShortcutCommand}"
+                    CommandParameter="Profiles" />
+        <KeyBinding Gesture="Ctrl+5"
+                    Command="{Binding NavigateShortcutCommand}"
+                    CommandParameter="History" />
+        <KeyBinding Gesture="Ctrl+6"
+                    Command="{Binding NavigateShortcutCommand}"
+                    CommandParameter="TransformationRuns" />
+        <KeyBinding Gesture="Ctrl+7"
+                    Command="{Binding NavigateShortcutCommand}"
+                    CommandParameter="Integrations" />
+        <KeyBinding Gesture="Ctrl+8"
+                    Command="{Binding NavigateShortcutCommand}"
+                    CommandParameter="Crosshair" />
+        <KeyBinding Gesture="Ctrl+9"
+                    Command="{Binding NavigateShortcutCommand}"
+                    CommandParameter="Assistant" />
+        <KeyBinding Gesture="Ctrl+Shift+1"
+                    Command="{Binding NavigateShortcutCommand}"
+                    CommandParameter="Input" />
+        <KeyBinding Gesture="Ctrl+Shift+2"
+                    Command="{Binding NavigateShortcutCommand}"
+                    CommandParameter="GameFeedback" />
+        <KeyBinding Gesture="Ctrl+Shift+3"
+                    Command="{Binding NavigateShortcutCommand}"
+                    CommandParameter="Data" />
+        <KeyBinding Gesture="Ctrl+Shift+4"
+                    Command="{Binding NavigateShortcutCommand}"
+                    CommandParameter="Settings" />
         <KeyBinding Gesture="Ctrl+R"
                     Command="{Binding RefreshCurrentPageCommand}" />
         <KeyBinding Gesture="Escape"
@@ -81,7 +122,10 @@
                                                Margin="9,12,0,4" />
                                     <Button Classes="nav"
                                             Classes.selected="{Binding IsSelected}"
-                                            ToolTip.Tip="{Binding Description}"
+                                            ToolTip.Tip="{Binding TooltipText}"
+                                            AutomationProperties.Name="{Binding Title}"
+                                            AutomationProperties.HelpText="{Binding TooltipText}"
+                                            AutomationProperties.AcceleratorKey="{Binding Shortcut}"
                                             Margin="0,2"
                                             Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                             CommandParameter="{Binding Key}">
@@ -97,10 +141,15 @@
                                                 The description stays in the page
                                                 header and in this tooltip.
                                             -->
-                                            <TextBlock Grid.Column="1" Classes="navTitle"
-                                                       Margin="9,0,0,0"
-                                                       VerticalAlignment="Center"
-                                                       Text="{Binding Title}" />
+                                            <Grid Grid.Column="1" ColumnDefinitions="*,Auto"
+                                                  Margin="9,0,0,0">
+                                                <TextBlock Classes="navTitle"
+                                                           VerticalAlignment="Center"
+                                                           Text="{Binding Title}" />
+                                                <TextBlock Grid.Column="1" Classes="caption"
+                                                           VerticalAlignment="Center"
+                                                           Text="{Binding Shortcut}" />
+                                            </Grid>
                                         </Grid>
                                     </Button>
                                 </StackPanel>

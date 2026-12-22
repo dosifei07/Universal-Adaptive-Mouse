@@ -102,6 +102,18 @@ public sealed class AnalysisViewModel : PageViewModelBase
     public IReadOnlyList<SpeedEstimateViewModel> GameSpeeds => _gameSpeeds;
 
     /// <summary>
+    /// Says whether the speed bands were fitted from the player's own trials
+    /// or whether the global defaults are in use and why.
+    /// </summary>
+    public string SpeedBandNote => _result?.SpeedBands.Note ?? string.Empty;
+
+    public bool HasSpeedBandNote =>
+        HasData && _result is not null && _result.SpeedBands.Note.Length > 0;
+
+    public bool SpeedBandsAreCalibrated =>
+        _result?.SpeedBands.IsCalibrated ?? false;
+
+    /// <summary>
     /// Says which directions and speed bands are still below the confidence
     /// gate and how many more samples each one needs. Empty when every bucket
     /// has enough data.

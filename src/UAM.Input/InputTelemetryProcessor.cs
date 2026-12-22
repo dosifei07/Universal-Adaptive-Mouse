@@ -3,7 +3,9 @@ namespace UAM.Input;
 /// <summary>
 /// Derives velocity, smoothness, direction and movement-consistency telemetry
 /// from normalized samples. The processor never changes a sample and never
-/// reads or writes a player model.
+/// reads or writes a player model. Accumulating the counters as samples
+/// arrive lets an open-ended passive monitoring session keep one snapshot
+/// without retaining every sample in memory until it stops.
 /// </summary>
 public static class InputTelemetryProcessor
 {
@@ -13,88 +15,119 @@ public static class InputTelemetryProcessor
     {
         ArgumentNullException.ThrowIfNull(samples);
 
-        if (samples.Count == 0)
-        {
-            return InputTelemetrySnapshot.Empty with { Mode = mode };
-        }
-
-        var first = samples[0];
-        var last = samples[^1];
-        var duration = Math.Max(
-            0,
-            (last.TimestampUtc - first.TimestampUtc).TotalSeconds);
-
-        var path = 0.0;
-        var peakSpeed = 0.0;
-        var speedSum = 0.0;
-        var speedSamples = 0;
-        var unitX = 0.0;
-        var unitY = 0.0;
-        var directionChangeSum = 0.0;
-        var directionChangeSamples = 0;
-        var previousDirection = (double?)null;
+        var accumulator = new Accumulator(mode);
 
         foreach (var sample in samples)
         {
-            path += sample.DistancePixels;
-            peakSpeed = Math.Max(peakSpeed, sample.SpeedPixelsPerSecond);
+            accumulator.Add(sample);
+        }
+
+        return accumulator.Build();
+    }
+
+    internal sealed class Accumulator
+    {
+        private readonly InputOperatingMode _mode;
+        private NormalizedInputSample _first = null!;
+        private NormalizedInputSample _last = null!;
+        private bool _hasSamples;
+        private int _count;
+        private double _path;
+        private double _peakSpeed;
+        private double _speedSum;
+        private int _speedSamples;
+        private double _unitX;
+        private double _unitY;
+        private int _vectorCount;
+        private double _directionChangeSum;
+        private int _directionChangeSamples;
+        private double? _previousDirection;
+        private double _netX;
+        private double _netY;
+
+        public Accumulator(InputOperatingMode mode)
+        {
+            _mode = mode;
+        }
+
+        public void Add(NormalizedInputSample sample)
+        {
+            if (!_hasSamples)
+            {
+                _first = sample;
+                _hasSamples = true;
+            }
+
+            _last = sample;
+            _count++;
+            _path += sample.DistancePixels;
+            _netX += sample.DeltaXPixels;
+            _netY += sample.DeltaYPixels;
+            _peakSpeed = Math.Max(_peakSpeed, sample.SpeedPixelsPerSecond);
 
             if (sample.DeltaSeconds > 0)
             {
-                speedSum += sample.SpeedPixelsPerSecond;
-                speedSamples++;
+                _speedSum += sample.SpeedPixelsPerSecond;
+                _speedSamples++;
             }
 
             if (sample.DistancePixels > 0)
             {
                 var radians = sample.DirectionDegrees * Math.PI / 180;
-                unitX += Math.Cos(radians);
-                unitY += Math.Sin(radians);
+                _unitX += Math.Cos(radians);
+                _unitY += Math.Sin(radians);
+                _vectorCount++;
 
-                if (previousDirection is { } prior)
+                if (_previousDirection is { } prior)
                 {
-                    directionChangeSum += Math.Abs(
+                    _directionChangeSum += Math.Abs(
                         ShortestAngleDistance(prior, sample.DirectionDegrees));
-                    directionChangeSamples++;
+                    _directionChangeSamples++;
                 }
 
-                previousDirection = sample.DirectionDegrees;
+                _previousDirection = sample.DirectionDegrees;
             }
         }
 
-        var netX = samples.Sum(x => x.DeltaXPixels);
-        var netY = samples.Sum(x => x.DeltaYPixels);
-        var net = Math.Sqrt(netX * netX + netY * netY);
-
-        var vectorCount = samples.Count(x => x.DistancePixels > 0);
-        var consistency = vectorCount == 0
-            ? 0
-            : Math.Min(
-                1,
-                Math.Sqrt(unitX * unitX + unitY * unitY) / vectorCount);
-
-        var smoothness = directionChangeSamples == 0
-            ? (path > 0 ? 1 : 0)
-            : Math.Clamp(
-                1 - directionChangeSum / directionChangeSamples / 180,
-                0,
-                1);
-
-        return new InputTelemetrySnapshot
+        public InputTelemetrySnapshot Build()
         {
-            SampleCount = samples.Count,
-            DurationSeconds = duration,
-            TotalPathPixels = path,
-            NetDisplacementPixels = net,
-            MeanSpeedPixelsPerSecond =
-                speedSamples == 0 ? 0 : speedSum / speedSamples,
-            PeakSpeedPixelsPerSecond = peakSpeed,
-            PathEfficiency = path > 0 ? Math.Min(1, net / path) : 0,
-            DirectionConsistency = consistency,
-            Smoothness = smoothness,
-            DeviceId = last.DeviceId,
-            Mode = mode
-        };
+            if (_count == 0)
+            {
+                return InputTelemetrySnapshot.Empty with { Mode = _mode };
+            }
+
+            var duration = Math.Max(
+                0,
+                (_last.TimestampUtc - _first.TimestampUtc).TotalSeconds);
+            var net = Math.Sqrt(_netX * _netX + _netY * _netY);
+            var consistency = _vectorCount == 0
+                ? 0
+                : Math.Min(
+                    1,
+                    Math.Sqrt(_unitX * _unitX + _unitY * _unitY) / _vectorCount);
+            var smoothness = _directionChangeSamples == 0
+                ? (_path > 0 ? 1 : 0)
+                : Math.Clamp(
+                    1 - _directionChangeSum / _directionChangeSamples / 180,
+                    0,
+                    1);
+
+            return new InputTelemetrySnapshot
+            {
+                SampleCount = _count,
+                DurationSeconds = duration,
+                TotalPathPixels = _path,
+                NetDisplacementPixels = net,
+                MeanSpeedPixelsPerSecond =
+                    _speedSamples == 0 ? 0 : _speedSum / _speedSamples,
+                PeakSpeedPixelsPerSecond = _peakSpeed,
+                PathEfficiency = _path > 0 ? Math.Min(1, net / _path) : 0,
+                DirectionConsistency = consistency,
+                Smoothness = smoothness,
+                DeviceId = _last.DeviceId,
+                Mode = _mode
+            };
+        }
     }
 
     private static double ShortestAngleDistance(double from, double to)

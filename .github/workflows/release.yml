@@ -37,7 +37,7 @@ jobs:
       - name: Install packaging and smoke-test tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y dpkg-dev xvfb libx11-6 libice6 libsm6 \
+          sudo apt-get install -y dpkg-dev zip xvfb libx11-6 libice6 libsm6 \
             libfontconfig1 libxrandr2 libxi6 libgl1 libegl1 libxext6 libxrender1
 
       - name: Restore
@@ -86,6 +86,9 @@ jobs:
           dpkg-deb -x artifacts/uam_*_amd64.deb "$root"
           test -x "$root/opt/uam/UAM.Desktop"
           xvfb-run -a "$root/opt/uam/UAM.Desktop" --self-test
+          test -x "$root/usr/bin/uam-cli"
+          test -x "$root/opt/uam/cli/UAM.Cli"
+          "$root/opt/uam/cli/UAM.Cli" --version
 
       - name: Upload the artifacts
         uses: actions/upload-artifact@v7
@@ -93,6 +96,7 @@ jobs:
           name: uam-release-${{ github.event.inputs.tag || github.ref_name }}
           path: |
             artifacts/UAM-*-win-x64.exe
+            artifacts/UAM-Cli-*-win-x64.zip
             artifacts/uam_*_amd64.deb
             artifacts/SHA256SUMS.txt
             artifacts/SHA256SUMS.txt.asc
@@ -134,6 +138,19 @@ jobs:
             throw "The packaged Windows application self-test failed with exit code $($process.ExitCode)."
           }
 
+          $zip = Get-ChildItem -Path artifacts -Recurse -Filter 'UAM-Cli-*-win-x64.zip' |
+            Select-Object -First 1
+          if (-not $zip) {
+            throw 'The packaged Windows CLI archive was not found.'
+          }
+          $cliRoot = Join-Path $env:RUNNER_TEMP 'uam-cli-smoke'
+          Expand-Archive -Path $zip.FullName -DestinationPath $cliRoot -Force
+          $cli = Join-Path $cliRoot 'UAM.Cli.exe'
+          & $cli --version
+          if ($LASTEXITCODE -ne 0) {
+            throw "The packaged Windows CLI failed with exit code $LASTEXITCODE."
+          }
+
   publish:
     name: publish
     needs: [package, smoke-windows]
@@ -154,6 +171,7 @@ jobs:
           generate_release_notes: true
           files: |
             artifacts/UAM-*-win-x64.exe
+            artifacts/UAM-Cli-*-win-x64.zip
             artifacts/uam_*_amd64.deb
             artifacts/SHA256SUMS.txt
             artifacts/SHA256SUMS.txt.asc

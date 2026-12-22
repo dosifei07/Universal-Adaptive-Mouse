@@ -126,7 +126,7 @@
             <TextBlock Text="{Binding StatusMessage}" Classes="success"
                        IsVisible="{Binding HasStatusMessage}" TextWrapping="Wrap" />
 
-            <TextBlock Text="{Binding ErrorMessage}" Classes="error"
+            <TextBlock x:Name="SettingsErrorText" Text="{Binding ErrorMessage}" Classes="error"
                        IsVisible="{Binding HasError}" TextWrapping="Wrap" />
         </StackPanel>
     </ScrollViewer>

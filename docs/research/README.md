@@ -1,8 +1,9 @@
 # v0.4 study operations
 
-The protocol lives in `v0.4-protocol.md` (revision 3, status **DRAFT**, not
-registered). This file documents the operational commands that support it; it
-does not restate or change any protocol rule.
+The protocol lives in `v0.4-protocol.md` (revision 4, status **REGISTERED**,
+tag `v0.4-registered`; the marker is `v0.4-registration.json`). This file
+documents the operational commands that support it; it does not restate or
+change any protocol rule. No registered study data has been collected yet.
 
 ## Provider authorization
 
@@ -77,7 +78,10 @@ With it, calibration rows dated before `registeredAtUtc` are excluded, the
 marker's SHA-256 and registration instant are recorded in the frozen inputs,
 and the protocol file beside the marker is re-hashed: any mismatch refuses the
 freeze (protocol 14.10 and 16.1). The example file is not picked up; create
-`v0.4-registration.json` only when registration actually happens.
+`v0.4-registration.json` only when registration actually happens. The
+committed marker records the revision 4 registration; any later change goes
+through the section 16 amendment log and needs a new marker version and
+timestamp (protocol 16.1).
 
 ## Frozen and pilot gains
 

@@ -52,6 +52,10 @@ public sealed class GameFeedbackViewModel : PageViewModelBase
     private readonly IGameFeedbackService? _gameFeedback;
     private readonly IGameFeedbackModule? _gameFeedbackModule;
     private readonly IExperimentalModeService? _experimentalMode;
+    private readonly IForegroundApplicationDetector? _foregroundDetector;
+    private readonly HashSet<string> _confirmedDetectionKeys =
+        new(StringComparer.Ordinal);
+    private string _gameDetectionMessage = string.Empty;
 
     private bool _isGameFeedbackCalibrating;
     private GameFeedbackCalibrationSession? _gameFeedbackCalibration;
@@ -62,7 +66,8 @@ public sealed class GameFeedbackViewModel : PageViewModelBase
 
     public GameFeedbackViewModel(
         TransformationCoordinator coordinator,
-        IExperimentalModeService? experimentalMode = null)
+        IExperimentalModeService? experimentalMode = null,
+        IForegroundApplicationDetector? foregroundDetector = null)
         : base(PageKey.GameFeedback)
     {
         _coordinator = coordinator ?? throw new ArgumentNullException(nameof(coordinator));
@@ -70,7 +75,14 @@ public sealed class GameFeedbackViewModel : PageViewModelBase
         _gameFeedback = _coordinator.GameFeedbackService;
         _gameFeedbackModule = _coordinator.GameFeedbackModule;
         _experimentalMode = experimentalMode;
+        _foregroundDetector = foregroundDetector;
 
+        DetectGameCommand = new RelayCommand(DetectGame);
+        ConfirmDetectedGameCommand = new RelayCommand(
+            ConfirmDetectedGame,
+            () => IsGameDetectionConfirmationPending &&
+                  !string.IsNullOrWhiteSpace(_settings.GameId) &&
+                  !string.IsNullOrWhiteSpace(_settings.ProcessName));
         StartGameFeedbackCalibrationCommand = new AsyncRelayCommand(
             () => StartGameFeedbackCalibrationAsync(),
             () => CanStartGameFeedbackCalibration);
@@ -93,6 +105,10 @@ public sealed class GameFeedbackViewModel : PageViewModelBase
         _coordinator.Changed += OnCoordinatorChanged;
         _coordinator.PropertyChanged += OnCoordinatorPropertyChanged;
     }
+
+    public RelayCommand DetectGameCommand { get; }
+
+    public RelayCommand ConfirmDetectedGameCommand { get; }
 
     public AsyncRelayCommand StartGameFeedbackCalibrationCommand { get; }
 
@@ -175,6 +191,140 @@ public sealed class GameFeedbackViewModel : PageViewModelBase
     public bool CanChangeGameFeedbackOptIn =>
         !_coordinator.IsTransforming && !IsGameFeedbackCalibrating;
 
+    // ---- Automatic game detection ----
+
+    public bool CanDetectGame => _foregroundDetector is not null;
+
+    public string GameDetectionHint => _foregroundDetector?.Description ??
+        "Foreground application detection is not configured in this build; " +
+        "enter the game id and process name by hand.";
+
+    public string GameDetectionMessage
+    {
+        get => _gameDetectionMessage;
+        private set
+        {
+            if (SetProperty(ref _gameDetectionMessage, value))
+            {
+                OnPropertyChanged(nameof(HasGameDetectionMessage));
+            }
+        }
+    }
+
+    public bool HasGameDetectionMessage => _gameDetectionMessage.Length > 0;
+
+    public bool IsGameDetectionConfirmationPending =>
+        _settings.IsDetectionPendingConfirmation;
+
+    /// <summary>
+    /// Reads the foreground application and fills the game id and process name
+    /// with a guess. The guess stays unconfirmed until the user accepts or
+    /// corrects it, so a wrong guess never starts the first calibration
+    /// session on its own.
+    /// </summary>
+    public void DetectGame()
+    {
+        var result = GameDetectionService.Detect(_foregroundDetector);
+
+        if (!result.Found || result.Application is not { } application ||
+            result.SuggestedGameId is not { } suggested)
+        {
+            GameDetectionMessage = result.FailureReason ??
+                "No foreground application was reported. Open the game, then " +
+                "try again, or enter the values by hand.";
+            return;
+        }
+
+        var process = !string.IsNullOrWhiteSpace(application.ProcessName)
+            ? application.ProcessName!.Trim()
+            : application.AppId?.Trim() ?? string.Empty;
+
+        _settings.DetectedApplication = application.Summary;
+        _settings.DetectedGameId = suggested;
+        _settings.IsDetectionPendingConfirmation = true;
+
+        GameFeedbackGameId = suggested;
+        GameFeedbackProcessName = process;
+        RefreshDetectionConfirmation();
+        OnPropertyChanged(nameof(DetectedApplicationText));
+        OnPropertyChanged(nameof(IsGameDetectionConfirmationPending));
+
+        GameDetectionMessage = result.IsKnownGame
+            ? $"Detected {application.Summary}. Suggested game id '{suggested}' " +
+              $"and process name '{process}'. Check or correct the values, then " +
+              "confirm them before the first calibration session."
+            : $"Detected {application.Summary}, which is not in the known game " +
+              $"table, so '{suggested}' is a guess derived from its name. " +
+              "Check or correct the values, then confirm them before the first " +
+              "calibration session.";
+
+        ConfirmDetectedGameCommand.RaiseCanExecuteChanged();
+        RaiseGameFeedbackCanExecute();
+    }
+
+    /// <summary>
+    /// Accepts the currently shown game id and process name for the detected
+    /// foreground application. The confirmation is kept for this run only.
+    /// </summary>
+    public void ConfirmDetectedGame()
+    {
+        var gameId = _settings.GameId.Trim();
+        var process = _settings.ProcessName.Trim();
+
+        if (gameId.Length == 0 || process.Length == 0)
+        {
+            GameDetectionMessage =
+                "Enter both a game id and a game process name before confirming " +
+                "the detected game.";
+            return;
+        }
+
+        _confirmedDetectionKeys.Add(DetectionKey(gameId, process));
+        _settings.IsDetectionPendingConfirmation = false;
+        GameDetectionMessage =
+            $"Confirmed game id '{gameId}' with process name '{process}'. " +
+            $"Foreground detection recorded: {_settings.DetectedApplication ?? "none"}. " +
+            "It will not ask again for this game in this run.";
+
+        OnPropertyChanged(nameof(IsGameDetectionConfirmationPending));
+        ConfirmDetectedGameCommand.RaiseCanExecuteChanged();
+        RaiseGameFeedbackCanExecute();
+    }
+
+    public string DetectedApplicationText => _settings.DetectedApplication is { } application
+        ? $"Last detected foreground application: {application}"
+            + (_settings.DetectedGameId is { Length: > 0 } guess
+                ? $" (suggested game id: {guess})"
+                : string.Empty)
+        : "No foreground game has been detected yet.";
+
+    private static string DetectionKey(string gameId, string processName) =>
+        gameId.Trim().ToLowerInvariant() + "\u001f" +
+        processName.Trim().ToLowerInvariant();
+
+    /// <summary>
+    /// After detection, changing the game id or process name puts the guess
+    /// back into the "needs confirmation" state unless the exact pair was
+    /// already confirmed in this run.
+    /// </summary>
+    private void RefreshDetectionConfirmation()
+    {
+        if (_settings.DetectedApplication is null)
+        {
+            return;
+        }
+
+        var confirmed = _confirmedDetectionKeys.Contains(
+            DetectionKey(_settings.GameId, _settings.ProcessName));
+
+        if (_settings.IsDetectionPendingConfirmation == confirmed)
+        {
+            _settings.IsDetectionPendingConfirmation = !confirmed;
+            OnPropertyChanged(nameof(IsGameDetectionConfirmationPending));
+            ConfirmDetectedGameCommand.RaiseCanExecuteChanged();
+        }
+    }
+
     public string GameFeedbackGameId
     {
         get => _settings.GameId;
@@ -187,6 +337,7 @@ public sealed class GameFeedbackViewModel : PageViewModelBase
 
             _settings.GameId = value ?? string.Empty;
             OnPropertyChanged();
+            RefreshDetectionConfirmation();
             RaiseGameFeedbackCanExecute();
         }
     }
@@ -208,6 +359,7 @@ public sealed class GameFeedbackViewModel : PageViewModelBase
             _settings.ProcessName = value ?? string.Empty;
             OnPropertyChanged();
             OnPropertyChanged(nameof(GameFeedbackSourceText));
+            RefreshDetectionConfirmation();
             RaiseGameFeedbackCanExecute();
         }
     }
@@ -266,6 +418,7 @@ public sealed class GameFeedbackViewModel : PageViewModelBase
         IsGameFeedbackModuleSupported &&
         !_coordinator.IsTransforming &&
         !IsGameFeedbackCalibrating &&
+        !_settings.IsDetectionPendingConfirmation &&
         !string.IsNullOrWhiteSpace(_settings.GameId) &&
         _gameFeedbackModule?.GetSourceInfo(_settings.BuildRequest())
             .IsAvailable == true &&
@@ -357,8 +510,10 @@ public sealed class GameFeedbackViewModel : PageViewModelBase
             }
             catch (Exception exception) when (
                 exception is IOException or InvalidOperationException or
-                UnauthorizedAccessException)
+                UnauthorizedAccessException or System.Text.Json.JsonException)
             {
+                // A corrupt settings file keeps the feature off and is
+                // reported here instead of crashing the page.
                 ErrorMessage = exception.Message;
             }
         }
@@ -412,10 +567,21 @@ public sealed class GameFeedbackViewModel : PageViewModelBase
 
         if (!CanStartGameFeedbackCalibration || _gameFeedbackModule is null)
         {
-            ReportGameFeedbackFailure(
-                "Enter a game profile name, choose a game process name for " +
-                "per-process capture or accept the system audio warning, " +
-                "and make sure the feature is on before starting calibration.");
+            if (_settings.IsDetectionPendingConfirmation)
+            {
+                ReportGameFeedbackFailure(
+                    "The detected game id and process name are not confirmed " +
+                    "yet. Check or correct them, then confirm the detected " +
+                    "game before starting the first calibration session.");
+            }
+            else
+            {
+                ReportGameFeedbackFailure(
+                    "Enter a game profile name, choose a game process name for " +
+                    "per-process capture or accept the system audio warning, " +
+                    "and make sure the feature is on before starting calibration.");
+            }
+
             return;
         }
 
@@ -682,6 +848,9 @@ public sealed class GameFeedbackViewModel : PageViewModelBase
         OnPropertyChanged(nameof(GameFeedbackCaptureStatusText));
         OnPropertyChanged(nameof(IsExperimentalModeEnabled));
         OnPropertyChanged(nameof(ShowsExperimentalGate));
+        OnPropertyChanged(nameof(DetectedApplicationText));
+        OnPropertyChanged(nameof(IsGameDetectionConfirmationPending));
+        ConfirmDetectedGameCommand.RaiseCanExecuteChanged();
         StartGameFeedbackCalibrationCommand.RaiseCanExecuteChanged();
         StopGameFeedbackCalibrationCommand.RaiseCanExecuteChanged();
         LabelGameFeedbackHitPullsCommand.RaiseCanExecuteChanged();

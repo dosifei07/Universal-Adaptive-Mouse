@@ -105,6 +105,7 @@ public sealed class InputViewModel : PageViewModelBase
     private readonly IForegroundApplicationDetector? _foregroundDetector;
     private readonly IRunningApplicationCatalog? _runningApplications;
     private readonly TransformationBoundaryPreferences _boundaryPreferences;
+    private readonly PassiveMonitoringCoordinator _passive;
     private string _boundaryDetectionMessage = string.Empty;
     private string _boundarySearchText = string.Empty;
     private IReadOnlyList<string> _runningProcessNames = [];
@@ -130,7 +131,8 @@ public sealed class InputViewModel : PageViewModelBase
         IHostActivityGuard? activityGuard = null,
         IForegroundApplicationDetector? foregroundDetector = null,
         IRunningApplicationCatalog? runningApplications = null,
-        TransformationBoundaryPreferences? boundaryPreferences = null)
+        TransformationBoundaryPreferences? boundaryPreferences = null,
+        IPassiveMouseSourceFactory? passiveSourceFactory = null)
         : base(PageKey.Input)
     {
         _coordinator = coordinator ?? throw new ArgumentNullException(nameof(coordinator));
@@ -141,6 +143,14 @@ public sealed class InputViewModel : PageViewModelBase
         _runningApplications = runningApplications;
         _boundaryPreferences =
             boundaryPreferences ?? TransformationBoundaryPreferences.CreateInMemory();
+        _passive = new PassiveMonitoringCoordinator(passiveSourceFactory);
+
+        StartPassiveMonitoringCommand = new AsyncRelayCommand(
+            () => StartPassiveMonitoringAsync(),
+            () => !IsBusy && CanStartPassiveMonitoring);
+        StopPassiveMonitoringCommand = new AsyncRelayCommand(
+            () => StopPassiveMonitoringAsync(),
+            () => !IsBusy && CanStopPassiveMonitoring);
 
         StartTransformationCommand = new AsyncRelayCommand(
             () => StartTransformationAsync(),
@@ -177,8 +187,8 @@ public sealed class InputViewModel : PageViewModelBase
             "Passive monitoring",
             InputOperatingMode.PassiveMonitoring,
             "Recommended first step. Record movement telemetry without " +
-            "altering mouse behavior. This build has no separate capture " +
-            "switch: rows come from a Lab session or an import.");
+            "altering mouse behavior. The read-only source runs only while " +
+            "you start it in the passive monitoring card below.");
 
         var calibration = DescribeMode(
             "Controlled calibration",
@@ -221,6 +231,94 @@ public sealed class InputViewModel : PageViewModelBase
     public AsyncRelayCommand ResumeTransformationCommand { get; }
 
     public AsyncRelayCommand LoadApprovedProfileCommand { get; }
+
+    // ---- Passive monitoring (item 4): read-only platform source ----
+
+    public AsyncRelayCommand StartPassiveMonitoringCommand { get; }
+
+    public AsyncRelayCommand StopPassiveMonitoringCommand { get; }
+
+    public bool IsPassiveMonitoringAvailable => _passive.IsAvailable;
+
+    public string PassivePlatformDetail => _passive.PlatformDetail;
+
+    public string PassiveNotice =>
+        "Read-only monitoring: movement is observed and passed through " +
+        "untouched. It uses no Experimental Mode, application boundary or " +
+        "transformation, and nothing is written to the database.";
+
+    public bool IsPassiveMonitoring => _passive.IsMonitoring;
+
+    public bool CanStartPassiveMonitoring =>
+        _passive.IsAvailable &&
+        !_passive.IsMonitoring &&
+        !IsTransforming &&
+        !_coordinator.FeedbackCapture.IsCalibrating;
+
+    public bool CanStopPassiveMonitoring => _passive.IsMonitoring;
+
+    public string PassiveStatusText => IsPassiveMonitoring
+        ? $"Monitoring - {_passive.SampleCountText}"
+        : "Not monitoring";
+
+    public string PassiveSampleCountText => _passive.SampleCountText;
+
+    public string PassiveTelemetryText => _passive.TelemetryText;
+
+    public string PassiveErrorMessage => _passive.LastError ?? string.Empty;
+
+    public bool HasPassiveErrorMessage =>
+        !string.IsNullOrWhiteSpace(_passive.LastError);
+
+    public async Task StartPassiveMonitoringAsync()
+    {
+        if (_passive.IsMonitoring)
+        {
+            return;
+        }
+
+        if (!CanStartPassiveMonitoring)
+        {
+            RefreshPassiveMonitoringState();
+            return;
+        }
+
+        await _passive.StartAsync();
+        RefreshPassiveMonitoringState();
+        RefreshInputModeStatus();
+    }
+
+    public async Task StopPassiveMonitoringAsync()
+    {
+        if (!_passive.IsMonitoring)
+        {
+            return;
+        }
+
+        await _passive.StopAsync();
+        RefreshPassiveMonitoringState();
+        RefreshInputModeStatus();
+    }
+
+    /// <summary>
+    /// Re-reads the passive session state. Like the transformation counters,
+    /// the view polls this on a timer while the page is open.
+    /// </summary>
+    public void RefreshPassiveMonitoringState()
+    {
+        OnPropertyChanged(nameof(IsPassiveMonitoring));
+        OnPropertyChanged(nameof(CanStartPassiveMonitoring));
+        OnPropertyChanged(nameof(CanStopPassiveMonitoring));
+        OnPropertyChanged(nameof(PassiveStatusText));
+        OnPropertyChanged(nameof(PassiveSampleCountText));
+        OnPropertyChanged(nameof(PassiveTelemetryText));
+        OnPropertyChanged(nameof(PassiveErrorMessage));
+        OnPropertyChanged(nameof(HasPassiveErrorMessage));
+        OnPropertyChanged(nameof(IsPassiveMonitoringAvailable));
+        OnPropertyChanged(nameof(PassivePlatformDetail));
+        StartPassiveMonitoringCommand.RaiseCanExecuteChanged();
+        StopPassiveMonitoringCommand.RaiseCanExecuteChanged();
+    }
 
     public RelayCommand OpenLabCommand { get; }
 
@@ -301,10 +399,12 @@ public sealed class InputViewModel : PageViewModelBase
 
     public bool CanResumeTransformation => _coordinator.CanResumeTransformation;
 
-    public string TransformationBlockedReason => _coordinator.TransformationBlockedReason;
+    public string TransformationBlockedReason => IsPassiveMonitoring
+        ? "Passive monitoring is running. Stop it before starting input transformation."
+        : _coordinator.TransformationBlockedReason;
 
     public bool HasTransformationBlockedReason =>
-        _coordinator.HasTransformationBlockedReason;
+        IsPassiveMonitoring || _coordinator.HasTransformationBlockedReason;
 
     public string TransformationCountersText => _coordinator.TransformationCountersText;
 
@@ -322,6 +422,7 @@ public sealed class InputViewModel : PageViewModelBase
     /// </summary>
     public bool CanStartTransformation =>
         !IsTransforming &&
+        !IsPassiveMonitoring &&
         _coordinator.HasTransformationService &&
         !string.IsNullOrWhiteSpace(TransformationBoundary) &&
         !HasTransformationBlockedReason &&
@@ -604,7 +705,7 @@ public sealed class InputViewModel : PageViewModelBase
             }
             catch (Exception exception) when (
                 exception is IOException or InvalidOperationException or
-                UnauthorizedAccessException)
+                UnauthorizedAccessException or System.Text.Json.JsonException)
             {
                 // A broken settings file must not crash the page. It stays
                 // disabled and the failure is reported.
@@ -666,11 +767,21 @@ public sealed class InputViewModel : PageViewModelBase
 
         SetModeStatus(
             InputOperatingMode.PassiveMonitoring,
-            isStudy ? "Recording" : "Manual capture only",
-            isStudy
-                ? $"The Lab session '{studyOwner}' is recording observations."
-                : "No capture is running. This build has no separate " +
-                  "monitoring switch: rows come from a UAM Lab session or an import.");
+            IsPassiveMonitoring
+                ? "Recording (read-only)"
+                : isStudy
+                    ? "Recording"
+                    : _passive.IsAvailable
+                        ? "Ready"
+                        : "Not available on this host",
+            IsPassiveMonitoring
+                ? $"Passive monitoring is running: {_passive.SampleCountText}. " +
+                  "Movement is passed through untouched."
+                : isStudy
+                    ? $"The Lab session '{studyOwner}' is recording observations."
+                    : _passive.IsAvailable
+                        ? "Start passive monitoring in the card below."
+                        : _passive.PlatformDetail);
 
         SetModeStatus(
             InputOperatingMode.ControlledCalibration,
@@ -1041,6 +1152,7 @@ public sealed class InputViewModel : PageViewModelBase
     /// </summary>
     public void RefreshTransformationState()
     {
+        RefreshPassiveMonitoringState();
         RefreshInputModeStatus();
         _coordinator.Refresh();
         OnTransformationChanged();
@@ -1104,6 +1216,8 @@ public sealed class InputViewModel : PageViewModelBase
     private void RaiseTransformationCanExecute()
     {
         OnPropertyChanged(nameof(CanStartTransformation));
+        OnPropertyChanged(nameof(CanStartPassiveMonitoring));
+        OnPropertyChanged(nameof(CanStopPassiveMonitoring));
         OnPropertyChanged(nameof(CanPanicTransformation));
         OnPropertyChanged(nameof(CanResumeTransformation));
         OnPropertyChanged(nameof(IsTransformationAvailable));

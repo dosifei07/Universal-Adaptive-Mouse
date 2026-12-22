@@ -592,6 +592,232 @@ public sealed class CrosshairTests : IDisposable
         Assert.Contains("not configured", unconfigured.OverlayErrorMessage, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void OverlayPlacementSavesAndReloadsWithTheCrosshairPreferences()
+    {
+        var databasePath = Path.Combine(_folder, "uam.db");
+        var preferences = CrosshairPreferences.ForDatabase(databasePath);
+
+        Assert.Equal(CrosshairOverlayPlacement.Default, preferences.OverlayPlacement);
+
+        preferences.SaveOverlayPlacement(new CrosshairOverlayPlacement
+        {
+            Mode = CrosshairOverlayMode.FollowCursor,
+            MonitorIndex = 2
+        });
+
+        var reloaded = CrosshairPreferences.ForDatabase(databasePath);
+
+        Assert.Equal(CrosshairOverlayMode.FollowCursor, reloaded.OverlayPlacement.Mode);
+        Assert.Equal(2, reloaded.OverlayPlacement.MonitorIndex);
+        Assert.Equal(CrosshairSettings.Default, reloaded.Current);
+    }
+
+    [Fact]
+    public void OlderPreferencesFileWithoutPlacementUsesTheCentredPrimaryDefault()
+    {
+        var databasePath = Path.Combine(_folder, "uam.db");
+        File.WriteAllText(
+            Path.Combine(_folder, CrosshairPreferences.FileName),
+            """
+            {
+              "current": { "shape": "Dot", "color": "#00FF00", "gap": 6 },
+              "presets": []
+            }
+            """);
+
+        var preferences = CrosshairPreferences.ForDatabase(databasePath);
+
+        Assert.Equal(CrosshairShape.Dot, preferences.Current.Shape);
+        Assert.Equal(CrosshairOverlayPlacement.Default, preferences.OverlayPlacement);
+    }
+
+    [Fact]
+    public void PlacementNormalizesUnknownValuesAndNegativeMonitors()
+    {
+        var normalized = new CrosshairOverlayPlacement
+        {
+            Mode = (CrosshairOverlayMode)99,
+            MonitorIndex = -3
+        }.Normalize();
+
+        Assert.Equal(CrosshairOverlayMode.Center, normalized.Mode);
+        Assert.Null(normalized.MonitorIndex);
+    }
+
+    [Fact]
+    public void ViewModelListsMonitorsAndSavesPlacementChanges()
+    {
+        var databasePath = Path.Combine(_folder, "uam.db");
+        var preferences = CrosshairPreferences.ForDatabase(databasePath);
+        var overlay = new FakeOverlay
+        {
+            Monitors =
+            [
+                new CrosshairMonitorInfo(0, "Monitor 1 (primary) - 1920x1080", true),
+                new CrosshairMonitorInfo(1, "Monitor 2 - 2560x1440", false)
+            ]
+        };
+        var viewModel = new CrosshairViewModel(preferences, overlay: overlay);
+
+        viewModel.RefreshOverlayMonitors();
+
+        Assert.Equal(2, viewModel.OverlayMonitors.Count);
+        Assert.Equal(0, viewModel.SelectedOverlayMonitor!.Index);
+        Assert.Equal(CrosshairOverlayMode.Center, viewModel.SelectedOverlayModeOption.Value);
+        Assert.Contains("centre", viewModel.OverlayPlacementText, StringComparison.OrdinalIgnoreCase);
+
+        viewModel.SelectedOverlayMonitor = viewModel.OverlayMonitors[1];
+        viewModel.SelectedOverlayModeOption = viewModel.OverlayModeOptions.Single(x =>
+            x.Value == CrosshairOverlayMode.FollowCursor);
+
+        Assert.Equal(CrosshairOverlayMode.FollowCursor, preferences.OverlayPlacement.Mode);
+        Assert.Equal(1, preferences.OverlayPlacement.MonitorIndex);
+        Assert.Contains("Monitor 2", viewModel.OverlayPlacementText);
+        Assert.Contains("follows", viewModel.OverlayPlacementText, StringComparison.OrdinalIgnoreCase);
+
+        // The saved placement survives a reload and a monitor refresh.
+        var reloaded = CrosshairPreferences.ForDatabase(databasePath);
+        var second = new CrosshairViewModel(reloaded, overlay: overlay);
+        second.RefreshOverlayMonitors();
+
+        Assert.Equal(CrosshairOverlayMode.FollowCursor, second.SelectedOverlayModeOption.Value);
+        Assert.Equal(1, second.SelectedOverlayMonitor!.Index);
+    }
+
+    [Fact]
+    public void ViewModelFallsBackToThePrimaryMonitorWhenTheSavedMonitorIsGone()
+    {
+        var preferences = CrosshairPreferences.CreateInMemory();
+        preferences.SaveOverlayPlacement(new CrosshairOverlayPlacement
+        {
+            Mode = CrosshairOverlayMode.Center,
+            MonitorIndex = 5
+        });
+        var overlay = new FakeOverlay
+        {
+            Monitors =
+            [
+                new CrosshairMonitorInfo(0, "Monitor 1 (primary) - 1920x1080", true),
+                new CrosshairMonitorInfo(1, "Monitor 2 - 1280x720", false)
+            ]
+        };
+        var viewModel = new CrosshairViewModel(preferences, overlay: overlay);
+
+        viewModel.RefreshOverlayMonitors();
+
+        Assert.True(viewModel.SelectedOverlayMonitor!.IsPrimary);
+        Assert.Equal(0, viewModel.SelectedOverlayMonitor.Index);
+        Assert.Equal(5, preferences.OverlayPlacement.MonitorIndex);
+    }
+
+    [Fact]
+    public void ViewModelWithoutMonitorListOffersThePrimaryMonitorOnly()
+    {
+        var viewModel = new CrosshairViewModel(
+            CrosshairPreferences.CreateInMemory(),
+            overlay: new FakeOverlay());
+
+        viewModel.RefreshOverlayMonitors();
+
+        var monitor = Assert.Single(viewModel.OverlayMonitors);
+        Assert.Null(monitor.Index);
+        Assert.True(monitor.IsPrimary);
+    }
+
+    [Fact]
+    public void ViewModelShowsFollowCursorOnTheChosenMonitorAndUpdatesWhileVisible()
+    {
+        var preferences = CrosshairPreferences.CreateInMemory();
+        var overlay = new FakeOverlay
+        {
+            Monitors =
+            [
+                new CrosshairMonitorInfo(0, "Monitor 1 (primary) - 1920x1080", true),
+                new CrosshairMonitorInfo(1, "Monitor 2 - 2560x1440", false)
+            ],
+            PlacementNote = "Saved monitor 9 is not connected."
+        };
+        var viewModel = new CrosshairViewModel(preferences, overlay: overlay);
+        viewModel.RefreshOverlayMonitors();
+        viewModel.SelectedOverlayMonitor = viewModel.OverlayMonitors[1];
+        viewModel.SelectedOverlayModeOption = viewModel.OverlayModeOptions.Single(x =>
+            x.Value == CrosshairOverlayMode.FollowCursor);
+
+        viewModel.ToggleOverlay();
+
+        Assert.True(viewModel.IsOverlayVisible);
+        Assert.Equal(CrosshairOverlayMode.FollowCursor, overlay.LastPlacement!.Mode);
+        Assert.Equal(1, overlay.LastPlacement.MonitorIndex);
+        Assert.Contains("Monitor 2", viewModel.OverlayStatusMessage);
+        Assert.Contains("follows the pointer", viewModel.OverlayStatusMessage);
+        Assert.Contains("Saved monitor 9 is not connected.", viewModel.OverlayStatusMessage);
+
+        viewModel.SelectedOverlayMonitor = viewModel.OverlayMonitors[0];
+        viewModel.SelectedOverlayModeOption = viewModel.OverlayModeOptions.Single(x =>
+            x.Value == CrosshairOverlayMode.Center);
+
+        Assert.Equal(2, overlay.Updates);
+        Assert.Equal(CrosshairOverlayMode.Center, overlay.LastPlacement!.Mode);
+        Assert.Equal(0, overlay.LastPlacement.MonitorIndex);
+
+        viewModel.ToggleOverlay();
+
+        Assert.False(viewModel.IsOverlayVisible);
+    }
+
+    [AvaloniaFact]
+    public void CrosshairPageExposesOverlayModeAndMonitorPickers()
+    {
+        var viewModel = new CrosshairViewModel(
+            CrosshairPreferences.CreateInMemory(),
+            overlay: new FakeOverlay
+            {
+                Monitors =
+                [
+                    new CrosshairMonitorInfo(0, "Monitor 1 (primary) - 1920x1080", true),
+                    new CrosshairMonitorInfo(1, "Monitor 2 - 1280x720", false)
+                ]
+            });
+        viewModel.RefreshOverlayMonitors();
+
+        var view = new CrosshairView { DataContext = viewModel };
+        var window = new Window
+        {
+            Width = 900,
+            Height = 1400,
+            Content = view
+        };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            var combos = view.GetVisualDescendants()
+                .OfType<ComboBox>()
+                .ToList();
+            var mode = combos.Single(x =>
+                AutomationProperties.GetName(x) == "Crosshair overlay mode");
+            var monitor = combos.Single(x =>
+                AutomationProperties.GetName(x) == "Crosshair overlay monitor");
+
+            Assert.Equal(2, mode.ItemCount);
+            Assert.Equal(2, monitor.ItemCount);
+
+            mode.SelectedIndex = 1;
+            monitor.SelectedIndex = 1;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(CrosshairOverlayMode.FollowCursor, viewModel.OverlayPlacement.Mode);
+            Assert.Equal(1, viewModel.OverlayPlacement.MonitorIndex);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     [AvaloniaFact]
     public void CrosshairPageSlidersBindToTheSameValuesAsTheNumberBoxes()
     {
@@ -667,9 +893,17 @@ public sealed class CrosshairTests : IDisposable
 
         public string? ShowError { get; init; }
 
+        public IReadOnlyList<CrosshairMonitorInfo> Monitors { get; init; } = [];
+
+        public string? PlacementNote { get; init; }
+
         public bool IsVisible { get; private set; }
 
         public CrosshairSettings? LastSettings { get; private set; }
+
+        public CrosshairOverlayPlacement? LastPlacement { get; private set; }
+
+        public int Updates { get; private set; }
 
         public string? LastError { get; private set; }
 
@@ -679,7 +913,10 @@ public sealed class CrosshairTests : IDisposable
 
         public string? UnsupportedReason => Reason;
 
-        public bool TryShow(CrosshairSettings settings, out string? error)
+        public bool TryShow(
+            CrosshairSettings settings,
+            CrosshairOverlayPlacement placement,
+            out string? error)
         {
             if (!Supported)
             {
@@ -696,15 +933,20 @@ public sealed class CrosshairTests : IDisposable
             }
 
             LastSettings = settings;
+            LastPlacement = placement;
             IsVisible = true;
             LastError = null;
             error = null;
             return true;
         }
 
-        public void Update(CrosshairSettings settings)
+        public void Update(
+            CrosshairSettings settings,
+            CrosshairOverlayPlacement placement)
         {
             LastSettings = settings;
+            LastPlacement = placement;
+            Updates++;
         }
 
         public void Hide()

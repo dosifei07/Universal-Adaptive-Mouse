@@ -129,6 +129,68 @@ public sealed class InputSessionRunner
     }
 
     /// <summary>
+    /// Runs a passive monitoring session until the source ends or the
+    /// cancellation token is cancelled. It never transforms anything: every
+    /// normalized sample is marked with PassiveMonitoring mode and forwarded
+    /// to the sink unchanged. Stopping is the normal end of a monitoring
+    /// session, so the aggregate telemetry is still summarized and returned
+    /// after cancellation instead of throwing it away.
+    /// </summary>
+    public async Task<InputTelemetrySnapshot> RunPassiveAsync(
+        IMouseInputSource source,
+        IInputObservationSink sink,
+        InputSessionOptions options,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(sink);
+        ArgumentNullException.ThrowIfNull(options);
+
+        if (options.Mode.Mode != InputOperatingMode.PassiveMonitoring)
+        {
+            throw new ArgumentException(
+                "RunPassiveAsync only accepts the PassiveMonitoring mode.",
+                nameof(options));
+        }
+
+        var evaluation = InputModePolicy.Evaluate(options.Mode);
+
+        if (!evaluation.IsAllowed)
+        {
+            throw new InputModeRefusedException(evaluation);
+        }
+
+        var normalizer = new InputNormalizer(options.Normalization);
+        var accumulator = new InputTelemetryProcessor.Accumulator(
+            InputOperatingMode.PassiveMonitoring);
+
+        try
+        {
+            await foreach (var raw in source.ReadAsync(cancellationToken))
+            {
+                var normalized = normalizer.Normalize(
+                    raw,
+                    InputOperatingMode.PassiveMonitoring);
+                accumulator.Add(normalized);
+                await sink.OnObservationAsync(normalized, cancellationToken);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The user stopped monitoring; summarize what was recorded.
+        }
+
+        var telemetry = accumulator.Build();
+
+        if (options.EmitTelemetry)
+        {
+            await sink.OnTelemetryAsync(telemetry, CancellationToken.None);
+        }
+
+        return telemetry;
+    }
+
+    /// <summary>
     /// Runs an explicitly activated transformation. A caller must supply both
     /// the policy configuration and a transformer; the method refuses every
     /// mode that is not a permitted transformation. It returns the proposed

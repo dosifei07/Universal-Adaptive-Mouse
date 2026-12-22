@@ -12,7 +12,7 @@
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
                     <TextBlock Classes="warning" TextWrapping="Wrap" VerticalAlignment="Center"
                                Text="{Binding ExperimentalGateMessage}" />
-                    <Button Grid.Column="1" Content="Open Settings" Classes="ghost"
+                    <Button Grid.Column="1" Content="Open Settings" Classes="ghost" AutomationProperties.Name="Open Settings to enable Experimental Mode"
                             VerticalAlignment="Center"
                             Command="{Binding OpenSettingsCommand}" />
                 </Grid>
@@ -56,6 +56,36 @@
                 </StackPanel>
             </Border>
 
+            <!-- Item 4: read-only platform source for passive monitoring. -->
+            <Border Classes="card" x:Name="PassiveMonitoringCard">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="Passive monitoring (read-only)" FontSize="17" FontWeight="SemiBold" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="{Binding PassivePlatformDetail}" />
+                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                               Text="{Binding PassiveNotice}" />
+                    <WrapPanel>
+                        <Button Content="Start passive monitoring" Classes="primary"
+                                AutomationProperties.Name="Start passive monitoring"
+                                Margin="0,0,8,0"
+                                Command="{Binding StartPassiveMonitoringCommand}"
+                                IsEnabled="{Binding CanStartPassiveMonitoring}" />
+                        <Button Content="Stop passive monitoring" Classes="ghost"
+                                AutomationProperties.Name="Stop passive monitoring"
+                                Command="{Binding StopPassiveMonitoringCommand}"
+                                IsEnabled="{Binding CanStopPassiveMonitoring}" />
+                    </WrapPanel>
+                    <TextBlock x:Name="PassiveStatusText" FontWeight="SemiBold"
+                               Text="{Binding PassiveStatusText}" />
+                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                               Text="{Binding PassiveTelemetryText}" />
+                    <TextBlock x:Name="PassiveErrorMessageText" Classes="error"
+                               TextWrapping="Wrap"
+                               IsVisible="{Binding HasPassiveErrorMessage}"
+                               Text="{Binding PassiveErrorMessage}" />
+                </StackPanel>
+            </Border>
+
             <Border Classes="card" x:Name="TransformationCard">
                 <StackPanel Spacing="10">
                     <TextBlock Text="Input transformation" FontSize="17" FontWeight="SemiBold" />
@@ -75,7 +105,7 @@
                                     AutomationProperties.Name="Use current foreground window"
                                     Command="{Binding UseCurrentWindowCommand}"
                                     IsEnabled="{Binding CanDetectForegroundWindow}" />
-                            <Button Content="Refresh running applications" Classes="ghost"
+                            <Button Content="Refresh running applications" Classes="ghost" AutomationProperties.Name="Refresh running applications"
                                     Margin="0,0,8,6"
                                     Command="{Binding RefreshRunningApplicationsCommand}"
                                     IsEnabled="{Binding HasRunningApplicationCatalog}" />
@@ -98,6 +128,7 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <Button Content="{Binding Name}" Classes="ghost"
+                                                AutomationProperties.Name="{Binding Name}"
                                                 Margin="0,0,8,6"
                                                 Command="{Binding UseCommand}" />
                                     </DataTemplate>
@@ -123,6 +154,7 @@
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
                                             <Button Content="{Binding Name}" Classes="ghost"
+                                                    AutomationProperties.Name="{Binding Name}"
                                                     Margin="0,0,8,6"
                                                     Command="{Binding UseCommand}" />
                                         </DataTemplate>
@@ -178,7 +210,7 @@
                                   PlaceholderText="Approved profile"
                                   ItemsSource="{Binding ApprovedProfiles}"
                                   SelectedItem="{Binding SelectedApprovedProfile, Mode=TwoWay}" />
-                        <Button Content="Load approved profile" Classes="ghost"
+                        <Button Content="Load approved profile" Classes="ghost" AutomationProperties.Name="Load approved profile gains"
                                 HorizontalAlignment="Left"
                                 Command="{Binding LoadApprovedProfileCommand}" />
                         <TextBlock Classes="caption" TextWrapping="Wrap"
@@ -197,7 +229,7 @@
                     <TextBlock Classes="warning" TextWrapping="Wrap"
                                IsVisible="{Binding HasGainNotice}"
                                Text="{Binding GainNoticeText}" />
-                    <CheckBox Content="Use these gains anyway"
+                    <CheckBox Content="Use these gains anyway" AutomationProperties.Name="Use these extreme gains for this run"
                               IsChecked="{Binding AllowExtremeGains}"
                               IsVisible="{Binding NeedsExtremeGainConfirmation}" />
 
@@ -215,20 +247,20 @@
                                Text="{Binding RunSummaryErrorMessage}" />
 
                     <WrapPanel>
-                        <Button Content="Start transformation" Classes="primary"
+                        <Button Content="Start transformation" Classes="primary" AutomationProperties.Name="Start input transformation"
                                 Margin="0,0,8,0"
                                 Command="{Binding StartTransformationCommand}" />
-                        <Button Content="Stop transformation" Classes="ghost"
+                        <Button Content="Stop transformation" Classes="ghost" AutomationProperties.Name="Stop input transformation"
                                 Margin="0,0,8,0"
                                 Command="{Binding StopTransformationCommand}" />
-                        <Button Content="Instant restore (1.0x)" Classes="ghost"
+                        <Button Content="Instant restore (1.0x)" Classes="ghost" AutomationProperties.Name="Instant restore gains to 1.0x"
                                 Margin="0,0,8,0"
                                 Command="{Binding PanicTransformationCommand}" />
-                        <Button Content="Resume gains" Classes="ghost"
+                        <Button Content="Resume gains" Classes="ghost" AutomationProperties.Name="Resume transformation gains"
                                 Command="{Binding ResumeTransformationCommand}" />
                     </WrapPanel>
 
-                    <TextBlock Classes="error" TextWrapping="Wrap"
+                    <TextBlock x:Name="TransformationErrorText" Classes="error" TextWrapping="Wrap"
                                IsVisible="{Binding HasTransformationErrorMessage}"
                                Text="{Binding TransformationErrorMessage}" />
 
@@ -236,7 +268,8 @@
                                IsVisible="{Binding HasTransformationBlockedReason}"
                                Text="{Binding TransformationBlockedReason}" />
 
-                    <Border Background="{DynamicResource AppBackgroundBrush}"
+                    <Border x:Name="LiveHookStatus"
+                            Background="{DynamicResource AppBackgroundBrush}"
                             CornerRadius="10" Padding="12,10"
                             IsVisible="{Binding IsTransforming}">
                         <StackPanel Spacing="3">
@@ -254,12 +287,12 @@
                         </StackPanel>
                     </Border>
 
-                    <TextBlock Text="{Binding TransformationStatusText}" FontWeight="SemiBold"
+                    <TextBlock x:Name="TransformationStatusText" Text="{Binding TransformationStatusText}" FontWeight="SemiBold"
                                TextWrapping="Wrap" />
                     <TextBlock Classes="muted" TextWrapping="Wrap"
                                Text="Stopping unhooks immediately. Turning Experimental Mode off also stops a running transformation. A study session and a transformation cannot run at the same time. The counters refresh while this page is open." />
 
-                    <TextBlock Text="{Binding StatusMessage}" Classes="success"
+                    <TextBlock x:Name="InputStatusText" Text="{Binding StatusMessage}" Classes="success"
                                IsVisible="{Binding HasStatusMessage}" TextWrapping="Wrap" />
                 </StackPanel>
             </Border>

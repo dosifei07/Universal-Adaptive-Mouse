@@ -83,6 +83,7 @@ public abstract class ViewModelBase : ObservableObject
         catch (Exception exception)
         {
             ErrorMessage = exception.Message;
+            OnOperationFailed();
         }
         finally
         {
@@ -96,6 +97,15 @@ public abstract class ViewModelBase : ObservableObject
     /// refresh command availability.
     /// </summary>
     protected virtual void OnBusyChanged()
+    {
+    }
+
+    /// <summary>
+    /// Called after a failed operation has been recorded in
+    /// <see cref="ErrorMessage"/>, so a page can drop a stale success message
+    /// that no longer describes the current state.
+    /// </summary>
+    protected virtual void OnOperationFailed()
     {
     }
 

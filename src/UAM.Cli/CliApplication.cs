@@ -81,6 +81,12 @@ internal static class CliApplication
             return 0;
         }
 
+        if (args.Length == 1 && args[0] is ("--version" or "-V"))
+        {
+            Console.WriteLine(Banner);
+            return 0;
+        }
+
         var command = args[0];
         var rest = args.Skip(1).ToArray();
 
@@ -205,7 +211,8 @@ internal static class CliApplication
 
         var playerId = options.GetValueOrDefault("player") ?? DefaultPlayerId;
 
-        var analyzer = new PerformanceAnalyzer();
+        var speedBands = SpeedBandCalibration.Fit(observations);
+        var analyzer = new PerformanceAnalyzer(speedBands.Apply());
         var analysis = analyzer.AnalyzeWithDiagnostics(playerId, observations);
 
         Console.WriteLine();
@@ -214,6 +221,7 @@ internal static class CliApplication
         Console.WriteLine($"Observations loaded: {observations.Count}");
         Console.WriteLine($"Accepted:            {analysis.AcceptedCount}");
         Console.WriteLine($"Rejected:            {analysis.RejectedCount}");
+        Console.WriteLine($"Speed bands:         {speedBands.Note}");
 
         if (analysis.RejectedCount > 0)
         {
@@ -1585,6 +1593,7 @@ internal static class CliApplication
         Console.WriteLine(
             """
             Usage:
+              UAM.Cli --version
               UAM.Cli analyze <training-session.json> [options]
               UAM.Cli import <training-document.json> [--db <path>]
               UAM.Cli import --folder <path> [--db <path>]

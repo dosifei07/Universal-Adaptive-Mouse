@@ -13,7 +13,7 @@
                 <StackPanel Spacing="10">
                     <TextBlock Text="Custom crosshair" FontSize="17" FontWeight="SemiBold" />
                     <TextBlock Classes="muted" TextWrapping="Wrap"
-                               Text="Design the crosshair shown in this preview and in the UAM Lab 2D flick grid. You can also export it as a transparent PNG, or show a full-screen click-through overlay over your primary screen while UAM is open. UAM does not capture the screen, change the OS pointer, or affect input." />
+                               Text="Design the crosshair shown in this preview and in the UAM Lab 2D flick grid. You can also export it as a transparent PNG, or show a click-through overlay over the monitor you choose while UAM is open. The overlay can keep the crosshair at the centre of that monitor or follow your cursor while it is on that monitor. UAM does not capture the screen, move the OS pointer, or affect input." />
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="18">
                         <controls:CrosshairPreviewControl Grid.Column="0"
                                                           Height="220"
@@ -23,7 +23,7 @@
                                     VerticalAlignment="Center">
                             <Button Content="{Binding OverlayButtonText}" Classes="primary"
                                     AutomationProperties.Name="Show or stop the crosshair overlay"
-                                    AutomationProperties.HelpText="Shows the crosshair on a click-through overlay over the primary screen, or stops it."
+                                    AutomationProperties.HelpText="Shows the crosshair on a click-through overlay over the chosen monitor, or stops it."
                                     IsEnabled="{Binding CanShowOverlay}"
                                     Command="{Binding ToggleOverlayCommand}" />
                             <Button Content="Export PNG…" Classes="ghost"
@@ -38,6 +38,39 @@
                                        Text="Changes save automatically and apply to the Lab grid and the overlay at once." />
                         </StackPanel>
                     </Grid>
+                    <WrapPanel>
+                        <StackPanel Margin="0,0,18,6" Spacing="4">
+                            <TextBlock Classes="inputLabel" Text="Overlay mode" />
+                            <ComboBox Width="210"
+                                      AutomationProperties.Name="Crosshair overlay mode"
+                                      AutomationProperties.HelpText="Centre of monitor keeps the crosshair in the middle of the chosen monitor. Follow cursor draws it at your pointer while the pointer is on that monitor."
+                                      ItemsSource="{Binding OverlayModeOptions}"
+                                      SelectedItem="{Binding SelectedOverlayModeOption, Mode=TwoWay}">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding Label}" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </StackPanel>
+                        <StackPanel Margin="0,0,18,6" Spacing="4">
+                            <TextBlock Classes="inputLabel" Text="Monitor" />
+                            <ComboBox Width="260"
+                                      AutomationProperties.Name="Crosshair overlay monitor"
+                                      AutomationProperties.HelpText="The monitor the overlay covers. The overlay keeps letting clicks through on every monitor."
+                                      ItemsSource="{Binding OverlayMonitors}"
+                                      SelectedItem="{Binding SelectedOverlayMonitor, Mode=TwoWay}">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding Label}" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </StackPanel>
+                    </WrapPanel>
+                    <TextBlock x:Name="OverlayPlacementText" Classes="caption"
+                               TextWrapping="Wrap"
+                               Text="{Binding OverlayPlacementText}" />
                     <TextBlock Classes="caption" TextWrapping="Wrap"
                                Text="{Binding OverlaySupportMessage}" />
                     <TextBlock Classes="success" TextWrapping="Wrap"
@@ -47,7 +80,7 @@
                                IsVisible="{Binding HasOverlayErrorMessage}"
                                Text="{Binding OverlayErrorMessage}" />
                     <TextBlock Classes="warning" TextWrapping="Wrap"
-                               Text="The overlay is off by default and stops when UAM quits. It stays visible while UAM runs in the tray. It covers the primary screen only; exclusive full-screen games may cover it. Anti-cheat software may detect overlays, so check the game's rules first." />
+                               Text="The overlay is off by default and stops when UAM quits. It stays visible while UAM runs in the tray. It covers the chosen monitor only; follow-cursor mode draws nothing while the pointer is on another monitor. Native Wayland without X11 is refused, and follow-cursor mode falls back to the centre when the pointer position cannot be read. Exclusive full-screen games may cover the overlay. Anti-cheat software may detect overlays, so check the game's rules first." />
                     <TextBlock Classes="success" TextWrapping="Wrap"
                                IsVisible="{Binding HasExportStatusMessage}"
                                Text="{Binding ExportStatusMessage}" />

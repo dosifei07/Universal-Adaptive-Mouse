@@ -48,6 +48,14 @@ public sealed class CrosshairPreferences
 
     public CrosshairSettings Current { get; private set; } = CrosshairSettings.Default;
 
+    /// <summary>
+    /// Where the overlay covers the desktop: the chosen monitor and whether
+    /// the crosshair is centred or follows the pointer. The overlay itself is
+    /// still off at every launch; only the placement is remembered.
+    /// </summary>
+    public CrosshairOverlayPlacement OverlayPlacement { get; private set; } =
+        CrosshairOverlayPlacement.Default;
+
     /// <summary>Saved crosshairs, in the order the user created them.</summary>
     public IReadOnlyList<CrosshairPreset> Presets => _presets;
 
@@ -89,6 +97,26 @@ public sealed class CrosshairPreferences
 
         Current = settings.Normalize();
 
+        Write();
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Stores the overlay monitor and mode without touching the crosshair
+    /// appearance or saved presets.
+    /// </summary>
+    public void SaveOverlayPlacement(CrosshairOverlayPlacement placement)
+    {
+        ArgumentNullException.ThrowIfNull(placement);
+
+        var normalized = placement.Normalize();
+
+        if (normalized == OverlayPlacement)
+        {
+            return;
+        }
+
+        OverlayPlacement = normalized;
         Write();
         Changed?.Invoke(this, EventArgs.Empty);
     }
@@ -250,6 +278,8 @@ public sealed class CrosshairPreferences
         }
 
         Current = (stored.Current ?? CrosshairSettings.Default).Normalize();
+        OverlayPlacement =
+            (stored.OverlayPlacement ?? CrosshairOverlayPlacement.Default).Normalize();
         _presets.Clear();
 
         foreach (var preset in stored.Presets ?? [])
@@ -284,6 +314,7 @@ public sealed class CrosshairPreferences
     private void ResetToDefault()
     {
         Current = CrosshairSettings.Default;
+        OverlayPlacement = CrosshairOverlayPlacement.Default;
         _presets.Clear();
         _activePresetId = null;
     }
@@ -302,6 +333,7 @@ public sealed class CrosshairPreferences
             var stored = new StoredCrosshair
             {
                 Current = Current,
+                OverlayPlacement = OverlayPlacement,
                 Presets = [.. _presets],
                 ActivePresetId = _activePresetId
             };
@@ -330,6 +362,8 @@ public sealed class CrosshairPreferences
     private sealed class StoredCrosshair
     {
         public CrosshairSettings? Current { get; set; } = CrosshairSettings.Default;
+
+        public CrosshairOverlayPlacement? OverlayPlacement { get; set; }
 
         public List<CrosshairPreset?>? Presets { get; set; } = [];
 

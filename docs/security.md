@@ -144,16 +144,18 @@ the gains helped.
 ## Crosshair overlay and PNG export
 
 The Crosshair page can show the previewed crosshair on a transparent,
-always-on-top overlay window that covers the primary screen. The overlay is off
-at every launch, starts only when the user clicks **Show overlay**, stops with
-**Stop overlay**, and closes when UAM quits. It draws only the crosshair from
-the normalized settings and never captures the screen, moves the pointer or
-changes input settings. Before it is kept open, the platform helper must make
+always-on-top overlay window that covers one monitor the user chooses. The
+overlay is off at every launch, starts only when the user clicks **Show
+overlay**, stops with **Stop overlay**, and closes when UAM quits. It draws only
+the crosshair from the normalized settings, either centred on that monitor or
+following the pointer while the pointer is on it; it never captures the screen,
+moves the pointer or changes input settings. Before it is kept open, the platform helper must make
 the window click-through (Windows `WS_EX_TRANSPARENT` and `WS_EX_NOACTIVATE`, or
 an empty X11 input shape); if that fails, the window closes at once and the
-Crosshair page shows the reason. A native Wayland window is refused. The
-overlay covers the primary screen only, may be covered by exclusive full-screen
-games, and anti-cheat software may detect overlays.
+Crosshair page shows the reason. A native Wayland window is refused. On X11,
+following the pointer also needs an X11 display. The overlay covers one chosen
+monitor, may be covered by exclusive full-screen games, and anti-cheat software
+may detect overlays.
 
 The Crosshair page can also export the previewed crosshair as a transparent
 PNG for use with an external overlay or crosshair tool. The bitmap is rendered

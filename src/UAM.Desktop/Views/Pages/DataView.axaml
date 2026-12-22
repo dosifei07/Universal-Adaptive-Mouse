@@ -45,8 +45,35 @@
                     <Button Content="Re-check database" Classes="ghost"
                             Command="{Binding RefreshCommand}"
                             HorizontalAlignment="Left" />
-                    <TextBlock Text="{Binding StatusMessage}" Classes="success"
+                    <TextBlock x:Name="DataStatusText" Text="{Binding StatusMessage}" Classes="success"
                                IsVisible="{Binding HasStatusMessage}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <Border Classes="card" x:Name="AutomaticBackupsCard">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Automatic backups" FontSize="17" FontWeight="SemiBold" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="{Binding AutomaticBackupSummaryText}" />
+                    <CheckBox Content="Write automatic local backups"
+                              AutomationProperties.Name="Enable automatic local backups"
+                              IsChecked="{Binding AutomaticBackupsEnabled, Mode=TwoWay}" />
+                    <Grid ColumnDefinitions="200,140,*" ColumnSpacing="8">
+                        <TextBlock Grid.Column="0" Classes="inputLabel"
+                                   VerticalAlignment="Center"
+                                   Text="Automatic copies to keep" />
+                        <NumericUpDown Grid.Column="1" Width="130"
+                                       HorizontalAlignment="Left"
+                                       Minimum="1" Maximum="20" Increment="1"
+                                       AutomationProperties.Name="Automatic backup retention limit"
+                                       IsEnabled="{Binding AutomaticBackupsEnabled}"
+                                       Value="{Binding AutomaticBackupRetention, Mode=TwoWay}" />
+                        <TextBlock Grid.Column="2" Classes="caption"
+                                   VerticalAlignment="Center" TextWrapping="Wrap"
+                                   Text="{Binding AutomaticBackupLimitText}" />
+                    </Grid>
+                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                               Text="An automatic copy is written once per day at start-up beside the database. Only automatic copies beyond the limit are removed; turning this off stops both new automatic copies and cleanup. The setting is saved beside the database in uam.backups.json." />
                 </StackPanel>
             </Border>
 
@@ -241,7 +268,7 @@
                 </Border>
             </WrapPanel>
 
-            <TextBlock Text="{Binding ErrorMessage}" Classes="error"
+            <TextBlock x:Name="DataErrorText" Text="{Binding ErrorMessage}" Classes="error"
                        IsVisible="{Binding HasError}" TextWrapping="Wrap" />
         </StackPanel>
     </ScrollViewer>

@@ -227,6 +227,10 @@
             </Grid>
 
             <TextBlock Classes="section" Text="SPEED BANDS" />
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       x:Name="SpeedBandNoteText"
+                       IsVisible="{Binding HasSpeedBandNote}"
+                       Text="{Binding SpeedBandNote}" />
             <Border Classes="card flush">
                 <StackPanel>
                     <Grid ColumnDefinitions="110,120,130,120,*" Margin="18,12"

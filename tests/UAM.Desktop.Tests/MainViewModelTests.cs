@@ -279,4 +279,42 @@ public sealed class MainViewModelTests
 
         Assert.Equal(PageKey.Dashboard, main.CurrentKey);
     }
+
+    [Fact]
+    public async Task NavigateShortcutCommand_AcceptsTheCatalogNamesAndPageKeys()
+    {
+        var (main, _) = Create();
+        await main.InitializeAsync();
+
+        main.NavigateShortcutCommand.Execute("Input");
+        Assert.Equal(PageKey.Input, main.CurrentKey);
+
+        main.NavigateShortcutCommand.Execute(PageKey.Crosshair);
+        await main.NavigateAsync(PageKey.Settings);
+
+        Assert.Equal(PageKey.Settings, main.CurrentKey);
+
+        main.NavigateShortcutCommand.Execute("not a page");
+        main.NavigateShortcutCommand.Execute(null);
+
+        Assert.Equal(PageKey.Settings, main.CurrentKey);
+        Assert.All(
+            main.NavigationItems,
+            item => Assert.False(string.IsNullOrWhiteSpace(item.Shortcut)));
+    }
+
+    [Fact]
+    public async Task NavigateShortcutCommand_IsRefusedWhileThePageHasUnsavedChanges()
+    {
+        var (main, pages) = Create();
+        await main.InitializeAsync();
+        await main.NavigateAsync(PageKey.Settings);
+        Page(pages, PageKey.Settings).Unsaved = true;
+
+        main.NavigateShortcutCommand.Execute("Crosshair");
+        await main.NavigateAsync(PageKey.Crosshair);
+
+        Assert.Equal(PageKey.Settings, main.CurrentKey);
+        Assert.True(main.HasError);
+    }
 }

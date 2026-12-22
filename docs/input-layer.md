@@ -6,6 +6,9 @@ platform-neutral project holds no OS hook, driver or virtual HID device.
 Separate platform projects provide opt-in transformation adapters: a low-level
 mouse hook on Windows (`src/UAM.Input.Windows`) and an evdev/uinput device
 adapter on Linux (`src/UAM.Input.Linux`), both only behind Experimental Mode.
+The same projects also provide read-only passive monitoring sources. They
+observe movement without blocking or changing it and need no Experimental
+Mode.
 
 ## Flow
 
@@ -13,7 +16,7 @@ adapter on Linux (`src/UAM.Input.Linux`), both only behind Experimental Mode.
 Physical mouse
       │
       ▼
-Platform adapter (outside this build)
+Platform source (read-only passive or transformation adapter)
       │  PhysicalMouseSample: UTC time, deltas, device metadata
       ▼
 InputNormalizer
@@ -36,8 +39,11 @@ approved profile directly.
 
 - Observe and record movement telemetry.
 - Never alter mouse behavior.
-- Collection can be enabled and disabled by the user.
+- Collection can be enabled and disabled by the user on the Input page.
 - Produces normalized observations and an aggregate telemetry snapshot.
+- `IPassiveMouseSourceFactory` selects the read-only Windows hook or Linux
+  evdev source; no Experimental Mode, boundary or transformation is needed,
+  and nothing is written to the database.
 
 ### 2. Controlled calibration
 

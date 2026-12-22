@@ -29,6 +29,21 @@ public sealed class GameFeedbackCaptureSettings
     /// <summary>True while the Game Feedback page samples audio for calibration.</summary>
     public bool IsCalibrating { get; set; }
 
+    /// <summary>
+    /// What the last foreground detection read (app id or process name), kept
+    /// only for this run so the UI can show what was detected.
+    /// </summary>
+    public string? DetectedApplication { get; set; }
+
+    /// <summary>The game id the last detection suggested, if any.</summary>
+    public string? DetectedGameId { get; set; }
+
+    /// <summary>
+    /// True after a detection until the user confirms or corrects the guessed
+    /// game id and process name for the first calibration session.
+    /// </summary>
+    public bool IsDetectionPendingConfirmation { get; set; }
+
     public GameFeedbackAudioRequest BuildRequest(GameFeedbackProfile? profile = null)
     {
         var sourceHint = string.IsNullOrWhiteSpace(SourceHint)

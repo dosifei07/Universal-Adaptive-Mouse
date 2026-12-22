@@ -12,7 +12,8 @@ Description: Universal Adaptive Mouse (UAM)
  generating conservative, game-specific optimization profiles, with a local
  SQLite store and a versioned, provenance-carrying import pipeline.
  .
- This package installs the Avalonia desktop app. Input transformation is an
- optional Experimental Mode feature: a low-level hook on Windows and an
+ This package installs the Avalonia desktop app, the command-line tool
+ (uam-cli, at /opt/uam/cli/UAM.Cli) and the udev rule. Input transformation is
+ an optional Experimental Mode feature: a low-level hook on Windows and an
  evdev/uinput adapter on Linux. The udev rule is installed under
  /usr/lib/udev/rules.d; add your user to the input group before using it.

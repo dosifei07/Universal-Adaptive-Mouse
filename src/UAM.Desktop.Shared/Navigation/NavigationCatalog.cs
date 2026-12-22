@@ -112,4 +112,27 @@ public static class NavigationCatalog
     {
         return Items.First(item => item.Key == key);
     }
+
+    /// <summary>
+    /// The keyboard shortcut for a page: Ctrl+1 to Ctrl+9 for the first nine
+    /// destinations, then Ctrl+Shift+1 to Ctrl+Shift+4 for the rest. Every
+    /// page has its own shortcut, and the sidebar tooltip names it.
+    /// </summary>
+    public static string ShortcutFor(PageKey key)
+    {
+        var index = 0;
+
+        for (var i = 0; i < Items.Count; i++)
+        {
+            if (Items[i].Key == key)
+            {
+                index = i;
+                break;
+            }
+        }
+
+        return index < 9
+            ? $"Ctrl+{index + 1}"
+            : $"Ctrl+Shift+{index - 8}";
+    }
 }

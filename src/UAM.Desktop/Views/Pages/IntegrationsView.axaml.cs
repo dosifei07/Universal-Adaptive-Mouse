@@ -83,6 +83,41 @@ public partial class IntegrationsView : UserControl
         }
     }
 
+    private async void OnChooseTableFile(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not IntegrationsViewModel viewModel ||
+            TopLevel.GetTopLevel(this) is not { } topLevel)
+        {
+            return;
+        }
+
+        var files = await topLevel.StorageProvider.OpenFilePickerAsync(
+            new FilePickerOpenOptions
+            {
+                Title = "Choose a CSV or TSV table to import",
+                AllowMultiple = false,
+                FileTypeFilter =
+                [
+                    new FilePickerFileType("Delimited tables")
+                    {
+                        Patterns = ["*.csv", "*.tsv", "*.tab", "*.txt"]
+                    }
+                ]
+            });
+
+        if (files.Count == 0)
+        {
+            return;
+        }
+
+        var path = files[0].TryGetLocalPath();
+
+        if (path is not null)
+        {
+            await viewModel.LoadTableFileAsync(path);
+        }
+    }
+
     private void OnPageWheel(object? sender, PointerWheelEventArgs e)
     {
         // The page must not move under the canvas while a block runs.

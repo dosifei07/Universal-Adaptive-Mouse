@@ -1,3 +1,4 @@
+using UAM.Analytics;
 using UAM.Core.Models;
 
 namespace UAM.Application;
@@ -43,6 +44,13 @@ public sealed record DashboardSummary
     public StoredRecommendation? PendingRecommendation { get; init; }
 
     public ApprovedProfile? ActiveProfile { get; init; }
+
+    /// <summary>
+    /// Speed-band calibration behind the speed estimates, including the note
+    /// that says whether the bands are the player's own tertiles or the
+    /// global defaults.
+    /// </summary>
+    public SpeedBandCalibration SpeedBands { get; init; } = SpeedBandCalibration.Defaults;
 
     public bool HasData => ObservationCount > 0;
 }
@@ -125,12 +133,12 @@ public sealed class DashboardService : IDashboardService
                     .Where(x => !x.IsExcluded())
                     .ToList();
 
-                var report = await AnalysisSnapshots.GetGlobalReportAsync(
+                var snapshot = await AnalysisSnapshots.GetGlobalReportAsync(
                         _storeFactory,
                         _options.PlayerId,
                         token)
                     .ConfigureAwait(false);
-                var model = report.Model;
+                var model = snapshot.Report.Model;
 
                 var pending = await store.GetRecommendationsAsync(
                     RecommendationStatus.Pending,
@@ -150,6 +158,7 @@ public sealed class DashboardService : IDashboardService
                     LastObservationUtc = counts.LastObservationUtc,
                     DirectionalEstimates = model.DirectionalEstimates,
                     SpeedEstimates = model.SpeedEstimates,
+                    SpeedBands = snapshot.SpeedBands,
                     PendingRecommendation = pending.FirstOrDefault(),
                     ActiveProfile = profiles.FirstOrDefault()
                 };

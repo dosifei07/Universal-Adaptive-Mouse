@@ -10,6 +10,12 @@ public sealed record CrosshairShapeOption(CrosshairShape Value, string Label);
 /// <summary>One saved crosshair in the preset picker.</summary>
 public sealed record CrosshairPresetItem(string Id, string Name);
 
+/// <summary>One labelled choice in the overlay mode picker.</summary>
+public sealed record CrosshairOverlayModeOption(CrosshairOverlayMode Value, string Label);
+
+/// <summary>One monitor in the overlay monitor picker.</summary>
+public sealed record CrosshairMonitorOption(int? Index, string Label, bool IsPrimary);
+
 /// <summary>
 /// The dedicated crosshair page. Changes are clamped, saved beside the local
 /// database and shared with the UAM Lab 2D flick grid. The crosshair is drawn
@@ -43,6 +49,8 @@ public sealed class CrosshairViewModel : PageViewModelBase
     private decimal? _opacity;
     private decimal? _offsetX;
     private decimal? _offsetY;
+    private CrosshairOverlayModeOption _selectedOverlayModeOption;
+    private CrosshairMonitorOption? _selectedOverlayMonitor;
 
     public CrosshairViewModel(
         CrosshairPreferences? preferences = null,
@@ -79,6 +87,18 @@ public sealed class CrosshairViewModel : PageViewModelBase
         _offsetX = 0;
         _offsetY = 0;
 
+        OverlayModeOptions =
+        [
+            new(CrosshairOverlayMode.Center, "Centre of monitor"),
+            new(CrosshairOverlayMode.FollowCursor, "Follow cursor")
+        ];
+        _selectedOverlayModeOption = OverlayModeOptions[0];
+        OverlayMonitors.Add(new CrosshairMonitorOption(
+            null,
+            "Primary monitor",
+            true));
+        _selectedOverlayMonitor = OverlayMonitors[0];
+
         ResetCommand = new RelayCommand(Reset);
         SavePresetCommand = new RelayCommand(SavePreset, () => !IsBusy);
         DeletePresetCommand = new RelayCommand(
@@ -93,7 +113,63 @@ public sealed class CrosshairViewModel : PageViewModelBase
 
     public IReadOnlyList<CrosshairShapeOption> ShapeOptions { get; }
 
+    public IReadOnlyList<CrosshairOverlayModeOption> OverlayModeOptions { get; }
+
+    /// <summary>The monitors the overlay can cover, refreshed when the page opens.</summary>
+    public ObservableCollection<CrosshairMonitorOption> OverlayMonitors { get; } = [];
+
     public ObservableCollection<CrosshairPresetItem> Presets { get; } = [];
+
+    /// <summary>Centred on the chosen monitor, or following the pointer there.</summary>
+    public CrosshairOverlayModeOption SelectedOverlayModeOption
+    {
+        get => _selectedOverlayModeOption;
+        set
+        {
+            if (value is null ||
+                !SetProperty(ref _selectedOverlayModeOption, value))
+            {
+                return;
+            }
+
+            CommitOverlayPlacement();
+        }
+    }
+
+    /// <summary>The monitor the overlay covers.</summary>
+    public CrosshairMonitorOption? SelectedOverlayMonitor
+    {
+        get => _selectedOverlayMonitor;
+        set
+        {
+            if (value is null ||
+                !SetProperty(ref _selectedOverlayMonitor, value))
+            {
+                return;
+            }
+
+            CommitOverlayPlacement();
+        }
+    }
+
+    /// <summary>The placement used the next time the overlay is shown.</summary>
+    public CrosshairOverlayPlacement OverlayPlacement => new()
+    {
+        Mode = _selectedOverlayModeOption.Value,
+        MonitorIndex = _selectedOverlayMonitor?.Index
+    };
+
+    public string OverlayPlacementText
+    {
+        get
+        {
+            var monitor = _selectedOverlayMonitor?.Label ?? "Primary monitor";
+
+            return _selectedOverlayModeOption.Value == CrosshairOverlayMode.FollowCursor
+                ? $"Overlay placement: {monitor}, crosshair follows the pointer while it is on that monitor."
+                : $"Overlay placement: {monitor}, crosshair at the centre.";
+        }
+    }
 
     public RelayCommand ResetCommand { get; }
 
@@ -113,7 +189,7 @@ public sealed class CrosshairViewModel : PageViewModelBase
     {
         null => "The crosshair overlay is not configured in this build.",
         { IsSupported: true } =>
-            "The overlay covers the primary screen, stays on top and lets clicks through.",
+            "The overlay covers the chosen monitor, stays on top and lets clicks through.",
         _ => _overlay.UnsupportedReason ??
              "The crosshair overlay is not available on this host."
     };
@@ -468,12 +544,89 @@ public sealed class CrosshairViewModel : PageViewModelBase
         }
     }
 
-    public override Task OnActivatedAsync(CancellationToken cancellationToken = default)
+    public override async Task OnActivatedAsync(
+        CancellationToken cancellationToken = default)
     {
-        return LoadLatestAsync(
+        await LoadLatestAsync(
             _ => Task.FromResult(_preferences.Current),
             ApplySettings,
             cancellationToken);
+
+        RefreshOverlayMonitors();
+    }
+
+    /// <summary>
+    /// Re-reads the monitor list from the overlay host and applies the saved
+    /// placement. A saved monitor that is gone falls back to the primary
+    /// monitor; if the overlay is open it is moved there at once.
+    /// </summary>
+    public void RefreshOverlayMonitors()
+    {
+        var reported = _overlay is { IsSupported: true }
+            ? _overlay.Monitors
+            : [];
+
+        var options = reported.Count > 0
+            ? reported
+                .Select(x => new CrosshairMonitorOption(
+                    x.Index,
+                    x.Label,
+                    x.IsPrimary))
+                .ToList()
+            : [new CrosshairMonitorOption(null, "Primary monitor", true)];
+
+        var stored = _preferences.OverlayPlacement.Normalize();
+
+        _syncing = true;
+        try
+        {
+            if (!OverlayMonitors.SequenceEqual(options))
+            {
+                OverlayMonitors.Clear();
+
+                foreach (var option in options)
+                {
+                    OverlayMonitors.Add(option);
+                }
+            }
+
+            _selectedOverlayModeOption =
+                OverlayModeOptions.FirstOrDefault(x => x.Value == stored.Mode) ??
+                OverlayModeOptions[0];
+
+            // A saved index that no longer exists falls back to the primary
+            // monitor rather than an arbitrary screen.
+            _selectedOverlayMonitor =
+                stored.MonitorIndex is { } index
+                    ? OverlayMonitors.FirstOrDefault(x => x.Index == index)
+                    : null;
+            _selectedOverlayMonitor ??=
+                OverlayMonitors.FirstOrDefault(x => x.IsPrimary) ??
+                OverlayMonitors[0];
+        }
+        finally
+        {
+            _syncing = false;
+        }
+
+        OnPropertyChanged(nameof(SelectedOverlayModeOption));
+        OnPropertyChanged(nameof(SelectedOverlayMonitor));
+        OnPropertyChanged(nameof(OverlayPlacement));
+        OnPropertyChanged(nameof(OverlayPlacementText));
+        UpdateOverlayIfVisible();
+    }
+
+    private void CommitOverlayPlacement()
+    {
+        if (_syncing)
+        {
+            return;
+        }
+
+        _preferences.SaveOverlayPlacement(OverlayPlacement);
+        OnPropertyChanged(nameof(OverlayPlacement));
+        OnPropertyChanged(nameof(OverlayPlacementText));
+        UpdateOverlayIfVisible();
     }
 
     /// <summary>
@@ -498,13 +651,24 @@ public sealed class CrosshairViewModel : PageViewModelBase
             return;
         }
 
-        if (_overlay.TryShow(Crosshair, out var error))
+        var placement = OverlayPlacement;
+
+        if (_overlay.TryShow(Crosshair, placement, out var error))
         {
             SetOverlayVisible(true);
             OverlayErrorMessage = string.Empty;
+
+            var monitor = _selectedOverlayMonitor?.Label ?? "Primary monitor";
+            var mode = placement.Mode == CrosshairOverlayMode.FollowCursor
+                ? " It follows the pointer while the pointer is on that monitor."
+                : string.Empty;
+            var note = string.IsNullOrWhiteSpace(_overlay.PlacementNote)
+                ? string.Empty
+                : " " + _overlay.PlacementNote;
+
             OverlayStatusMessage =
-                "Crosshair overlay is on over the primary screen. It ignores the " +
-                "mouse and keyboard.";
+                $"Crosshair overlay is on over {monitor}.{mode} It ignores the " +
+                $"mouse and keyboard.{note}";
             return;
         }
 
@@ -566,7 +730,7 @@ public sealed class CrosshairViewModel : PageViewModelBase
     {
         if (_isOverlayVisible)
         {
-            _overlay?.Update(Crosshair);
+            _overlay?.Update(Crosshair, OverlayPlacement);
         }
     }
 

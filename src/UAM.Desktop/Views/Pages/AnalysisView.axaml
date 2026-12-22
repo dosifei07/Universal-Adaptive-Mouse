@@ -137,6 +137,10 @@
 
             <TextBlock Classes="section" Text="GLOBAL SPEED BANDS"
                        IsVisible="{Binding HasData}" />
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       x:Name="SpeedBandNoteText"
+                       IsVisible="{Binding HasSpeedBandNote}"
+                       Text="{Binding SpeedBandNote}" />
             <Border Classes="card flush" IsVisible="{Binding HasData}">
                 <StackPanel>
                     <Grid ColumnDefinitions="110,120,130,120,*" Margin="18,12"

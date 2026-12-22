@@ -13,9 +13,13 @@ public sealed record AnalyticsOptions
 
     public int MinimumSamples { get; init; } = 10;
 
-    public double SlowSpeedUpperBound { get; init; } = 300.0;
+    public const double DefaultSlowSpeedUpperBound = 300.0;
 
-    public double FastSpeedLowerBound { get; init; } = 900.0;
+    public const double DefaultFastSpeedLowerBound = 900.0;
+
+    public double SlowSpeedUpperBound { get; init; } = DefaultSlowSpeedUpperBound;
+
+    public double FastSpeedLowerBound { get; init; } = DefaultFastSpeedLowerBound;
 
     /// <summary>Larger values make confidence grow more slowly with sample count.</summary>
     public double ConfidencePrior { get; init; } = 30.0;

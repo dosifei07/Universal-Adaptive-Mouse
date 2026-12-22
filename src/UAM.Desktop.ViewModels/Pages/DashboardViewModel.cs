@@ -69,6 +69,18 @@ public sealed class DashboardViewModel : PageViewModelBase
 
     public IReadOnlyList<SpeedEstimateViewModel> SpeedBands => _speedBands;
 
+    /// <summary>
+    /// Says whether the speed bands were fitted from the player's own trials
+    /// or whether the global defaults are in use and why.
+    /// </summary>
+    public string SpeedBandNote => _summary?.SpeedBands.Note ?? string.Empty;
+
+    public bool HasSpeedBandNote =>
+        HasData && !string.IsNullOrWhiteSpace(_summary?.SpeedBands.Note);
+
+    public bool SpeedBandsAreCalibrated =>
+        _summary?.SpeedBands.IsCalibrated ?? false;
+
     public bool HasPendingRecommendation => _pendingRecommendation is not null;
 
     public RecommendationItemViewModel? PendingRecommendation => _pendingRecommendation;

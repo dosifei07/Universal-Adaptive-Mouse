@@ -33,6 +33,14 @@ public sealed record AnalysisResult
     /// <summary>Per-game session and row counts behind the analysis.</summary>
     public IReadOnlyList<GameContribution> Contributions { get; init; } = [];
 
+    /// <summary>
+    /// The speed-band boundaries used for this analysis: fitted from the
+    /// player's own valid trials when there is enough data, otherwise the
+    /// global defaults with <see cref="SpeedBandCalibration.Note"/> explaining
+    /// the fallback.
+    /// </summary>
+    public SpeedBandCalibration SpeedBands { get; init; } = SpeedBandCalibration.Defaults;
+
     public bool HasData => GlobalModel.DirectionalEstimates.Count > 0;
 }
 
@@ -54,7 +62,6 @@ public sealed class AnalysisService : IAnalysisService
 {
     private readonly TrainingStoreFactory _storeFactory;
     private readonly UamApplicationOptions _options;
-    private readonly PerformanceAnalyzer _analyzer = new();
 
     public AnalysisService(
         TrainingStoreFactory storeFactory,
@@ -94,11 +101,14 @@ public sealed class AnalysisService : IAnalysisService
                     .Where(x => !x.IsExcluded())
                     .ToList();
 
-                var globalReport = await AnalysisSnapshots.GetGlobalReportAsync(
+                var snapshot = await AnalysisSnapshots.GetGlobalReportAsync(
                         _storeFactory,
                         _options.PlayerId,
                         token)
                     .ConfigureAwait(false);
+                var globalReport = snapshot.Report;
+                var speedBands = snapshot.SpeedBands;
+                var analyzer = new PerformanceAnalyzer(speedBands.Apply());
 
                 var selectedGame = string.IsNullOrWhiteSpace(gameId)
                     ? games.FirstOrDefault()
@@ -124,14 +134,15 @@ public sealed class AnalysisService : IAnalysisService
                 }
                 else
                 {
-                    gameModel = _analyzer.Analyze(
+                    gameModel = analyzer.Analyze(
                         _options.PlayerId,
                         observations.Where(x => x.GameId == selectedGame));
 
                     // Leave-one-game prior: the selected game must not inform
                     // its own baseline, or its rows would count twice in the
-                    // blend.
-                    priorModel = _analyzer.Analyze(
+                    // blend. It uses the player-wide speed bands so the game
+                    // and prior models share the same band boundaries.
+                    priorModel = analyzer.Analyze(
                         _options.PlayerId,
                         observations.Where(x => x.GameId != selectedGame));
                 }
@@ -147,6 +158,7 @@ public sealed class AnalysisService : IAnalysisService
                     RejectedCount = globalReport.RejectedCount,
                     Rejections = globalReport.Rejections,
                     AvailableGames = games,
+                    SpeedBands = speedBands,
                     Contributions = observations
                         .GroupBy(x => x.GameId, StringComparer.Ordinal)
                         .OrderBy(x => x.Key, StringComparer.Ordinal)

@@ -16,4 +16,24 @@ public sealed class VersionBannerTests
             $"UAM v{version.Major}.{version.Minor}.{version.Build}",
             CliApplication.Banner);
     }
+
+    [Fact]
+    public async Task VersionFlagPrintsTheBannerAndExitsSuccessfully()
+    {
+        var original = Console.Out;
+        using var writer = new StringWriter();
+        Console.SetOut(writer);
+
+        try
+        {
+            var exit = await CliApplication.RunAsync(["--version"]);
+
+            Assert.Equal(0, exit);
+            Assert.Contains(CliApplication.Banner, writer.ToString());
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
+    }
 }

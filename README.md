@@ -13,9 +13,11 @@ a Linux evdev/uinput adapter can scale movement inside one named application,
 but only behind Experimental Mode and an explicit activation; no kernel driver
 ships, and nothing is transformed automatically.
 
-The v0.4 study protocol is a **draft** (revision 3) and is **not registered**.
-No v0.4 study data has been collected. The v0.3 feature set and v0.4 research
-tooling are implemented; the study itself has not started.
+The v0.4 study protocol is **registered** (revision 4, tag
+`v0.4-registered`) and its pilot and capture checks are recorded. No v0.4
+study data has been collected yet. The v0.3 feature set and v0.4 research
+tooling are implemented; the registered study still needs to be run and
+analysed.
 
 ---
 
@@ -157,11 +159,12 @@ Implemented through v0.3:
   flags and artifact hashes) and `scripts/verify-release.sh` checks checksums,
   provenance and optional GPG signatures in the release workflow.
 - Crosshair overlay and PNG export: the Crosshair page can show the designed
-  crosshair on a transparent, always-on-top, click-through window over the
-  primary screen (Windows and X11 Linux, off by default, stops when UAM quits),
-  or save it as a transparent PNG for use with an external overlay or crosshair
-  tool. UAM does not capture the screen or change the OS pointer;
-  `uam.crosshair.json` and its presets are unchanged.
+  crosshair on a transparent, always-on-top, click-through window over a
+  monitor you choose (Windows and X11 Linux, off by default, stops when UAM
+  quits). The crosshair can stay centred on that monitor or follow the pointer.
+  The page can also save it as a transparent PNG for use with an external
+  overlay or crosshair tool. UAM does not capture the screen or change the OS
+  pointer; `uam.crosshair.json` and its presets are unchanged.
 - Optional voice assistant with pre-recorded lines: 33 fixed tips, compliments
   and game comments are recorded once, offline, from the user's own Piper + RVC
   voice at pitch -4 with `scripts/generate-assistant-voice-bank.py` into
@@ -215,17 +218,20 @@ explicitly.
 ### Linux (Debian/Ubuntu/Kali)
 
 ```bash
-sudo apt install ./uam_1.2.7_amd64.deb
-# or: sudo dpkg -i ./uam_1.2.7_amd64.deb
+sudo apt install ./uam_1.2.8_amd64.deb
+# or: sudo dpkg -i ./uam_1.2.8_amd64.deb
 
 uam                # or launch "Universal Adaptive Mouse" from the menu
 ```
 
-The package installs `/opt/uam` (the self-contained app), a `/usr/bin/uam`
-launcher, `/usr/share/applications/uam.desktop`, a 256×256 hicolor icon and
-the licence text in `/usr/share/doc/uam/copyright`, and
-depends on `libc6 (>= 2.34)`, `libfontconfig1`, `libfreetype6`, `libx11-6`,
-`libice6`, `libsm6`, `libxrandr2`, `libxi6`, `libgl1` and `libglib2.0-0`.
+The package built from this tree installs `/opt/uam` (the self-contained app),
+`/opt/uam/cli` (the self-contained `UAM.Cli`), `/usr/bin/uam` and
+`/usr/bin/uam-cli` launchers, `/usr/share/applications/uam.desktop`, a 256×256
+hicolor icon and the licence text in `/usr/share/doc/uam/copyright`; the
+published v1.2.8 `.deb` predates the CLI and installs only the desktop
+launchers. The package depends on `libc6 (>= 2.34)`, `libfontconfig1`,
+`libfreetype6`, `libx11-6`, `libice6`, `libsm6`, `libxrandr2`, `libxi6`,
+`libgl1` and `libglib2.0-0`.
 A fresh install keeps `uam.db`, `uam.db.version`, `uam-experimental.json`,
 `uam.themes.json`, `uam.tutorial.json`, `uam.boundaries.json` and `imports/` in
 `~/.local/share/UAM`; an existing install with local state in `$HOME` keeps
@@ -234,7 +240,13 @@ using `$HOME`. Set `UAM_DATA_DIR` to override either. Uninstall with
 
 Before a build with a new version opens your database, UAM writes a copy beside
 it, named `uam-backup-before-<version>-<date>.db`, and names that copy in
-**Data & Backup**. Two actions there keep your data portable:
+**Data & Backup**. Automatic local backups are on by default: at the first
+start of each day UAM writes one dated `uam-backup-auto-<date>.db` copy beside
+the database and keeps only the newest five automatic copies (the limit is
+shown and adjustable on **Data & Backup**; turning automatic backups off stops
+both new automatic copies and cleanup). Manual backups, upgrade copies and
+restore safety copies are never removed by that limit. Two actions there keep
+your data portable:
 **Export my data** writes a copy to a path you choose, and **Restore from a
 file** replaces the database with a copy you choose, keeping the file it
 replaced as `uam-backup-replaced-<date>.db`. A restore needs a restart to load.
@@ -244,11 +256,14 @@ place.
 ### What the packages do not include
 
 No macOS build is published. The binaries are **unsigned** and have no
-auto-update. The CLI (`UAM.Cli`) and the research tools (`UAM.Research`) are not
-packaged; build them from source as described below. Both artifacts were built
-from the `v1.2.8` tag; see
-[`docs/release-readiness.md`](docs/release-readiness.md) for what was verified
-and which release gates (CI) are still open.
+auto-update. Builds from this tree package the CLI as a small Windows archive
+(`UAM-Cli-<version>-win-x64.zip`, containing one self-contained `UAM.Cli.exe`)
+and inside the `.deb` as `uam-cli`. The published v1.2.8 assets listed above
+predate that packaging; the research tools (`UAM.Research`) are not packaged,
+so build them from source as described below. The two v1.2.8 artifacts were
+built from the `v1.2.8` tag; a build from this tree adds the CLI archive as a
+third artifact. See [`docs/release-readiness.md`](docs/release-readiness.md)
+for what was verified and which release gates (CI) are still open.
 
 ---
 
@@ -261,13 +276,17 @@ replay you import.
 
 ---
 
-## v0.4 research (in progress)
+## v0.4 research (registered, study not yet run)
 
-v0.4 is a within-subject study of directional and speed sensitivity adjustment
-in UAM Lab, in progress. The protocol is
-[`docs/research/v0.4-protocol.md`](docs/research/v0.4-protocol.md), revision 3,
-status **DRAFT**, not registered. The operational notes for registration,
-freezing and analysis are in [`docs/research/README.md`](docs/research/README.md).
+v0.4 is a within-subject N-of-1 study of directional and speed sensitivity
+adjustment in UAM Lab. The protocol is
+[`docs/research/v0.4-protocol.md`](docs/research/v0.4-protocol.md), revision 4,
+status **REGISTERED** (tag `v0.4-registered`, marker
+`docs/research/v0.4-registration.json`). The pilot and capture checks are
+recorded in [`docs/research/v0.4-run-log.md`](docs/research/v0.4-run-log.md);
+no registered study data has been collected yet. The operational notes for
+freezing and analysis are in
+[`docs/research/README.md`](docs/research/README.md).
 
 What exists in the repository today:
 
@@ -323,16 +342,14 @@ What exists in the repository today:
 - Frozen gains cannot be overwritten: a freeze is one-time.
 - Pilot mode is unavailable once a registration marker exists.
 
-### Not yet decided
+### Registration
 
-Nothing below should be read as a settled design. The protocol still has open
-decisions, including:
-
-- per-person versus population framing;
-- the equivalence margin;
-- the primary analysis method and its bootstrap parameters;
-- every remaining item in
-  [protocol section 18](docs/research/v0.4-protocol.md#18-open-decisions-checklist-resolve-before-registration).
+The protocol was registered at revision 4 on 2026-12-08 with the tag
+`v0.4-registered`. The marker `docs/research/v0.4-registration.json` binds the
+protocol, capture thresholds, analysis script, configuration and fixtures by
+SHA-256. The section 18 decisions are fixed; any change now goes through the
+amendment log (protocol section 16), not an edit in place. No registered study
+data has been collected yet, so the main aim claim remains untested.
 
 ---
 
@@ -422,8 +439,9 @@ sequence and failure behaviour.
 
 The input layer has three modes:
 
-1. **Passive monitoring** — record normalized movement telemetry; never alter
-   mouse behavior. Recommended first.
+1. **Passive monitoring** — record normalized movement telemetry with a
+   read-only Windows or Linux source; never alter mouse behavior. Recommended
+   first.
 2. **Controlled calibration** — run UAM Lab exercises and compare physical
    movement with target movement; never alter mouse behavior.
 3. **Input transformation** — available on Windows and Linux in this build. It
@@ -500,7 +518,7 @@ runs it on a schedule, on manual dispatch and on tags, never on pull requests.
 
 ### Build the release artifacts
 
-`scripts/package.sh` builds the two files named in the download section:
+`scripts/package.sh` builds the three artifacts named in the download section:
 
 ```bash
 scripts/package.sh            # writes to artifacts/
@@ -509,15 +527,18 @@ scripts/package.sh            # writes to artifacts/
 It reads the version from `Directory.Build.props`, publishes for `win-x64` and
 `linux-x64`, and stages the Debian tree from `packaging/linux`, the udev rule
 in `src/UAM.Input.Linux` and `LICENSE`. The output is
-`UAM-<version>-win-x64.exe`, `uam_<version>_amd64.deb`, `SHA256SUMS.txt` and
-`release-provenance.json`. The provenance file names the commit, ref, tag,
+`UAM-<version>-win-x64.exe`, `uam_<version>_amd64.deb`,
+`UAM-Cli-<version>-win-x64.zip`, `SHA256SUMS.txt` and
+`release-provenance.json`. The `.deb` includes `uam-cli` (`/opt/uam/cli`).
+The provenance file names the commit, ref, tag,
 toolchain version, source date epoch, deterministic build flags and each
 artifact's SHA-256 and byte size. `scripts/verify-release.sh [dir]` checks the
 checksum file, the provenance hashes and any `SHA256SUMS.txt.sig` or
 `.asc` signature; set `UAM_REQUIRE_PROVENANCE=1` or
 `UAM_REQUIRE_SIGNATURE=1` to fail when they are absent. The release workflow
 does this automatically after signing (when `RELEASE_GPG_PRIVATE_KEY` is
-configured) and before publishing. It needs the .NET 10 SDK and `dpkg-deb`.
+configured) and before publishing. It needs the .NET 10 SDK, `dpkg-deb` and
+`zip`.
 The Windows file is a cross-publish, so the script does not run it.
 `SOURCE_DATE_EPOCH` pins the provenance timestamp.
 
@@ -832,7 +853,8 @@ docs/
   release-readiness.md           release readiness review and open gates
   next-release.md                open work for the next release, with reasons
   research/
-    v0.4-protocol.md            draft study protocol (not registered)
+    v0.4-protocol.md            registered study protocol (revision 4)
+    v0.4-registration.json      committed registration marker
     v0.4-registration.example.json
     capture-thresholds.example.json
     aimlabs-replay.md           replay decoder, track fit and open questions
@@ -852,7 +874,9 @@ docs/
   player's other games only, so the selected game cannot count twice in the
   blend. With a single game there is no prior, and the game's own estimate is
   used alone. The analysis page still shows the all-games model for comparison.
-- Speed bands are global defaults, not calibrated per player.
+- Speed bands are fitted from the player's own sessions when there is enough
+  data. With too little data the global defaults apply, and the page shows a
+  note that says so.
 - SQLite schema creation uses EF migrations with `InitialCreate` as the
   baseline. A database written before the migrations existed is still adopted
   without a rewrite: it is repaired with additive statements and stamped as
@@ -868,10 +892,11 @@ docs/
   opt-in, but Aimlabs' registry entry stays `Research` /
   `PermissionRequested` and no Aimlabs service integration exists. Replay
   research output remains non-canonical because outcomes are undecoded.
-- The platform-neutral input layer ships no OS hook, driver or virtual device,
-  and no passive platform source: passive monitoring records only what a
-  supplied adapter reports, and none ships. The Windows hook and Linux
-  evdev/uinput adapter are separate, Experimental-Mode-only paths.
+- The platform-neutral input layer ships no OS hook, driver or virtual device.
+  Read-only passive monitoring sources ship in `UAM.Input.Windows` and
+  `UAM.Input.Linux`; they observe movement without blocking or changing it and
+  need no Experimental Mode. The Windows hook and Linux evdev/uinput adapter
+  are separate, Experimental-Mode-only transformation paths.
 - The Windows transformation is cursor-level. It replaces physical movement
   with a scaled `SendInput` movement while the named process is in the
   foreground, so it affects applications that read the cursor position or
@@ -900,8 +925,9 @@ docs/
   `Interrupted` partial record with zero counts. Stored summaries stay until the
   user deletes one or confirms **Delete all summaries** on the Transformation
   runs page.
-- The crosshair overlay covers only the primary screen and draws the crosshair
-  at its centre with the configured offset. It needs Windows or X11 Linux; on a
+- The crosshair overlay covers one chosen monitor and draws the crosshair
+  either at its centre with the configured offset or at the pointer position
+  while the pointer is on that monitor. It needs Windows or X11 Linux; on a
   native Wayland window it is refused, because UAM cannot make that window
   click-through. Exclusive full-screen games can cover it, and anti-cheat
   software may detect overlays. It starts off and closes when UAM quits.
@@ -914,9 +940,9 @@ docs/
   playback, needs an explicit warning, and the inferred rate is hidden until
   the validation gate and run checks pass. Deleting a summary deletes its
   linked feedback row; deleting a profile keeps historical run snapshots.
-- Evaluation is offline. The v0.4 protocol exists as a draft (revision 3) but is
-  not registered, no study data has been collected, and there is no completed
-  controlled experiment showing that the proposed gains improve aim.
+- Evaluation is offline. The v0.4 protocol is registered at revision 4, but no
+  study data has been collected, and there is no completed controlled
+  experiment showing that the proposed gains improve aim.
 - During a Lab block the OS cursor is hidden, Avalonia pointer capture keeps
   receiving events, and X11 recentres the hidden pointer at the canvas edge.
   Recentre echoes are dropped and counted per block in the document's
@@ -949,7 +975,7 @@ docs/
 | v0.1 | Core models, analytics, recommendations, CLI |
 | v0.2 | Avalonia desktop app: dashboard, directional heatmap, profiles, history, approval workflow |
 | v0.3 | Canonical versioned imports, provenance, idempotency, watched folder, provider registry and terms gate, UAM Lab capture |
-| v0.4 | UAM Lab study of directional and speed adjustment, with preregistration tooling: schema 1.1 study metadata, Williams-square conditions, capture validation, hash-bound frozen gains, offline analysis and pre-registration simulation (protocol still draft; not registered) |
+| v0.4 | UAM Lab N-of-1 study of directional and speed adjustment, with preregistration tooling: schema 1.1 study metadata, Williams-square conditions, capture validation, hash-bound frozen gains, offline analysis and pre-registration simulation (protocol registered at revision 4; study not yet run) |
 | v0.5 | Input sandbox independent of games and anti-cheat (delivered as the platform-neutral `UAM.Input` layer in v1.0) |
 | v1.0 | Stable release: experimental opt-in for Aimlabs canonical imports, platform-neutral input layer with three operating modes, no OS hook or automatic transformation |
 | v1.2.3 | Custom themes with a colour picker and import/export, profile mixing, import size and observation limits, Linux uinput fix, per-user data folder, release automation |
@@ -958,7 +984,7 @@ docs/
 | v1.2.6 | Synthetic performance harness, data management and database health, recommendation evidence, study bundles, import progress and cancellation, accessibility fixes, reproducible releases |
 | v1.2.7 | Opt-in aggregate transformation-run summaries, a dedicated descriptive Transformation runs review page, and an interrupted-run marker |
 | v1.2.8 | Experimental opt-in inferred game feedback capture, crosshair PNG export, pre-recorded voice assistant line bank, and Input / Game Feedback / Data & Backup pages with sidebar sections |
-| next | Code signing and an update story, per-player speed bands, automatic game detection. See [`docs/next-release.md`](docs/next-release.md) |
+| next | Code signing and an update story, real-desktop smoke tests for the native paths, and a native Wayland overlay path. See [`future-plans.md`](future-plans.md) |
 
 ### Aimlabs research questions
 

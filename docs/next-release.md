@@ -12,8 +12,8 @@ works.
 | [2. Code signing and update story](#2-code-signing-and-update-story) | An unsigned Windows `.exe` warns SmartScreen, so many users stop | large | a signing certificate, and a network design decision |
 | [3. CI and tooling hygiene](#3-ci-and-tooling-hygiene) | Deprecated action runtimes; the README checksums come from a local build | small | nothing but a dispatch |
 | [4. Headless UI tests](#4-headless-ui-tests) | **Done.** Six headless tests cover the picker, theme editor and profile mixing | medium | nothing |
-| [5. Model correctness](#5-model-correctness) | **First half done** (leave-one-game prior). Speed bands are still global defaults | medium | study data for speed bands |
-| [6. Game detection and aim claims](#6-game-detection-and-validated-aim-claims) | Users guess the game id; the aim claim is untested | large | the v0.4 protocol must be registered and run |
+| [5. Model correctness](#5-model-correctness) | **Done.** Leave-one-game prior and per-player speed-band calibration ship | medium | nothing |
+| [6. Game detection and aim claims](#6-game-detection-and-validated-aim-claims) | **Partly done.** Automatic game detection ships; the aim claim is untested | large | the registered v0.4 study must be run and analysed |
 
 ## Done in v1.2.5
 
@@ -67,10 +67,11 @@ a copy of the previous release's `uam.db` open with no lost rows.
 
 ## 2. Code signing and update story
 
-**Today:** both artifacts are unsigned. Windows shows a SmartScreen warning for
-`UAM-1.2.4-win-x64.exe`, and there is no update check and no auto-update. The
-`.deb` is also unsigned; it installs because `dpkg` does not require a signature
-for a local file.
+**Today:** the release artifacts are unsigned. Windows shows a SmartScreen
+warning for `UAM-1.2.4-win-x64.exe`, and there is no in-app update check and no
+auto-update (the published build links to the GitHub releases page). The `.deb`
+is also unsigned; it installs because `dpkg` does not require a signature for a
+local file.
 
 **What to do:**
 
@@ -158,28 +159,27 @@ page and the CLI table. With a single game the prior is empty, so the blend take
 the game's estimate alone instead of averaging it with itself.
 `LeaveOneGamePriorTests` pins both cases.
 
-**b. Per-player speed-band calibration.** Speed bands are global defaults.
-Calibrate them from the player's own sessions once there are enough of them, and
-fall back to the defaults with a visible note when there are not. This changes
-confidence output, so it needs its own tests and a line in the release notes.
+**b. Per-player speed-band calibration — done.** `SpeedBandCalibration` fits
+the boundaries from the player's own sessions and falls back to the defaults
+with a visible note when there is too little data. Study sessions keep the
+frozen analysis bands.
 
 **Also open:** confidence still uses sample count only, not dispersion or
 tracking quality. The README lists this under known limitations.
 
 ## 6. Game detection and validated aim claims
 
-**a. Automatic game detection.** The user types or picks a game id today. The
-Windows hook already resolves a foreground process name, and the Linux adapter
-has a foreground query where the compositor provides one. Map a process name
-(for example `VALORANT-Win64-Shipping.exe`) to a game id through the provider
-registry, show the guess in the UI, and let the user correct it. A wrong guess
-must never silently write rows under another game: require confirmation for the
-first session, and record what was detected. There is no compositor-agnostic
-Linux path; on a compositor without a foreground query the boundary applies to
-all applications, so detection must stay explicit there.
+**a. Automatic game detection — done.** The Game Feedback page maps the
+foreground application to a game id through `GameDetectionService`, shows the
+guess and lets the user correct it. The first saved calibration asks for
+confirmation, and a wrong guess never silently writes rows under another game.
+There is no compositor-agnostic Linux path; on a compositor without a
+foreground query detection stays explicit.
 
 **b. Validated aim improvement.** The README says the math is a prototype and
 that no controlled experiment shows the proposed gains improve aim. The v0.4
-protocol exists as revision 3 and is not registered. Nothing here can be claimed
-until that study is registered, run and analysed. Until then the UI text and the
-README must keep saying "prototype" and must not show a percentage improvement.
+protocol is registered at revision 4 (`v0.4-registered`) and the pilot and
+capture checks are recorded, but no study data has been collected yet. Nothing
+here can be claimed until that study is run and analysed. Until then the UI text
+and the README must keep saying "prototype" and must not show a percentage
+improvement.

@@ -83,6 +83,25 @@ public sealed class MainViewModel : ViewModelBase
                 }
             });
 
+        NavigateShortcutCommand = new RelayCommand(
+            parameter =>
+            {
+                var key = parameter switch
+                {
+                    PageKey pageKey => pageKey,
+                    string text when Enum.TryParse<PageKey>(
+                        text,
+                        ignoreCase: true,
+                        out var parsed) => parsed,
+                    _ => (PageKey?)null
+                };
+
+                if (key is not null)
+                {
+                    _ = NavigateAsync(key.Value);
+                }
+            });
+
         RefreshCurrentPageCommand = new RelayCommand(
             () => _ = RefreshCurrentPageAsync(),
             () => _currentPage is not null);
@@ -94,6 +113,13 @@ public sealed class MainViewModel : ViewModelBase
     public IReadOnlyList<NavigationItemViewModel> NavigationItems { get; }
 
     public RelayCommand NavigateCommand { get; }
+
+    /// <summary>
+    /// Ctrl+1 to Ctrl+9 and Ctrl+Shift+1 to Ctrl+Shift+4: opens the sidebar
+    /// destination whose shortcut was pressed. Like any navigation it refuses
+    /// while the open page has unsaved changes.
+    /// </summary>
+    public RelayCommand NavigateShortcutCommand { get; }
 
     /// <summary>Ctrl+R: reloads the page that is open.</summary>
     public RelayCommand RefreshCurrentPageCommand { get; }

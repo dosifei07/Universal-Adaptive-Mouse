@@ -225,7 +225,7 @@ public sealed class SettingsViewModel : PageViewModelBase
             }
             catch (Exception exception) when (
                 exception is IOException or InvalidOperationException or
-                UnauthorizedAccessException)
+                UnauthorizedAccessException or System.Text.Json.JsonException)
             {
                 // A broken settings file must not crash Settings. It stays
                 // disabled and the failure is reported after the dashboard

@@ -154,8 +154,12 @@ internal static class AppComposition
                 activityGuard,
                 new DesktopForegroundApplicationDetector(),
                 new DesktopRunningApplicationCatalog(),
-                boundaryPreferences),
-            new GameFeedbackViewModel(coordinator, experimentalMode),
+                boundaryPreferences,
+                CreatePassiveMouseSourceFactory()),
+            new GameFeedbackViewModel(
+                coordinator,
+                experimentalMode,
+                new DesktopForegroundApplicationDetector()),
             new DataViewModel(
                 options,
                 dashboardService,
@@ -183,6 +187,30 @@ internal static class AppComposition
         UamApplicationOptions? options = null)
     {
         return Create(options).Main;
+    }
+
+    /// <summary>
+    /// The read-only passive monitoring source for this host. Windows uses a
+    /// low-level hook that always passes events through; Linux reads evdev
+    /// without grabbing the device. Any other host reports why it cannot
+    /// monitor instead of pretending to record.
+    /// </summary>
+    private static IPassiveMouseSourceFactory CreatePassiveMouseSourceFactory()
+    {
+        if (OperatingSystem.IsLinux())
+        {
+            return new LinuxPassiveMouseSourceFactory();
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            return new WindowsPassiveMouseSourceFactory();
+        }
+
+        return new UnavailablePassiveMouseSourceFactory(
+            "other",
+            "Passive monitoring is implemented for Windows and Linux only " +
+            "in this build.");
     }
 
     /// <summary>

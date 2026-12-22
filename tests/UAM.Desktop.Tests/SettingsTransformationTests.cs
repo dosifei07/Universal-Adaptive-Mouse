@@ -500,10 +500,10 @@ public sealed class SettingsTransformationTests : IDisposable
         var calibration = ModeCard(viewModel, InputOperatingMode.ControlledCalibration);
         var transformation = ModeCard(viewModel, InputOperatingMode.InputTransformation);
 
-        Assert.Equal("Manual capture only", passive.StatusText);
-        Assert.Contains("No capture is running", passive.StatusDetail);
-        // Passive monitoring has no on/off switch in the backend, so it must
-        // not show a button that does nothing.
+        Assert.Equal("Not available on this host", passive.StatusText);
+        Assert.Contains("not configured in this build", passive.StatusDetail);
+        // The start and stop controls live in the passive monitoring card
+        // below, so the mode card must not show a second button.
         Assert.False(passive.HasAction);
 
         Assert.Equal("Ready in UAM Lab", calibration.StatusText);
@@ -573,7 +573,7 @@ public sealed class SettingsTransformationTests : IDisposable
         guard.Release(HostInputActivity.StudySession, "calibration-1");
         viewModel.RefreshTransformationState();
 
-        Assert.Equal("Manual capture only", passive.StatusText);
+        Assert.Equal("Not available on this host", passive.StatusText);
         Assert.Equal("Ready in UAM Lab", calibration.StatusText);
     }
 

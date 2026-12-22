@@ -134,9 +134,9 @@ public partial class DataView : UserControl
     }
 
     /// <summary>
-    /// Asks which file to restore. The action replaces the live database, so a
-    /// copy of the replaced file is kept by the service and named in the
-    /// message, which is what makes the action safe without a second dialog.
+    /// Asks which file to restore, then asks for confirmation in the page's
+    /// review banner before the live database is replaced. The service keeps a
+    /// copy of the replaced file and names it in the message.
     /// </summary>
     private async void OnRestoreData(object? sender, RoutedEventArgs e)
     {
@@ -174,7 +174,7 @@ public partial class DataView : UserControl
                 return;
             }
 
-            await viewModel.RestoreDataAsync(path);
+            await viewModel.RequestRestoreDataAsync(path);
         }
         catch (Exception exception)
         {

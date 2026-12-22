@@ -8,7 +8,9 @@ using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using UAM.Application;
 using UAM.Desktop.Controls;
+using UAM.Desktop.Shared.Navigation;
 using UAM.Desktop.ViewModels;
+using UAM.Desktop.Views;
 using UAM.Desktop.Views.Pages;
 
 namespace UAM.Desktop.Tests;
@@ -219,6 +221,169 @@ public sealed class AccessibilityHeadlessTests
             catch (IOException)
             {
             }
+        }
+    }
+
+    [AvaloniaFact]
+    public void ReorganizedPages_ExposeAccessibleNamesAndKeyboardReachableControls()
+    {
+        var folder = Path.Combine(
+            Path.GetTempPath(),
+            "uam-a11y-pages-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+
+        try
+        {
+            var mode = new FileExperimentalModeService(
+                Path.Combine(folder, "uam-experimental.json"));
+            var coordinator = new TransformationCoordinator();
+            var input = new InputViewModel(coordinator, mode);
+            var feedback = new GameFeedbackViewModel(coordinator, mode)
+            {
+                GameFeedbackEnabled = true
+            };
+            var crosshair = new CrosshairViewModel();
+            var assistant = new AssistantViewModel();
+
+            var pages = new Control[]
+            {
+                new InputView { DataContext = input },
+                new GameFeedbackView { DataContext = feedback },
+                new CrosshairView { DataContext = crosshair },
+                new AssistantView { DataContext = assistant }
+            };
+
+            var window = new Window
+            {
+                Width = 1400,
+                Height = 2600,
+                Content = new StackPanel
+                {
+                    Children = { pages[0], pages[1], pages[2], pages[3] }
+                }
+            };
+
+            window.Show();
+
+            try
+            {
+                Dispatcher.UIThread.RunJobs();
+
+                var interactive = Descendants<Control>(window)
+                    .Where(x => x.IsVisible && x is
+                        Button or TextBox or CheckBox or ComboBox or
+                        NumericUpDown or Slider)
+                    .ToList();
+
+                Assert.NotEmpty(interactive);
+
+                foreach (var control in interactive)
+                {
+                    var name = AutomationProperties.GetName(control);
+
+                    if (string.IsNullOrWhiteSpace(name) &&
+                        control is ContentControl { Content: string label })
+                    {
+                        name = label;
+                    }
+
+                    Assert.False(
+                        string.IsNullOrWhiteSpace(name),
+                        $"{control.GetType().Name} '{control.Name}' has no accessible name.");
+                    Assert.True(
+                        control.Focusable,
+                        $"{control.GetType().Name} '{name}' is not keyboard focusable.");
+                }
+
+                // Every page has at least one enabled control that can take
+                // keyboard focus.
+                foreach (var page in pages)
+                {
+                    var first = Descendants<Control>(page).First(x =>
+                        x.IsVisible && x.IsEffectivelyEnabled &&
+                        x is Button or TextBox or CheckBox or ComboBox or
+                            NumericUpDown or Slider);
+
+                    first.Focus();
+                    Assert.True(first.IsFocused, $"{first.GetType().Name} did not take focus.");
+                }
+
+                // Tab moves focus forward from the focused Input page control
+                // to another control instead of getting stuck.
+                var start = Descendants<Control>(pages[0]).First(x =>
+                    x.IsVisible && x.IsEffectivelyEnabled &&
+                    x is Button or TextBox or CheckBox or ComboBox or
+                        NumericUpDown or Slider);
+                start.Focus();
+                var focused = new List<object?>();
+                var focusManager = TopLevel.GetTopLevel(pages[0])!.FocusManager!;
+
+                for (var i = 0; i < 4; i++)
+                {
+                    window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+                    Dispatcher.UIThread.RunJobs();
+                    focused.Add(focusManager.GetFocusedElement());
+                }
+
+                Assert.All(focused, x => Assert.NotNull(x));
+                Assert.True(focused.Distinct().Count() >= 2, "Tab did not move focus.");
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+
+    [AvaloniaFact]
+    public void Sidebar_ButtonsExposeTitleShortcutAndDescription()
+    {
+        var main = new MainViewModel(StubPage.All());
+        var window = new MainWindow { DataContext = main };
+
+        window.Show();
+
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+
+            var navButtons = Descendants<Button>(window)
+                .Where(x => x.Classes.Contains("nav"))
+                .ToList();
+
+            Assert.Equal(NavigationCatalog.Items.Count, navButtons.Count);
+
+            foreach (var item in main.NavigationItems)
+            {
+                var button = navButtons.Single(x =>
+                    AutomationProperties.GetName(x) == item.Title);
+
+                Assert.Equal(item.Title, AutomationProperties.GetName(button));
+                Assert.Equal(item.Shortcut, NavigationCatalog.ShortcutFor(item.Key));
+                Assert.Equal(
+                    item.Shortcut,
+                    AutomationProperties.GetAcceleratorKey(button));
+                Assert.Contains(
+                    item.Shortcut,
+                    AutomationProperties.GetHelpText(button));
+                Assert.Contains(
+                    item.Description,
+                    ToolTip.GetTip(button)?.ToString() ?? string.Empty);
+            }
+        }
+        finally
+        {
+            window.Close();
         }
     }
 

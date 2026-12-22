@@ -152,7 +152,15 @@ new schema change is an EF migration; the rules below still apply to it.
   writes `uam-backup-before-<version>-<UTC>.db` beside the database before any
   service opens it, then records the new version. Installs that predate the marker
   get one copy labelled `before-previous`. A copy made before the very first
-  database exists is not made, because there is nothing to lose.
+  database exists is not made, because there is nothing to lose. On the first
+  start of each day, one automatic copy `uam-backup-auto-<date>.db` is written
+  beside the database. The retention limit defaults to five, is adjustable on
+  Data & Backup, and turning automatic backups off stops both new copies and
+  cleanup. Manual, upgrade and restore copies are never pruned.
+- **Speed bands are fitted per player when there is enough data.**
+  `SpeedBandCalibration` derives the slow/fast boundaries from the player's own
+  sessions. With too little data the defaults apply and the Analysis and
+  Dashboard pages show a note. Study sessions keep the frozen analysis bands.
 - **Data & Backup can export and restore.** *Export my data* writes a consistent copy
   (SQLite `VACUUM INTO`) to a path the user chooses. *Restore from a file* checks
   the candidate for readable pages (`PRAGMA integrity_check`) and for the six
@@ -195,6 +203,10 @@ Provider / UAM Lab / watched folder
    Dashboard / History / ProviderHealth
 ```
 
+- The Integrations page can also read a delimited CSV/TSV table through
+  `TableImportService`. Columns are mapped to canonical fields, previewed and
+  then grouped into canonical documents, which pass the same validation,
+  provenance and duplicate checks as every other import.
 - A canonical document is a JSON object; a bare observation array is still
   accepted and wrapped as `provider = canonical-json`,
   `captureMethod = legacy-json`.
@@ -365,8 +377,8 @@ references `UAM.Input`. The dependency still points one way: the input layer
 never reaches the engine, the data layer or a profile.
 
 ```text
-IMouseInputSource (no passive platform source ships;
-        │          the harness and tests supply samples)
+IMouseInputSource (read-only passive sources in UAM.Input.Windows/Linux;
+        │          the harness and tests can also supply samples)
         │  PhysicalMouseSample
         ▼
 InputNormalizer (UTC, pixels, Y-up, direction, speed)
@@ -380,6 +392,10 @@ IInputObservationSink  ──►  future research/adaptive consumer
 
 - `InputModePolicy` allows passive monitoring and controlled calibration
   unconditionally but always returns `ModifiesInput = false` for them.
+- Read-only passive sources ship for Windows and Linux through
+  `IPassiveMouseSourceFactory`. `PassiveMonitoringCoordinator` runs one under
+  `InputSessionRunner` in passive mode, counts samples and keeps aggregate
+  telemetry; it never creates a transformation or writes observations.
 - Input transformation is refused unless the user explicitly activated it, a
   non-empty application boundary is named, and a transformation adapter is
   loaded. Windows and Linux ship adapters; every other host reports that no
@@ -425,9 +441,10 @@ UAM.Desktop (Avalonia, composition root)
   `CrosshairImageExporter` (local Skia rendering from the normalized
   `CrosshairSettings`). The page also offers an optional click-through
   crosshair overlay (`CrosshairOverlayHost`) on Windows and X11 Linux
-  (`DISPLAY`). Native Wayland without X11 is reported as unsupported. The
-  overlay is off at launch, never captures the screen, changes no input and
-  closes when UAM quits.
+  (`DISPLAY`). The user can choose one monitor and either keep the crosshair
+  centred or follow the pointer on that monitor. Native Wayland without X11
+  is reported as unsupported. The overlay is off at launch, never captures
+  the screen, changes no input and closes when UAM quits.
 - The optional **Assistant** page reads 33 fixed tips, compliments and game
   comments aloud through `IAssistantVoiceService`. The line inventory lives in
   one embedded manifest (`Assistant/voice-lines.json` in

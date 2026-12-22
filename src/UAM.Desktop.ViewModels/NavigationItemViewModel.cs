@@ -20,6 +20,7 @@ public sealed class NavigationItemViewModel : ObservableObject
         Description = item.Description;
         Section = item.Section;
         ShowSectionHeader = showSectionHeader;
+        Shortcut = NavigationCatalog.ShortcutFor(item.Key);
     }
 
     public PageKey Key { get; }
@@ -36,6 +37,12 @@ public sealed class NavigationItemViewModel : ObservableObject
     /// small caption above each group.
     /// </summary>
     public bool ShowSectionHeader { get; }
+
+    /// <summary>The keyboard shortcut that opens this page, for example Ctrl+1.</summary>
+    public string Shortcut { get; }
+
+    /// <summary>Tooltip text: the description and the shortcut that opens the page.</summary>
+    public string TooltipText => $"{Description} ({Shortcut})";
 
     public bool IsSelected
     {

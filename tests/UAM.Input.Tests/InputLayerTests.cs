@@ -337,6 +337,136 @@ public sealed class InputSessionRunnerTests
     }
 
     [Fact]
+    public async Task PassiveRunRecordsObservationsAndReturnsAggregateTelemetry()
+    {
+        var device = new InputDeviceInfo
+        {
+            DeviceId = "mouse-1",
+            CoordinateSystem = InputCoordinateSystem.CartesianUp
+        };
+        var source = new InMemoryMouseInputSource(
+        [
+            InputNormalizationTests.Sample(0, 0, 0, device),
+            InputNormalizationTests.Sample(0.01, 5, 0, device),
+            InputNormalizationTests.Sample(0.02, 5, 0, device)
+        ]);
+        var sink = new CollectingInputObservationSink();
+        var runner = new InputSessionRunner();
+
+        var telemetry = await runner.RunPassiveAsync(source, sink, Passive);
+
+        Assert.Equal(3, sink.Samples.Count);
+        Assert.NotNull(sink.Telemetry);
+        Assert.Same(telemetry, sink.Telemetry);
+        Assert.Equal(3, telemetry.SampleCount);
+        Assert.Equal(10, telemetry.NetDisplacementPixels, 6);
+        Assert.Equal(InputOperatingMode.PassiveMonitoring, telemetry.Mode);
+        Assert.All(sink.Samples, x =>
+        {
+            Assert.False(x.WasTransformed);
+            Assert.Equal(InputOperatingMode.PassiveMonitoring, x.Mode);
+        });
+    }
+
+    [Fact]
+    public async Task PassiveRunSummarizesWhatWasRecordedWhenItIsCancelled()
+    {
+        var device = new InputDeviceInfo
+        {
+            DeviceId = "mouse-1",
+            CoordinateSystem = InputCoordinateSystem.CartesianUp
+        };
+        var source = new InMemoryMouseInputSource(
+        [
+            InputNormalizationTests.Sample(0, 0, 0, device),
+            InputNormalizationTests.Sample(0.01, 5, 0, device),
+            InputNormalizationTests.Sample(0.02, 5, 0, device)
+        ]);
+        var sink = new CancellingSink();
+        var runner = new InputSessionRunner();
+
+        var telemetry = await runner.RunPassiveAsync(
+            source,
+            sink,
+            Passive,
+            sink.Token);
+
+        Assert.Equal(InputOperatingMode.PassiveMonitoring, telemetry.Mode);
+        Assert.Equal(sink.Inner.Samples.Count, telemetry.SampleCount);
+        Assert.NotNull(sink.Inner.Telemetry);
+    }
+
+    private sealed class CancellingSink : IInputObservationSink, IDisposable
+    {
+        private readonly CancellationTokenSource _cancellation = new();
+        private int _seen;
+
+        public CollectingInputObservationSink Inner { get; } = new();
+
+        public CancellationToken Token => _cancellation.Token;
+
+        public ValueTask OnObservationAsync(
+            NormalizedInputSample sample,
+            CancellationToken cancellationToken = default)
+        {
+            Inner.OnObservationAsync(sample, cancellationToken);
+
+            if (++_seen == 2)
+            {
+                _cancellation.Cancel();
+            }
+
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask OnTelemetryAsync(
+            InputTelemetrySnapshot telemetry,
+            CancellationToken cancellationToken = default)
+        {
+            return Inner.OnTelemetryAsync(telemetry, cancellationToken);
+        }
+
+        public void Dispose() => _cancellation.Dispose();
+    }
+
+    [Fact]
+    public async Task PassiveRunRefusesAnyModeOtherThanPassiveMonitoring()
+    {
+        var source = new InMemoryMouseInputSource(
+        [
+            InputNormalizationTests.Sample(0, 1, 0, InputDeviceInfo.Unknown)
+        ]);
+        var runner = new InputSessionRunner();
+        var options = Passive with
+        {
+            Mode = new InputModeConfiguration
+            {
+                Mode = InputOperatingMode.ControlledCalibration
+            }
+        };
+
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => runner.RunPassiveAsync(
+                source,
+                new CollectingInputObservationSink(),
+                options));
+    }
+
+    [Fact]
+    public void UnavailablePassiveFactoryReportsItsDetailInsteadOfCreatingASource()
+    {
+        var factory = new UnavailablePassiveMouseSourceFactory(
+            "other",
+            "No read-only source.");
+
+        Assert.False(factory.Status.IsAvailable);
+        Assert.Equal("No read-only source.", factory.Status.Detail);
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => factory.Create());
+        Assert.Equal("No read-only source.", exception.Message);
+    }
+
+    [Fact]
     public void InputLayerDoesNotReferenceTheAdaptiveEngineOrDataLayer()
     {
         var references = typeof(InputSessionRunner).Assembly

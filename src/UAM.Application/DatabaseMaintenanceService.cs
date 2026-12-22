@@ -63,6 +63,27 @@ public sealed record DatabaseMaintenanceResult
     public long ReclaimedBytes { get; init; }
 }
 
+/// <summary>
+/// Outcome of the start-up automatic backup step: whether it ran, which file
+/// (if any) was written, and which older automatic copies were removed under
+/// the visible retention limit.
+/// </summary>
+public sealed record AutomaticBackupResult
+{
+    /// <summary>False when the user turned automatic backups off.</summary>
+    public bool Enabled { get; init; } = true;
+
+    /// <summary>The new automatic backup path, or null when none was written.</summary>
+    public string? BackupPath { get; init; }
+
+    public bool Created => BackupPath is not null;
+
+    /// <summary>Older automatic backups removed to respect the retention limit.</summary>
+    public IReadOnlyList<string> RemovedBackups { get; init; } = [];
+
+    public string Message { get; init; } = "";
+}
+
 /// <summary>What a restore replaced, and what it found in the file.</summary>
 public sealed record DatabaseRestoreResult
 {
@@ -110,6 +131,18 @@ public interface IDatabaseMaintenanceService
     /// this start needed no copy.
     /// </summary>
     string? EnsureUpgradeBackup(string version);
+
+    /// <summary>
+    /// Writes one dated automatic copy of the database beside it on the first
+    /// start of a day, then removes only older automatic copies beyond
+    /// <paramref name="retentionLimit"/>. Manual backups, upgrade copies and
+    /// restore safety copies are never touched. When
+    /// <paramref name="enabled"/> is false nothing is written or deleted.
+    /// </summary>
+    AutomaticBackupResult EnsureAutomaticBackup(
+        bool enabled,
+        int retentionLimit,
+        DateTime utcNow);
 
     /// <summary>Runs <c>PRAGMA quick_check</c> and reports sizes and backup state.</summary>
     Task<DatabaseHealthReport> GetHealthAsync(
@@ -687,6 +720,149 @@ public sealed class DatabaseMaintenanceService : IDatabaseMaintenanceService
         File.WriteAllText(marker, version);
 
         return backup;
+    }
+
+    /// <summary>File-name label of automatic backups, between "backup-" and the stamp.</summary>
+    public const string AutomaticBackupLabel = "auto";
+
+    public const int DefaultAutomaticBackupRetention = 5;
+
+    public const int MinimumAutomaticBackupRetention = 1;
+
+    public const int MaximumAutomaticBackupRetention = 20;
+
+    public AutomaticBackupResult EnsureAutomaticBackup(
+        bool enabled,
+        int retentionLimit,
+        DateTime utcNow)
+    {
+        if (!enabled)
+        {
+            return new AutomaticBackupResult
+            {
+                Enabled = false,
+                Message =
+                    "Automatic backups are off. No backup was written and no " +
+                    "existing backup was removed."
+            };
+        }
+
+        var limit = Math.Clamp(
+            retentionLimit,
+            MinimumAutomaticBackupRetention,
+            MaximumAutomaticBackupRetention);
+
+        var database = Path.GetFullPath(_options.DatabasePath);
+
+        // Nothing is stored yet, so there is nothing to copy. Existing
+        // automatic copies (from an earlier database) are left alone.
+        if (!File.Exists(database))
+        {
+            return new AutomaticBackupResult
+            {
+                Message = "No database file exists yet, so no automatic backup was needed."
+            };
+        }
+
+        var directory = Path.GetDirectoryName(database) ?? ".";
+        var name = Path.GetFileNameWithoutExtension(database);
+        var day = utcNow.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        var prefix = $"{name}-backup-{AutomaticBackupLabel}-";
+        string? created = null;
+
+        var today = Directory.Exists(directory)
+            ? Directory.GetFiles(
+                directory,
+                $"{prefix}{day}*.db",
+                SearchOption.TopDirectoryOnly)
+            : [];
+
+        if (today.Length == 0)
+        {
+            try
+            {
+                created = NextFreePath(
+                    BackupPathFor(database, AutomaticBackupLabel, utcNow));
+
+                CopyDatabase(database, created);
+            }
+            catch (Exception exception) when (
+                exception is IOException or UnauthorizedAccessException or
+                SqliteException)
+            {
+                return new AutomaticBackupResult
+                {
+                    Message =
+                        "The automatic backup could not be written: " +
+                        exception.Message +
+                        " No existing backup was removed."
+                };
+            }
+        }
+
+        var removed = PruneAutomaticBackups(directory, prefix, limit);
+
+        var message = created is not null
+            ? $"Wrote automatic backup {Path.GetFileName(created)}."
+            : "An automatic backup from today already exists.";
+
+        if (removed.Count > 0)
+        {
+            message +=
+                $" Removed {removed.Count} older automatic " +
+                $"backup{(removed.Count == 1 ? string.Empty : "s")} to keep " +
+                $"at most {limit}.";
+        }
+
+        return new AutomaticBackupResult
+        {
+            BackupPath = created,
+            RemovedBackups = removed,
+            Message = message
+        };
+    }
+
+    /// <summary>
+    /// Keeps the newest <paramref name="limit"/> automatic backups and removes
+    /// only automatic backups beyond it. The file name carries the sortable
+    /// UTC stamp, so a plain descending name order is newest first.
+    /// </summary>
+    private static IReadOnlyList<string> PruneAutomaticBackups(
+        string directory,
+        string prefix,
+        int limit)
+    {
+        var removed = new List<string>();
+
+        try
+        {
+            var automatic = new DirectoryInfo(directory)
+                .GetFiles($"{prefix}*.db", SearchOption.TopDirectoryOnly)
+                .OrderByDescending(x => x.Name, StringComparer.Ordinal)
+                .ToList();
+
+            foreach (var file in automatic.Skip(limit))
+            {
+                try
+                {
+                    file.Delete();
+                    removed.Add(file.FullName);
+                }
+                catch (Exception exception) when (
+                    exception is IOException or UnauthorizedAccessException)
+                {
+                    // A locked or read-only old copy stays where it is; the
+                    // next start tries again and nothing else is affected.
+                }
+            }
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException)
+        {
+            // Retention cleanup must never stop the app from starting.
+        }
+
+        return removed;
     }
 
     private static async Task CopyDatabaseAsync(

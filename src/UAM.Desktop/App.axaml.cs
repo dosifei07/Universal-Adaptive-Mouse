@@ -55,7 +55,7 @@ public partial class App : Avalonia.Application
             _tutorialPreferences = TutorialPreferences.ForDatabase(
                 dataOptions.DatabasePath);
             _composition = AppComposition.Create(
-                PreserveDataFromPreviousVersion(dataOptions));
+                PrepareLocalData(dataOptions));
             _mainWindow = new MainWindow
             {
                 DataContext = _composition.Main,
@@ -206,35 +206,47 @@ public partial class App : Avalonia.Application
     }
 
     /// <summary>
-    /// Copies the local database before this build opens a file that another
-    /// version wrote, so an upgrade cannot cost a user their sessions. A
-    /// failure here must never stop the app: it is reported to the trace log
-    /// and the start continues.
+    /// Prepares the local database before the app opens it: a copy from an
+    /// older version is kept on upgrade, then one dated automatic backup is
+    /// written per day under the user's visible retention limit. A failure
+    /// here must never stop the app: it is reported to the trace log and the
+    /// start continues.
     /// </summary>
-    private static UAM.Application.UamApplicationOptions
-        PreserveDataFromPreviousVersion(
-            UAM.Application.UamApplicationOptions options)
+    private static UAM.Application.UamApplicationOptions PrepareLocalData(
+        UAM.Application.UamApplicationOptions options)
     {
         var version = UAM.Core.AppVersion.Of(
             typeof(UAM.Application.UamApplicationOptions).Assembly);
 
         try
         {
-            var backup = new UAM.Application.DatabaseMaintenanceService(options)
-                .EnsureUpgradeBackup(version);
+            var service = new UAM.Application.DatabaseMaintenanceService(options);
+            var backup = service.EnsureUpgradeBackup(version);
 
-            return backup is null
-                ? options
-                : options with { UpgradeBackupPath = backup };
+            if (backup is not null)
+            {
+                options = options with { UpgradeBackupPath = backup };
+            }
+
+            var preferences = BackupPreferences.ForDatabase(options.DatabasePath);
+            var automatic = service.EnsureAutomaticBackup(
+                preferences.AutomaticBackupsEnabled,
+                preferences.RetentionLimit,
+                DateTime.UtcNow);
+
+            if (automatic.Created || automatic.RemovedBackups.Count > 0)
+            {
+                UamTrace.Write("Automatic backup: " + automatic.Message);
+            }
         }
         catch (Exception exception)
         {
             UamTrace.Write(
-                "Could not copy the local database before the upgrade: " +
+                "Could not prepare the local database backup: " +
                 exception.Message);
-
-            return options;
         }
+
+        return options;
     }
 
     /// <summary>

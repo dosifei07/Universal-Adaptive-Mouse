@@ -1,10 +1,12 @@
 #!/bin/sh
-# Build the two release artifacts named in the README:
+# Build the release artifacts named in the README:
 #
-#   artifacts/UAM-<version>-win-x64.exe   Windows self-contained single file
-#   artifacts/uam_<version>_amd64.deb     Debian package with the Linux tree
-#   artifacts/SHA256SUMS.txt              checksums for the two files above
-#   artifacts/release-provenance.json     commit, toolchain, flags and hashes
+#   artifacts/UAM-<version>-win-x64.exe      Windows desktop self-contained single file
+#   artifacts/UAM-Cli-<version>-win-x64.zip  small Windows CLI archive (UAM.Cli.exe)
+#   artifacts/uam_<version>_amd64.deb        Debian package with the Linux desktop tree
+#                                            and the CLI at /opt/uam/cli (uam-cli)
+#   artifacts/SHA256SUMS.txt                 checksums for the three files above
+#   artifacts/release-provenance.json        commit, toolchain, flags and hashes
 #
 # Usage: scripts/package.sh [output-directory]
 #
@@ -12,7 +14,7 @@
 # Linux packaging files are in packaging/linux; the Debian control file is
 # generated from packaging/linux/control.in.
 #
-# Requirements: the .NET 10 SDK (see global.json), dpkg-deb, and the Linux
+# Requirements: the .NET 10 SDK (see global.json), dpkg-deb, zip, and the Linux
 # desktop dependencies of the app for a smoke run. The Windows build is a
 # cross-publish; it needs no Windows machine, but it is not run here.
 
@@ -22,6 +24,7 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 out=$(cd "$repo" && mkdir -p "${1:-artifacts}" && cd "${1:-artifacts}" && pwd)
 dotnet=${DOTNET:-dotnet}
 project=src/UAM.Desktop/UAM.Desktop.csproj
+cli_project=src/UAM.Cli/UAM.Cli.csproj
 
 version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' "$repo/Directory.Build.props" | head -n 1)
 if [ -z "$version" ]; then
@@ -30,8 +33,10 @@ if [ -z "$version" ]; then
 fi
 
 echo "UAM $version -> $out"
-rm -rf "$out/win-x64" "$out/linux-x64" "$out/deb"
-rm -f "$out"/UAM-*-win-x64.exe "$out"/uam_*_amd64.deb \
+rm -rf "$out/win-x64" "$out/linux-x64" "$out/deb" \
+    "$out/cli-win-x64" "$out/cli-linux-x64"
+rm -f "$out"/UAM-*-win-x64.exe "$out"/UAM-Cli-*-win-x64.zip \
+    "$out"/uam_*_amd64.deb \
     "$out/SHA256SUMS.txt" "$out/release-provenance.json" \
     "$out"/SHA256SUMS.txt.sig "$out"/SHA256SUMS.txt.asc
 
@@ -41,6 +46,15 @@ rm -f "$out"/UAM-*-win-x64.exe "$out"/uam_*_amd64.deb \
 path_map=${UAM_PATH_MAP:-"$repo=/_/uam"}
 publish_uam() {
     "$dotnet" publish "$repo/$project" -c Release "$@" \
+        -p:ContinuousIntegrationBuild=true \
+        -p:Deterministic=true \
+        -p:PathMap="$path_map" \
+        -p:DebugType=none \
+        -p:IncludeSourceRevisionInInformationalVersion=false
+}
+
+publish_cli() {
+    "$dotnet" publish "$repo/$cli_project" -c Release "$@" \
         -p:ContinuousIntegrationBuild=true \
         -p:Deterministic=true \
         -p:PathMap="$path_map" \
@@ -58,10 +72,27 @@ rm -f "$out"/win-x64/*.pdb
 mv "$out/win-x64/UAM.Desktop.exe" "$out/UAM-$version-win-x64.exe"
 rm -rf "$out/win-x64"
 
+# Windows CLI: one self-contained single file in a small archive. It is kept
+# out of the desktop installer on purpose; command-line users extract the zip.
+publish_cli -r win-x64 --self-contained true \
+    -p:PublishSingleFile=true \
+    -p:IncludeNativeLibrariesForSelfExtract=true \
+    -p:EnableCompressionInSingleFile=true \
+    -o "$out/cli-win-x64"
+rm -f "$out"/cli-win-x64/*.pdb
+(cd "$out/cli-win-x64" && zip -X -q "$out/UAM-Cli-$version-win-x64.zip" UAM.Cli.exe)
+rm -rf "$out/cli-win-x64"
+
 # Linux: a directory tree, which becomes /opt/uam in the package.
 publish_uam -r linux-x64 --self-contained true \
     -o "$out/linux-x64"
 find "$out/linux-x64" -name '*.pdb' -delete
+
+# Linux CLI: a self-contained tree under /opt/uam/cli with a `uam-cli`
+# launcher, so the existing features work from a packaged install.
+publish_cli -r linux-x64 --self-contained true \
+    -o "$out/cli-linux-x64"
+find "$out/cli-linux-x64" -name '*.pdb' -delete
 
 # Debian package tree. The launcher, desktop entry, icon and control template
 # are version controlled; the licence is installed as the Debian copyright
@@ -69,13 +100,16 @@ find "$out/linux-x64" -name '*.pdb' -delete
 root="$out/deb"
 install -d "$root/DEBIAN" \
     "$root/opt/uam" \
+    "$root/opt/uam/cli" \
     "$root/usr/bin" \
     "$root/usr/share/applications" \
     "$root/usr/share/icons/hicolor/256x256/apps" \
     "$root/usr/lib/udev/rules.d" \
     "$root/usr/share/doc/uam"
 cp -a "$out/linux-x64/." "$root/opt/uam/"
+cp -a "$out/cli-linux-x64/." "$root/opt/uam/cli/"
 install -m 755 "$repo/packaging/linux/uam" "$root/usr/bin/uam"
+install -m 755 "$repo/packaging/linux/uam-cli" "$root/usr/bin/uam-cli"
 install -m 644 "$repo/packaging/linux/uam.desktop" "$root/usr/share/applications/uam.desktop"
 install -m 644 "$repo/packaging/linux/uam.png" "$root/usr/share/icons/hicolor/256x256/apps/uam.png"
 install -m 644 "$repo/src/UAM.Input.Linux/99-uam-input.rules" "$root/usr/lib/udev/rules.d/99-uam-input.rules"
@@ -90,7 +124,9 @@ dpkg-deb --root-owner-group -Zxz -b "$root" "$out/uam_${version}_amd64.deb"
 rm -rf "$root"
 
 # Checksums, in the order the README names the files.
-(cd "$out" && sha256sum "UAM-$version-win-x64.exe" "uam_${version}_amd64.deb" > SHA256SUMS.txt)
+(cd "$out" && sha256sum "UAM-$version-win-x64.exe" \
+    "uam_${version}_amd64.deb" \
+    "UAM-Cli-$version-win-x64.zip" > SHA256SUMS.txt)
 
 # Provenance so a release artifact can be traced to a commit, toolchain and
 # exact build inputs without trusting the release notes.
@@ -121,10 +157,11 @@ printf '%s\n' \
     "  \"reproducibleBuild\": {\"deterministic\": true, \"pathMap\": \"$path_map\", \"continuousIntegrationBuild\": true, \"debugType\": \"none\"}," \
     "  \"artifacts\": {" \
     "    \"UAM-$version-win-x64.exe\": {\"sha256\": \"$(sha256sum "$out/UAM-$version-win-x64.exe" | cut -d' ' -f1)\", \"bytes\": $(stat -c%s "$out/UAM-$version-win-x64.exe")}," \
-    "    \"uam_${version}_amd64.deb\": {\"sha256\": \"$(sha256sum "$out/uam_${version}_amd64.deb" | cut -d' ' -f1)\", \"bytes\": $(stat -c%s "$out/uam_${version}_amd64.deb")}" \
+    "    \"uam_${version}_amd64.deb\": {\"sha256\": \"$(sha256sum "$out/uam_${version}_amd64.deb" | cut -d' ' -f1)\", \"bytes\": $(stat -c%s "$out/uam_${version}_amd64.deb")}," \
+    "    \"UAM-Cli-$version-win-x64.zip\": {\"sha256\": \"$(sha256sum "$out/UAM-Cli-$version-win-x64.zip" | cut -d' ' -f1)\", \"bytes\": $(stat -c%s "$out/UAM-Cli-$version-win-x64.zip")}" \
     "  }," \
     "  \"checksumsFile\": {\"name\": \"SHA256SUMS.txt\", \"sha256\": \"$(sha256sum "$out/SHA256SUMS.txt" | cut -d' ' -f1)\"}" \
     "}" > "$out/release-provenance.json"
 
 echo
-(cd "$out" && sha256sum -c SHA256SUMS.txt && ls -l "UAM-$version-win-x64.exe" "uam_${version}_amd64.deb" SHA256SUMS.txt)
+(cd "$out" && sha256sum -c SHA256SUMS.txt && ls -l "UAM-$version-win-x64.exe" "uam_${version}_amd64.deb" "UAM-Cli-$version-win-x64.zip" SHA256SUMS.txt)

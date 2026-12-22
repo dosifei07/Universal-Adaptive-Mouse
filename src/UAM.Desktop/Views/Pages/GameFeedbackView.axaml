@@ -12,7 +12,7 @@
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
                     <TextBlock Classes="warning" TextWrapping="Wrap" VerticalAlignment="Center"
                                Text="{Binding ExperimentalGateMessage}" />
-                    <Button Grid.Column="1" Content="Open Settings" Classes="ghost"
+                    <Button Grid.Column="1" Content="Open Settings" Classes="ghost" AutomationProperties.Name="Open Settings to enable Experimental Mode"
                             VerticalAlignment="Center"
                             Command="{Binding OpenSettingsCommand}" />
                 </Grid>
@@ -37,7 +37,7 @@
                         <TextBlock Classes="muted" TextWrapping="Wrap"
                                    Text="Calibration is a separate, deliberate step. Start audio and trigger sampling, then fire physical trigger pulls in a safe practice range. Label each recorded batch of pulls as hitmarker pulls or as non-hitmarker pulls (for example gunshots that show no hitmarker). Only derived feature vectors stay in memory. A profile needs at least 50 labelled trigger pulls with 95% precision and 80% recall before any inferred rate can be shown." />
                         <Grid ColumnDefinitions="220,*"
-                              RowDefinitions="Auto,Auto,Auto"
+                              RowDefinitions="Auto,Auto,Auto,Auto"
                               RowSpacing="6" ColumnSpacing="8">
                             <TextBlock Grid.Row="0" Grid.Column="0"
                                        Classes="inputLabel"
@@ -63,21 +63,49 @@
                                      AutomationProperties.Name="Game feedback audio source"
                                      Text="{Binding GameFeedbackSourceHint, Mode=TwoWay}"
                                      PlaceholderText="Optional; leave empty for the default output monitor" />
+                            <TextBlock Grid.Row="3" Grid.Column="0"
+                                       Classes="inputLabel"
+                                       VerticalAlignment="Top"
+                                       Text="Foreground game" />
+                            <StackPanel Grid.Row="3" Grid.Column="1" Spacing="4">
+                                <WrapPanel>
+                                    <Button Content="Detect game from foreground window" AutomationProperties.Name="Detect game from foreground window"
+                                            Classes="ghost"
+                                            x:Name="DetectGameButton"
+                                            Margin="0,0,8,0"
+                                            IsEnabled="{Binding CanDetectGame}"
+                                            Command="{Binding DetectGameCommand}" />
+                                    <Button Content="Confirm detected game" AutomationProperties.Name="Confirm the detected game"
+                                            Classes="ghost"
+                                            x:Name="ConfirmDetectedGameButton"
+                                            IsVisible="{Binding IsGameDetectionConfirmationPending}"
+                                            Command="{Binding ConfirmDetectedGameCommand}" />
+                                </WrapPanel>
+                                <TextBlock Classes="caption" TextWrapping="Wrap"
+                                           Text="{Binding GameDetectionHint}" />
+                                <TextBlock Classes="caption" TextWrapping="Wrap"
+                                           x:Name="GameDetectionMessageText"
+                                           IsVisible="{Binding HasGameDetectionMessage}"
+                                           Text="{Binding GameDetectionMessage}" />
+                                <TextBlock Classes="caption" TextWrapping="Wrap"
+                                           x:Name="DetectedApplicationText"
+                                           Text="{Binding DetectedApplicationText}" />
+                            </StackPanel>
                         </Grid>
                         <CheckBox Content="I understand that system-wide capture records all audio on the output, including voice chat or music, and passes it through the in-memory detector buffer"
                                   AutomationProperties.Name="Accept system audio warning"
                                   IsChecked="{Binding GameFeedbackSystemAudioAcknowledged, Mode=TwoWay}" />
                         <WrapPanel>
-                            <Button Content="Start calibration" Classes="primary"
+                            <Button Content="Start calibration" Classes="primary" AutomationProperties.Name="Start game feedback calibration"
                                     Margin="0,0,8,0"
                                     Command="{Binding StartGameFeedbackCalibrationCommand}" />
-                            <Button Content="Label captured pulls as hitmarkers" Classes="ghost"
+                            <Button Content="Label captured pulls as hitmarkers" Classes="ghost" AutomationProperties.Name="Label captured pulls as hitmarkers"
                                     Margin="0,0,8,0"
                                     Command="{Binding LabelGameFeedbackHitPullsCommand}" />
-                            <Button Content="Label captured pulls as misses" Classes="ghost"
+                            <Button Content="Label captured pulls as misses" Classes="ghost" AutomationProperties.Name="Label captured pulls as misses"
                                     Margin="0,0,8,0"
                                     Command="{Binding LabelGameFeedbackMissPullsCommand}" />
-                            <Button Content="Stop and save profile" Classes="ghost"
+                            <Button Content="Stop and save profile" Classes="ghost" AutomationProperties.Name="Stop calibration and save profile"
                                     Command="{Binding StopGameFeedbackCalibrationCommand}" />
                         </WrapPanel>
                         <TextBlock Classes="caption" TextWrapping="Wrap"
@@ -121,7 +149,7 @@
                 </StackPanel>
             </Border>
 
-            <TextBlock Text="{Binding ErrorMessage}" Classes="error"
+            <TextBlock x:Name="GameFeedbackPageErrorText" Text="{Binding ErrorMessage}" Classes="error"
                        IsVisible="{Binding HasError}" TextWrapping="Wrap" />
         </StackPanel>
     </ScrollViewer>
