@@ -156,9 +156,11 @@ Implemented through v0.3:
   maps source paths, emits `release-provenance.json` (commit, toolchain, build
   flags and artifact hashes) and `scripts/verify-release.sh` checks checksums,
   provenance and optional GPG signatures in the release workflow.
-- Crosshair PNG export: the Crosshair page saves the designed crosshair as a
-  transparent PNG for use with an external overlay or crosshair tool. UAM does
-  not create an overlay, capture the screen or change the OS pointer;
+- Crosshair overlay and PNG export: the Crosshair page can show the designed
+  crosshair on a transparent, always-on-top, click-through window over the
+  primary screen (Windows and X11 Linux, off by default, stops when UAM quits),
+  or save it as a transparent PNG for use with an external overlay or crosshair
+  tool. UAM does not capture the screen or change the OS pointer;
   `uam.crosshair.json` and its presets are unchanged.
 - Optional voice assistant with pre-recorded lines: 33 fixed tips, compliments
   and game comments are recorded once, offline, from the user's own Piper + RVC
@@ -898,6 +900,11 @@ docs/
   `Interrupted` partial record with zero counts. Stored summaries stay until the
   user deletes one or confirms **Delete all summaries** on the Transformation
   runs page.
+- The crosshair overlay covers only the primary screen and draws the crosshair
+  at its centre with the configured offset. It needs Windows or X11 Linux; on a
+  native Wayland window it is refused, because UAM cannot make that window
+  click-through. Exclusive full-screen games can cover it, and anti-cheat
+  software may detect overlays. It starts off and closes when UAM quits.
 - Inferred game feedback is a separate experimental opt-in and never affects
   training data, analysis, optimization or profile approval. It stores
   aggregate counts and calibration feature templates in `GameFeedbackRuns` and

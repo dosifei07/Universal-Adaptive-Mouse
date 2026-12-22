@@ -1,5 +1,6 @@
 using UAM.Application;
 using UAM.Desktop.Controls;
+using UAM.Desktop.Platform;
 using UAM.Desktop.ViewModels;
 using UAM.GameFeedback;
 using UAM.GameFeedback.Linux;
@@ -74,6 +75,7 @@ internal static class AppComposition
         var assistantPreferences = AssistantPreferences.ForDatabase(
             options.DatabasePath);
         var assistantVoice = new AssistantVoiceService();
+        var crosshairOverlay = new CrosshairOverlayHost();
 
         // One lease file decides which of the two input-transforming activities
         // may run: a study session or an input transformation, never both.
@@ -137,7 +139,8 @@ internal static class AppComposition
                 crosshairPreferences: crosshairPreferences),
             new CrosshairViewModel(
                 crosshairPreferences,
-                new CrosshairImageExporter()),
+                new CrosshairImageExporter(),
+                crosshairOverlay),
             new AssistantViewModel(
                 assistantPreferences,
                 assistantVoice,
@@ -172,7 +175,8 @@ internal static class AppComposition
             watcher,
             importService,
             assistantVoice,
-            coordinator);
+            coordinator,
+            crosshairOverlay);
     }
 
     public static MainViewModel CreateMainViewModel(
@@ -233,10 +237,12 @@ internal sealed record DesktopComposition(
     WatchedFolderImportService? Watcher,
     IImportService ImportService,
     IDisposable? AssistantVoice = null,
-    TransformationCoordinator? Transformation = null) : IAsyncDisposable
+    TransformationCoordinator? Transformation = null,
+    CrosshairOverlayHost? CrosshairOverlay = null) : IAsyncDisposable
 {
     public async ValueTask DisposeAsync()
     {
+        CrosshairOverlay?.Hide();
         AssistantVoice?.Dispose();
 
         if (Watcher is not null)

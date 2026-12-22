@@ -227,6 +227,34 @@ public sealed class MainViewModelTests
     }
 
     [Fact]
+    public async Task DeactivateCurrentPage_NotifiesOnlyTheOpenPage()
+    {
+        var (main, pages) = Create();
+        await main.InitializeAsync();
+        await main.NavigateAsync(PageKey.Settings);
+
+        main.DeactivateCurrentPage();
+
+        Assert.Equal(1, Page(pages, PageKey.Dashboard).Deactivations);
+        Assert.Equal(1, Page(pages, PageKey.Settings).Deactivations);
+
+        main.DeactivateCurrentPage();
+
+        Assert.Equal(1, Page(pages, PageKey.Dashboard).Deactivations);
+        Assert.Equal(2, Page(pages, PageKey.Settings).Deactivations);
+    }
+
+    [Fact]
+    public void DeactivateCurrentPage_BeforeNavigationDoesNothing()
+    {
+        var (main, pages) = Create();
+
+        main.DeactivateCurrentPage();
+
+        Assert.All(pages, page => Assert.Equal(0, page.Deactivations));
+    }
+
+    [Fact]
     public async Task NavigateCommand_AcceptsAPageKeyOrASidebarItem()
     {
         var (main, _) = Create();

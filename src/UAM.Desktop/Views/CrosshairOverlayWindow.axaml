@@ -1,0 +1,18 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:UAM.Desktop.Controls"
+        x:Class="UAM.Desktop.Views.CrosshairOverlayWindow"
+        x:CompileBindings="False"
+        Title="UAM crosshair overlay"
+        WindowDecorations="None"
+        CanResize="False"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        Topmost="True"
+        Background="Transparent"
+        TransparencyLevelHint="Transparent"
+        WindowStartupLocation="Manual"
+        Focusable="False">
+    <controls:CrosshairOverlayControl x:Name="OverlayControl"
+                                      IsHitTestVisible="False" />
+</Window>

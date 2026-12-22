@@ -21,7 +21,8 @@ public interface IAssistantVoiceService : IDisposable
     Task<AssistantVoiceResult> PlayLineAsync(
         string lineId,
         string voiceFolder,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        AssistantVoiceStatus? validatedStatus = null);
 
     void Stop();
 }

@@ -1,7 +1,12 @@
+using Avalonia.Automation;
+using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using SkiaSharp;
 using UAM.Desktop.Controls;
 using UAM.Desktop.ViewModels;
+using UAM.Desktop.Views.Pages;
 
 namespace UAM.Desktop.Tests;
 
@@ -491,6 +496,147 @@ public sealed class CrosshairTests : IDisposable
         Assert.Equal("picker closed", unconfigured.ExportErrorMessage);
     }
 
+    [Fact]
+    public void ViewModelShowsUpdatesAndStopsTheOverlay()
+    {
+        var overlay = new FakeOverlay();
+        var viewModel = new CrosshairViewModel(
+            CrosshairPreferences.CreateInMemory(),
+            overlay: overlay);
+
+        Assert.True(viewModel.CanShowOverlay);
+        Assert.False(viewModel.IsOverlayVisible);
+        Assert.Equal("Show overlay", viewModel.OverlayButtonText);
+
+        viewModel.ToggleOverlayCommand.Execute(null);
+
+        Assert.True(viewModel.IsOverlayVisible);
+        Assert.True(overlay.IsVisible);
+        Assert.Equal("Stop overlay", viewModel.OverlayButtonText);
+        Assert.Equal(viewModel.Crosshair, overlay.LastSettings);
+        Assert.True(viewModel.HasOverlayStatusMessage);
+        Assert.False(viewModel.HasOverlayErrorMessage);
+
+        viewModel.Gap = 14;
+
+        Assert.Equal(14, overlay.LastSettings!.Gap);
+
+        viewModel.ToggleOverlayCommand.Execute(null);
+
+        Assert.False(viewModel.IsOverlayVisible);
+        Assert.False(overlay.IsVisible);
+        Assert.Equal("Show overlay", viewModel.OverlayButtonText);
+        Assert.Contains("stopped", viewModel.OverlayStatusMessage, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void ViewModelFollowsAnOverlayClosedOutsideThePage()
+    {
+        var overlay = new FakeOverlay();
+        var viewModel = new CrosshairViewModel(
+            CrosshairPreferences.CreateInMemory(),
+            overlay: overlay);
+
+        viewModel.ToggleOverlay();
+        Assert.True(viewModel.IsOverlayVisible);
+
+        overlay.CloseUnexpectedly("The X11 display closed.");
+
+        Assert.False(viewModel.IsOverlayVisible);
+        Assert.Equal("Show overlay", viewModel.OverlayButtonText);
+        Assert.Equal("The X11 display closed.", viewModel.OverlayErrorMessage);
+        Assert.False(viewModel.HasOverlayStatusMessage);
+    }
+
+    [Fact]
+    public void ViewModelReportsOverlayFailuresAndUnsupportedHosts()
+    {
+        var failing = new FakeOverlay
+        {
+            ShowError = "The X11 server has no SHAPE extension."
+        };
+        var viewModel = new CrosshairViewModel(
+            CrosshairPreferences.CreateInMemory(),
+            overlay: failing);
+
+        viewModel.ToggleOverlay();
+
+        Assert.False(viewModel.IsOverlayVisible);
+        Assert.False(failing.IsVisible);
+        Assert.Equal("The X11 server has no SHAPE extension.", viewModel.OverlayErrorMessage);
+        Assert.False(viewModel.HasOverlayStatusMessage);
+
+        var unsupported = new FakeOverlay
+        {
+            Supported = false,
+            Reason = "Wayland cannot make the overlay click-through."
+        };
+        var blocked = new CrosshairViewModel(
+            CrosshairPreferences.CreateInMemory(),
+            overlay: unsupported);
+
+        Assert.False(blocked.CanShowOverlay);
+        Assert.Equal(
+            "Wayland cannot make the overlay click-through.",
+            blocked.OverlaySupportMessage);
+
+        var unconfigured = new CrosshairViewModel(CrosshairPreferences.CreateInMemory());
+
+        Assert.False(unconfigured.CanShowOverlay);
+        Assert.Contains(
+            "not configured",
+            unconfigured.OverlaySupportMessage,
+            StringComparison.Ordinal);
+        unconfigured.ToggleOverlay();
+        Assert.False(unconfigured.IsOverlayVisible);
+        Assert.Contains("not configured", unconfigured.OverlayErrorMessage, StringComparison.Ordinal);
+    }
+
+    [AvaloniaFact]
+    public void CrosshairPageSlidersBindToTheSameValuesAsTheNumberBoxes()
+    {
+        var viewModel = new CrosshairViewModel(CrosshairPreferences.CreateInMemory());
+        var view = new CrosshairView { DataContext = viewModel };
+        var window = new Window
+        {
+            Width = 900,
+            Height = 900,
+            Content = view
+        };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            var sliders = view.GetVisualDescendants()
+                .OfType<Slider>()
+                .ToList();
+
+            Assert.Equal(8, sliders.Count);
+
+            var length = sliders.Single(x =>
+                AutomationProperties.GetName(x) == "Crosshair arm length slider");
+            var gap = sliders.Single(x =>
+                AutomationProperties.GetName(x) == "Crosshair centre gap slider");
+
+            length.Value = 25;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(25, viewModel.Length);
+            Assert.Equal(25, viewModel.Crosshair.Length);
+
+            viewModel.Gap = 12;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(12, gap.Value);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     [Theory]
     [InlineData(null, "crosshair")]
     [InlineData("  ", "crosshair")]
@@ -510,6 +656,73 @@ public sealed class CrosshairTests : IDisposable
         }
         catch (IOException)
         {
+        }
+    }
+
+    private sealed class FakeOverlay : ICrosshairOverlay
+    {
+        public bool Supported { get; init; } = true;
+
+        public string? Reason { get; init; }
+
+        public string? ShowError { get; init; }
+
+        public bool IsVisible { get; private set; }
+
+        public CrosshairSettings? LastSettings { get; private set; }
+
+        public string? LastError { get; private set; }
+
+        public event EventHandler? VisibilityChanged;
+
+        public bool IsSupported => Supported;
+
+        public string? UnsupportedReason => Reason;
+
+        public bool TryShow(CrosshairSettings settings, out string? error)
+        {
+            if (!Supported)
+            {
+                LastError = Reason;
+                error = Reason;
+                return false;
+            }
+
+            if (ShowError is not null)
+            {
+                LastError = ShowError;
+                error = ShowError;
+                return false;
+            }
+
+            LastSettings = settings;
+            IsVisible = true;
+            LastError = null;
+            error = null;
+            return true;
+        }
+
+        public void Update(CrosshairSettings settings)
+        {
+            LastSettings = settings;
+        }
+
+        public void Hide()
+        {
+            IsVisible = false;
+            LastError = null;
+        }
+
+        public void CloseUnexpectedly(string? error = null)
+        {
+            IsVisible = false;
+            LastError = error;
+            VisibilityChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        public void Dispose()
+        {
+            IsVisible = false;
         }
     }
 

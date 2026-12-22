@@ -141,13 +141,24 @@ raw-audio fields. The **Transformation runs** detail section labels the values
 as inferred and states that they are not game telemetry and not evidence that
 the gains helped.
 
-## Crosshair PNG export
+## Crosshair overlay and PNG export
 
-The Crosshair page can export the previewed crosshair as a transparent PNG for
-use with an external overlay or crosshair tool. The bitmap is rendered locally
-from the same normalized settings as the preview; UAM does not create an
-always-on-top overlay, capture the screen, move the pointer or change any input
-setting, and the exported file is only written where the user chooses.
+The Crosshair page can show the previewed crosshair on a transparent,
+always-on-top overlay window that covers the primary screen. The overlay is off
+at every launch, starts only when the user clicks **Show overlay**, stops with
+**Stop overlay**, and closes when UAM quits. It draws only the crosshair from
+the normalized settings and never captures the screen, moves the pointer or
+changes input settings. Before it is kept open, the platform helper must make
+the window click-through (Windows `WS_EX_TRANSPARENT` and `WS_EX_NOACTIVATE`, or
+an empty X11 input shape); if that fails, the window closes at once and the
+Crosshair page shows the reason. A native Wayland window is refused. The
+overlay covers the primary screen only, may be covered by exclusive full-screen
+games, and anti-cheat software may detect overlays.
+
+The Crosshair page can also export the previewed crosshair as a transparent
+PNG for use with an external overlay or crosshair tool. The bitmap is rendered
+locally from the same normalized settings as the preview; the exported file is
+only written where the user chooses.
 
 ## Optional voice assistant
 

@@ -33,6 +33,12 @@ public sealed record AssistantContext
     public GameFeedbackRunSummary? LatestFeedbackRun { get; init; }
 
     public TransformationRunSummary? LatestTransformationRun { get; init; }
+
+    /// <summary>False when the feedback store could not be read.</summary>
+    public bool FeedbackRunsAvailable { get; init; } = true;
+
+    /// <summary>False when the transformation run store could not be read.</summary>
+    public bool TransformationRunsAvailable { get; init; } = true;
 }
 
 /// <summary>
@@ -98,7 +104,7 @@ public static class AssistantMessages
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        if (context.LatestFeedbackRun is { } run)
+        if (context.FeedbackRunsAvailable && context.LatestFeedbackRun is { } run)
         {
             if (run.TriggerPulls > 0)
             {
@@ -108,12 +114,34 @@ public static class AssistantMessages
             return "C";
         }
 
-        if (context.LatestTransformationRun is not null)
+        if (context.TransformationRunsAvailable &&
+            context.LatestTransformationRun is not null)
         {
             return "D";
         }
 
+        if (!context.FeedbackRunsAvailable || !context.TransformationRunsAvailable)
+        {
+            throw new InvalidOperationException(
+                "Stored runs could not be read, so no game comment is available.");
+        }
+
         return context.SessionCount > 0 ? "E" : "F";
+    }
+
+    /// <summary>
+    /// True only when a truthful game comment exists. Branches E and F need
+    /// both stores readable, because they claim that no capture or run is
+    /// stored. A known run in either readable store still permits its branch.
+    /// </summary>
+    public static bool HasGameComment(AssistantContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        return (context.FeedbackRunsAvailable && context.TransformationRunsAvailable) ||
+               (context.FeedbackRunsAvailable && context.LatestFeedbackRun is not null) ||
+               (context.TransformationRunsAvailable &&
+                context.LatestTransformationRun is not null);
     }
 
     public static string KindLabel(AssistantMessageKind kind) => kind switch
@@ -143,12 +171,15 @@ public static class AssistantMessages
 
     private static bool ComplimentApplies(string condition, AssistantContext context)
     {
+        var hasSessions = context.SessionCount > 0;
+        var hasObservations = context.ObservationCount > 0;
+
         return condition switch
         {
-            "sessions" => context.SessionCount > 0,
+            "sessions" => hasSessions && hasObservations,
             "games" => context.GameCount > 0,
             "profile" => HasProfile(context),
-            "first-step" => context.SessionCount <= 0 &&
+            "first-step" => !(hasSessions && hasObservations) &&
                             context.GameCount <= 0 &&
                             !HasProfile(context),
             _ => throw new InvalidOperationException(

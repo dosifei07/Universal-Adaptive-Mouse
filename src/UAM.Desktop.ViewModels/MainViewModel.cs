@@ -123,6 +123,14 @@ public sealed class MainViewModel : ViewModelBase
 
     public PageViewModelBase GetPage(PageKey key) => _pages[key];
 
+    /// <summary>
+    /// Lets the open page stop work or save input before the app exits.
+    /// </summary>
+    public void DeactivateCurrentPage()
+    {
+        _currentPage?.OnDeactivated();
+    }
+
     /// <summary>Opens the first page. Call once after the window is created.</summary>
     public Task InitializeAsync(CancellationToken cancellationToken = default)
     {
@@ -156,8 +164,9 @@ public sealed class MainViewModel : ViewModelBase
 
         ErrorMessage = null;
 
-        // A page that is still loading from the previous navigation no longer
-        // matters once the user has moved on.
+        // A page that is still loading or playing no longer matters once the
+        // user has moved on.
+        _currentPage?.OnDeactivated();
         _activationCts?.Cancel();
         var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _activationCts = cts;

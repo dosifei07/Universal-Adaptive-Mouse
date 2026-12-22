@@ -286,6 +286,34 @@ public sealed class AssistantTests : IDisposable
         Assert.Equal("E", AssistantMessages.GameCommentBranch(branchE));
         Assert.Equal("F", AssistantMessages.GameCommentBranch(branchF));
 
+        // E and F need both stores readable. A failed ordinary read with a
+        // readable empty feedback store cannot claim there is no run.
+        var transformationUnreadable = branchF with
+        {
+            SessionCount = 2,
+            TransformationRunsAvailable = false
+        };
+
+        Assert.False(AssistantMessages.HasGameComment(transformationUnreadable));
+        Assert.Throws<InvalidOperationException>(
+            () => AssistantMessages.GameCommentBranch(transformationUnreadable));
+
+        var feedbackUnreadable = branchF with { FeedbackRunsAvailable = false };
+
+        Assert.False(AssistantMessages.HasGameComment(feedbackUnreadable));
+        Assert.Throws<InvalidOperationException>(
+            () => AssistantMessages.GameCommentBranch(feedbackUnreadable));
+
+        // A known run in either readable store still permits its branch.
+        var knownTransformation = branchD with { FeedbackRunsAvailable = false };
+
+        Assert.True(AssistantMessages.HasGameComment(knownTransformation));
+        Assert.Equal("D", AssistantMessages.GameCommentBranch(knownTransformation));
+        Assert.True(AssistantMessages.HasGameComment(branchA with
+        {
+            TransformationRunsAvailable = false
+        }));
+
         // A feedback run wins over a transformation run.
         Assert.Equal(
             "A",
@@ -377,8 +405,18 @@ public sealed class AssistantTests : IDisposable
         Assert.Equal("compliment.first-step", AssistantMessages.SelectCompliment(empty, 0).Id);
         Assert.Equal("compliment.first-step", AssistantMessages.SelectCompliment(empty, 7).Id);
 
-        var sessionsOnly = new AssistantContext { SessionCount = 2 };
+        var sessionsOnly = new AssistantContext
+        {
+            SessionCount = 2,
+            ObservationCount = 5
+        };
         Assert.Equal("compliment.sessions", AssistantMessages.SelectCompliment(sessionsOnly, 0).Id);
+
+        // Sessions without observations must not claim observations.
+        var sessionsWithoutObservations = new AssistantContext { SessionCount = 2 };
+        Assert.Equal(
+            "compliment.first-step",
+            AssistantMessages.SelectCompliment(sessionsWithoutObservations, 0).Id);
 
         var gamesOnly = new AssistantContext { GameCount = 2 };
         Assert.Equal("compliment.games", AssistantMessages.SelectCompliment(gamesOnly, 0).Id);
@@ -417,15 +455,14 @@ public sealed class AssistantTests : IDisposable
     // ---- View model ----
 
     [Fact]
-    public void PreferencesStartOffWithTheSuppliedVoiceFolderAndReload()
+    public void PreferencesStartOffWithNoVoiceFolderAndReload()
     {
         var databasePath = Path.Combine(_folder, "uam.db");
         var store = AssistantPreferences.ForDatabase(databasePath);
 
         Assert.False(store.Enabled);
-        Assert.Equal(
-            AssistantPreferences.DefaultVoiceFolder,
-            store.VoiceFolder);
+        Assert.Empty(AssistantPreferences.DefaultVoiceFolder);
+        Assert.Empty(store.VoiceFolder);
 
         store.Save(true, "/tmp/my-voice");
 
@@ -446,9 +483,7 @@ public sealed class AssistantTests : IDisposable
         var preferences = AssistantPreferences.ForDatabase(databasePath);
 
         Assert.False(preferences.Enabled);
-        Assert.Equal(
-            AssistantPreferences.DefaultVoiceFolder,
-            preferences.VoiceFolder);
+        Assert.Equal(string.Empty, preferences.VoiceFolder);
     }
 
     [Fact]
@@ -482,7 +517,7 @@ public sealed class AssistantTests : IDisposable
         Assert.True(viewModel.HasRecentMessages);
         Assert.Equal(firstLine.Text, viewModel.RecentMessages[0].Text);
         Assert.Equal("Tip", viewModel.RecentMessages[0].KindLabel);
-        Assert.Equal(AssistantPreferences.DefaultVoiceFolder, voice.LastFolder);
+        Assert.Equal(string.Empty, voice.LastFolder);
 
         await viewModel.CommentOnGameAsync();
         await viewModel.ComplimentAsync();
@@ -493,8 +528,12 @@ public sealed class AssistantTests : IDisposable
 
         viewModel.VoiceFolder = "/tmp/other-voice";
 
-        Assert.Equal("/tmp/other-voice", preferences.VoiceFolder);
         Assert.Equal("/tmp/other-voice", viewModel.VoiceFolder);
+        Assert.Equal(string.Empty, preferences.VoiceFolder);
+
+        viewModel.SavePreferences();
+
+        Assert.Equal("/tmp/other-voice", preferences.VoiceFolder);
 
         // The list keeps only the five newest lines, and tips rotate through
         // the eligible pool in documented order.
@@ -616,6 +655,119 @@ public sealed class AssistantTests : IDisposable
         Assert.Equal("Stopped speaking.", viewModel.StatusMessage);
     }
 
+    [Fact]
+    public async Task ViewModelWithholdsGameCommentWhenAStoredReadFails()
+    {
+        var preferences = AssistantPreferences.CreateInMemory();
+        var voice = new FakeVoice();
+        var viewModel = new AssistantViewModel(
+            preferences,
+            voice,
+            gameFeedback: new FakeFeedbackService([], failReads: true),
+            runSummaries: new FakeRunSummaryService([]))
+        {
+            IsEnabled = true
+        };
+
+        await viewModel.RefreshAsync();
+        await viewModel.CommentOnGameAsync();
+
+        Assert.Empty(voice.PlayedLineIds);
+        Assert.True(viewModel.HasAssistantError);
+        Assert.Contains(
+            "could not read",
+            viewModel.AssistantError,
+            StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ViewModelWithholdsNoDataCommentWhenTransformationReadFails()
+    {
+        var preferences = AssistantPreferences.CreateInMemory();
+        var voice = new FakeVoice();
+        var viewModel = new AssistantViewModel(
+            preferences,
+            voice,
+            gameFeedback: new FakeFeedbackService([]),
+            runSummaries: new FakeRunSummaryService([], failReads: true))
+        {
+            IsEnabled = true
+        };
+
+        await viewModel.RefreshAsync();
+        await viewModel.CommentOnGameAsync();
+
+        Assert.Empty(voice.PlayedLineIds);
+        Assert.True(viewModel.HasAssistantError);
+        Assert.Contains(
+            "could not read",
+            viewModel.AssistantError,
+            StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task OldPlaybackCompletionDoesNotClobberANewLine()
+    {
+        var preferences = AssistantPreferences.CreateInMemory();
+        var voice = new DeferredVoice();
+        var viewModel = new AssistantViewModel(preferences, voice)
+        {
+            IsEnabled = true
+        };
+
+        var first = viewModel.ReadTipAsync();
+
+        Assert.True(viewModel.IsSpeaking);
+
+        viewModel.StopSpeaking();
+        Assert.False(viewModel.IsSpeaking);
+        Assert.Equal("Stopped speaking.", viewModel.StatusMessage);
+
+        var second = viewModel.ReadTipAsync();
+
+        Assert.True(viewModel.IsSpeaking);
+
+        voice.SecondLine.SetResult(new AssistantVoiceResult(true, "The line was read aloud."));
+        await second;
+
+        Assert.False(viewModel.IsSpeaking);
+        Assert.Equal("The line was read aloud.", viewModel.StatusMessage);
+
+        // The cancelled first line resumes after the second line finished.
+        // It must not overwrite the newer status or speaking state.
+        voice.FirstLine.SetResult(new AssistantVoiceResult(true, "Stopped speaking."));
+        await first;
+
+        Assert.False(viewModel.IsSpeaking);
+        Assert.Equal("The line was read aloud.", viewModel.StatusMessage);
+    }
+
+    [Fact]
+    public async Task ViewModelStopsPlaybackWhenDisabledOrPageLeft()
+    {
+        var preferences = AssistantPreferences.CreateInMemory();
+        var voice = new FakeVoice { BlockPlayback = true };
+        var viewModel = new AssistantViewModel(preferences, voice) { IsEnabled = true };
+
+        var speech = viewModel.ReadTipAsync();
+
+        Assert.True(viewModel.IsSpeaking);
+
+        viewModel.IsEnabled = false;
+
+        await speech;
+
+        Assert.False(viewModel.IsSpeaking);
+        Assert.True(voice.LastToken!.Value.IsCancellationRequested);
+        Assert.Equal(1, voice.StopCount);
+
+        viewModel.IsEnabled = true;
+        viewModel.OnDeactivated();
+
+        Assert.Equal(2, voice.StopCount);
+        Assert.Equal(string.Empty, preferences.VoiceFolder);
+    }
+
     // ---- Voice bank validation ----
 
     [Fact]
@@ -719,6 +871,69 @@ public sealed class AssistantTests : IDisposable
 
         Assert.False(broken.IsReady);
         Assert.Contains("Voice bank incomplete", broken.Summary, StringComparison.Ordinal);
+
+        var wrongBankRate = service.CheckStatus(WriteBank(-4, 1, sampleRate: 44100));
+
+        Assert.False(wrongBankRate.IsReady);
+        Assert.Contains("sample rate", wrongBankRate.Summary, StringComparison.OrdinalIgnoreCase);
+
+        var wrongWavRateFolder = WriteBank(-4, 1);
+        WriteWav(
+            Path.Combine(wrongWavRateFolder, "lines", "tip.general.01.wav"),
+            sampleRate: 44100);
+
+        var wrongWavRate = service.CheckStatus(wrongWavRateFolder);
+
+        Assert.False(wrongWavRate.IsReady);
+        Assert.Contains("tip.general.01", wrongWavRate.Summary, StringComparison.Ordinal);
+
+        var stereoFolder = WriteBank(-4, 1);
+        WriteWav(
+            Path.Combine(stereoFolder, "lines", "tip.general.01.wav"),
+            channels: 2);
+
+        Assert.False(service.CheckStatus(stereoFolder).IsReady);
+
+        var eightBitFolder = WriteBank(-4, 1);
+        WriteWav(
+            Path.Combine(eightBitFolder, "lines", "tip.general.01.wav"),
+            bits: 8);
+
+        Assert.False(service.CheckStatus(eightBitFolder).IsReady);
+    }
+
+    [Fact]
+    public void VoiceServiceRejectsTruncatedWavDataChunk()
+    {
+        using var service = new AssistantVoiceService();
+        var folder = WriteBank(-4, 1);
+        var path = Path.Combine(folder, "lines", "tip.general.01.wav");
+
+        // The data chunk claims 32 bytes of samples but the file ends after
+        // only 10, so a decoder would read past the end of the file.
+        using (var stream = File.Create(path))
+        using (var writer = new BinaryWriter(stream))
+        {
+            writer.Write("RIFF"u8);
+            writer.Write(36 + 32);
+            writer.Write("WAVE"u8);
+            writer.Write("fmt "u8);
+            writer.Write(16);
+            writer.Write((short)1);
+            writer.Write((short)1);
+            writer.Write(48000);
+            writer.Write(48000 * 2);
+            writer.Write((short)2);
+            writer.Write((short)16);
+            writer.Write("data"u8);
+            writer.Write(32);
+            writer.Write(new byte[10]);
+        }
+
+        var status = service.CheckStatus(folder);
+
+        Assert.False(status.IsReady);
+        Assert.Contains("tip.general.01", status.Summary, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -760,7 +975,12 @@ public sealed class AssistantTests : IDisposable
 
     // ---- Helpers ----
 
-    private string WriteBank(int pitch, int version, string? omit = null, string? extra = null)
+    private string WriteBank(
+        int pitch,
+        int version,
+        string? omit = null,
+        string? extra = null,
+        int sampleRate = 48000)
     {
         var folder = Path.Combine(_folder, "voice-" + Guid.NewGuid().ToString("N"));
         var linesFolder = Path.Combine(folder, "lines");
@@ -790,7 +1010,7 @@ public sealed class AssistantTests : IDisposable
         {
             bankVersion = version,
             pitch,
-            sampleRate = 48000,
+            sampleRate,
             model = "voice.pth",
             modelSha256 = new string('a', 64),
             generatedAtUtc = "2026-12-21T00:00:00Z",
@@ -804,12 +1024,30 @@ public sealed class AssistantTests : IDisposable
         return folder;
     }
 
-    private static void WriteWav(string path)
+    private static void WriteWav(
+        string path,
+        int sampleRate = 48000,
+        short channels = 1,
+        short bits = 16,
+        short format = 1)
     {
-        var bytes = new byte[64];
-        "RIFF"u8.CopyTo(bytes.AsSpan(0));
-        "WAVE"u8.CopyTo(bytes.AsSpan(8));
-        File.WriteAllBytes(path, bytes);
+        const int dataBytes = 32;
+        using var stream = File.Create(path);
+        using var writer = new BinaryWriter(stream);
+        writer.Write(new byte[] { (byte)'R', (byte)'I', (byte)'F', (byte)'F' });
+        writer.Write(36 + dataBytes);
+        writer.Write(new byte[] { (byte)'W', (byte)'A', (byte)'V', (byte)'E' });
+        writer.Write(new byte[] { (byte)'f', (byte)'m', (byte)'t', (byte)' ' });
+        writer.Write(16);
+        writer.Write(format);
+        writer.Write(channels);
+        writer.Write(sampleRate);
+        writer.Write(sampleRate * channels * bits / 8);
+        writer.Write((short)(channels * bits / 8));
+        writer.Write(bits);
+        writer.Write(new byte[] { (byte)'d', (byte)'a', (byte)'t', (byte)'a' });
+        writer.Write(dataBytes);
+        writer.Write(new byte[dataBytes]);
     }
 
     private static string? FindPython()
@@ -894,6 +1132,10 @@ public sealed class AssistantTests : IDisposable
         public AssistantVoiceResult Result { get; set; } =
             new(true, "The line was read aloud.");
 
+        public bool BlockPlayback { get; set; }
+
+        public CancellationToken? LastToken { get; private set; }
+
         public List<string> PlayedLineIds { get; } = [];
 
         public string? LastFolder { get; private set; }
@@ -906,19 +1148,65 @@ public sealed class AssistantTests : IDisposable
             return Status;
         }
 
-        public Task<AssistantVoiceResult> PlayLineAsync(
+        public async Task<AssistantVoiceResult> PlayLineAsync(
             string lineId,
             string voiceFolder,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            AssistantVoiceStatus? validatedStatus = null)
         {
             PlayedLineIds.Add(lineId);
             LastFolder = voiceFolder;
-            return Task.FromResult(Result);
+            LastToken = cancellationToken;
+
+            if (BlockPlayback)
+            {
+                try
+                {
+                    await Task.Delay(Timeout.Infinite, cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    return new AssistantVoiceResult(true, "Stopped speaking.");
+                }
+            }
+
+            return Result;
         }
 
         public void Stop()
         {
             StopCount++;
+        }
+
+        public void Dispose()
+        {
+        }
+    }
+
+    private sealed class DeferredVoice : IAssistantVoiceService
+    {
+        private int _calls;
+
+        public TaskCompletionSource<AssistantVoiceResult> FirstLine { get; } = new();
+
+        public TaskCompletionSource<AssistantVoiceResult> SecondLine { get; } = new();
+
+        public AssistantVoiceStatus CheckStatus(string voiceFolder) =>
+            new(true, "Voice bank ready: 33 of 33 lines.", "Ready.");
+
+        public Task<AssistantVoiceResult> PlayLineAsync(
+            string lineId,
+            string voiceFolder,
+            CancellationToken cancellationToken = default,
+            AssistantVoiceStatus? validatedStatus = null)
+        {
+            return Interlocked.Increment(ref _calls) == 1
+                ? FirstLine.Task
+                : SecondLine.Task;
+        }
+
+        public void Stop()
+        {
         }
 
         public void Dispose()
@@ -939,7 +1227,8 @@ public sealed class AssistantTests : IDisposable
     }
 
     private sealed class FakeFeedbackService(
-        IReadOnlyList<GameFeedbackRunSummary> runs) : IGameFeedbackService
+        IReadOnlyList<GameFeedbackRunSummary> runs,
+        bool failReads = false) : IGameFeedbackService
     {
         public Task SaveProfileAsync(
             GameFeedbackProfile profile,
@@ -965,7 +1254,10 @@ public sealed class AssistantTests : IDisposable
 
         public Task<IReadOnlyList<GameFeedbackRunSummary>> GetRunsAsync(
             CancellationToken cancellationToken = default) =>
-            Task.FromResult(runs);
+            failReads
+                ? Task.FromException<IReadOnlyList<GameFeedbackRunSummary>>(
+                    new IOException("feedback store failed"))
+                : Task.FromResult(runs);
 
         public Task<GameFeedbackRunSummary?> GetRunAsync(
             string id,
@@ -988,7 +1280,8 @@ public sealed class AssistantTests : IDisposable
     }
 
     private sealed class FakeRunSummaryService(
-        IReadOnlyList<TransformationRunSummary> summaries)
+        IReadOnlyList<TransformationRunSummary> summaries,
+        bool failReads = false)
         : ITransformationRunSummaryService
     {
         public Task SaveAsync(
@@ -997,7 +1290,10 @@ public sealed class AssistantTests : IDisposable
 
         public Task<IReadOnlyList<TransformationRunSummary>> GetSummariesAsync(
             CancellationToken cancellationToken = default) =>
-            Task.FromResult(summaries);
+            failReads
+                ? Task.FromException<IReadOnlyList<TransformationRunSummary>>(
+                    new IOException("transformation store failed"))
+                : Task.FromResult(summaries);
 
         public Task<TransformationRunSummary?> GetSummaryAsync(
             string id,

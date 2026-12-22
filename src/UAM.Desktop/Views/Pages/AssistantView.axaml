@@ -25,14 +25,15 @@
                     </Grid>
 
                     <StackPanel Spacing="4">
-                        <TextBlock Classes="inputLabel" Text="Voice model folder" />
-                        <TextBox AutomationProperties.Name="Voice model folder"
+                        <TextBlock Classes="inputLabel" Text="Voice bank folder" />
+                        <TextBox AutomationProperties.Name="Voice bank folder"
                                  Text="{Binding VoiceFolder, Mode=TwoWay}"
-                                 PlaceholderText="Folder with the RVC .pth model and .index file" />
+                                 LostFocus="OnVoiceFolderLostFocus"
+                                 PlaceholderText="Folder that holds lines/bank.json" />
                         <TextBlock Classes="caption" TextWrapping="Wrap"
                                    Text="The folder holds the generated voice bank in lines/ with a bank.json manifest. Record it once with scripts/generate-assistant-voice-bank.py on this computer; the app only plays those WAV files and starts no model. All files stay on this computer." />
                         <TextBlock Classes="caption" TextWrapping="Wrap"
-                                   Text="How to generate the bank: run the script once with the voice model folder and its .uam-runtime voice engine. The bank has 33 short lines at pitch -4. Record again only if a line changes or a file is missing." />
+                                   Text="How to generate the bank: run the script once with your RVC voice model folder (the folder with the .pth and .index files) and its .uam-runtime voice engine. The bank has 33 short lines at pitch -4. Record again only if a line changes or a file is missing." />
                     </StackPanel>
 
                     <TextBlock Text="{Binding VoiceStatusText}"

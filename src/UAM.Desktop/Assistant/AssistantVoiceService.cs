@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
 using UAM.Desktop.ViewModels;
 
@@ -15,7 +16,7 @@ namespace UAM.Desktop;
 /// </summary>
 public sealed class AssistantVoiceService : IAssistantVoiceService
 {
-    private const uint SndSync = 0x0000;
+    private const uint SndAsync = 0x0001;
     private const uint SndNoDefault = 0x0002;
     private const uint SndFilename = 0x20000;
 
@@ -28,6 +29,7 @@ public sealed class AssistantVoiceService : IAssistantVoiceService
 
     private readonly object _gate = new();
     private Process? _player;
+    private CancellationTokenSource? _playbackCts;
     private bool _stopRequested;
     private bool _disposed;
 
@@ -107,6 +109,15 @@ public sealed class AssistantVoiceService : IAssistantVoiceService
                 $"pitch {AssistantVoiceLines.Pitch}. Record the bank again.");
         }
 
+        if (bank.SampleRate != AssistantVoiceLines.SampleRate)
+        {
+            return new AssistantVoiceStatus(
+                false,
+                "Voice bank incomplete — bank sample rate is not 48000.",
+                $"bank.json has sampleRate {bank.SampleRate}; all lines must be 48 kHz " +
+                "PCM16 mono WAV. Record the bank again.");
+        }
+
         var byId = new Dictionary<string, BankLine>(StringComparer.Ordinal);
         var extra = new List<string>();
 
@@ -138,7 +149,9 @@ public sealed class AssistantVoiceService : IAssistantVoiceService
             }
 
             if (!string.Equals(entry.File, line.File, StringComparison.Ordinal) ||
-                !IsReadableWav(Path.Combine(linesFolder, line.File)))
+                !IsReadableWav(
+                    Path.Combine(linesFolder, line.File),
+                    AssistantVoiceLines.SampleRate))
             {
                 unreadable.Add(line.Id);
             }
@@ -190,7 +203,8 @@ public sealed class AssistantVoiceService : IAssistantVoiceService
     public async Task<AssistantVoiceResult> PlayLineAsync(
         string lineId,
         string voiceFolder,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        AssistantVoiceStatus? validatedStatus = null)
     {
         if (_disposed)
         {
@@ -207,7 +221,9 @@ public sealed class AssistantVoiceService : IAssistantVoiceService
         }
 
         var folder = voiceFolder?.Trim() ?? string.Empty;
-        var status = CheckStatus(folder);
+        var status = validatedStatus is { IsReady: true }
+            ? validatedStatus
+            : CheckStatus(folder);
 
         if (!status.IsReady)
         {
@@ -247,24 +263,31 @@ public sealed class AssistantVoiceService : IAssistantVoiceService
 
     public void Stop()
     {
+        CancellationTokenSource? playback;
+
         lock (_gate)
         {
             _stopRequested = true;
+            playback = _playbackCts;
 
             if (_player is { } player)
             {
                 KillProcess(player);
             }
+
+            if (OperatingSystem.IsWindows())
+            {
+                StopWindowsSound();
+            }
         }
 
-        if (OperatingSystem.IsWindows())
-        {
-            StopWindowsSound();
-        }
+        CancelPlayback(playback);
     }
 
     public void Dispose()
     {
+        CancellationTokenSource? playback;
+
         lock (_gate)
         {
             if (_disposed)
@@ -274,6 +297,7 @@ public sealed class AssistantVoiceService : IAssistantVoiceService
 
             _disposed = true;
             _stopRequested = true;
+            playback = _playbackCts;
 
             if (_player is { } player)
             {
@@ -281,10 +305,46 @@ public sealed class AssistantVoiceService : IAssistantVoiceService
                 _player = null;
             }
         }
+
+        if (OperatingSystem.IsWindows())
+        {
+            StopWindowsSound();
+        }
+
+        CancelPlayback(playback);
     }
 
-    private static bool IsReadableWav(string path)
+    private static void CancelPlayback(CancellationTokenSource? playback)
     {
+        if (playback is null)
+        {
+            return;
+        }
+
+        try
+        {
+            playback.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // The playback already finished and released its source.
+        }
+    }
+
+    /// <summary>
+    /// True only for a PCM16, mono, 48 kHz WAV with audio data. A short or
+    /// differently encoded file is rejected before playback.
+    /// </summary>
+    private static bool IsReadableWav(string path, int expectedSampleRate) =>
+        TryReadWavData(path, expectedSampleRate, out _);
+
+    private static bool TryReadWavData(
+        string path,
+        int expectedSampleRate,
+        out long dataBytes)
+    {
+        dataBytes = 0;
+
         try
         {
             var info = new FileInfo(path);
@@ -295,20 +355,95 @@ public sealed class AssistantVoiceService : IAssistantVoiceService
             }
 
             using var stream = File.OpenRead(path);
-            Span<byte> header = stackalloc byte[12];
+            using var reader = new BinaryReader(stream, Encoding.ASCII, leaveOpen: true);
 
-            if (stream.Read(header) != 12)
+            if (stream.Length < 12)
             {
                 return false;
             }
 
-            return header[0] == (byte)'R' && header[1] == (byte)'I' &&
-                   header[2] == (byte)'F' && header[3] == (byte)'F' &&
-                   header[8] == (byte)'W' && header[9] == (byte)'A' &&
-                   header[10] == (byte)'V' && header[11] == (byte)'E';
+            var riff = reader.ReadBytes(4);
+            reader.ReadUInt32();
+            var wave = reader.ReadBytes(4);
+
+            if (riff.Length != 4 || wave.Length != 4 ||
+                riff[0] != (byte)'R' || riff[1] != (byte)'I' ||
+                riff[2] != (byte)'F' || riff[3] != (byte)'F' ||
+                wave[0] != (byte)'W' || wave[1] != (byte)'A' ||
+                wave[2] != (byte)'V' || wave[3] != (byte)'E')
+            {
+                return false;
+            }
+
+            var hasFormat = false;
+            long dataSize = 0;
+
+            while (stream.Position + 8 <= stream.Length)
+            {
+                var idBytes = reader.ReadBytes(4);
+
+                if (idBytes.Length != 4)
+                {
+                    break;
+                }
+
+                var size = reader.ReadUInt32();
+                var id = Encoding.ASCII.GetString(idBytes);
+                var chunkEnd = stream.Position + size + (size & 1u);
+
+                if (id == "fmt ")
+                {
+                    if (size < 16 || stream.Position + 16 > stream.Length)
+                    {
+                        return false;
+                    }
+
+                    var format = reader.ReadUInt16();
+                    var channels = reader.ReadUInt16();
+                    var sampleRate = reader.ReadUInt32();
+                    reader.ReadUInt32();
+                    reader.ReadUInt16();
+                    var bitsPerSample = reader.ReadUInt16();
+
+                    if (format != 1 || channels != 1 ||
+                        sampleRate != (uint)expectedSampleRate ||
+                        bitsPerSample != 16)
+                    {
+                        return false;
+                    }
+
+                    hasFormat = true;
+                }
+                else if (id == "data")
+                {
+                    if (size == 0)
+                    {
+                        return false;
+                    }
+
+                    dataSize = size;
+                }
+
+                if (chunkEnd < stream.Position || chunkEnd > stream.Length)
+                {
+                    // A chunk that claims bytes past the end of the file is
+                    // truncated, not a valid WAV.
+                    return false;
+                }
+
+                stream.Position = (long)chunkEnd;
+
+                if (hasFormat && dataSize > 0)
+                {
+                    dataBytes = dataSize;
+                    return true;
+                }
+            }
+
+            return false;
         }
         catch (Exception exception) when (
-            exception is IOException or UnauthorizedAccessException)
+            exception is IOException or UnauthorizedAccessException or EndOfStreamException)
         {
             return false;
         }
@@ -335,13 +470,7 @@ public sealed class AssistantVoiceService : IAssistantVoiceService
 
         if (OperatingSystem.IsWindows())
         {
-            await Task.Run(
-                () => PlaySound(wav, IntPtr.Zero, SndFilename | SndSync | SndNoDefault),
-                CancellationToken.None).ConfigureAwait(false);
-
-            return IsStopRequested()
-                ? (true, "Stopped speaking.")
-                : (true, "The line was read aloud.");
+            return await PlayWindowsAsync(wav, cancellationToken).ConfigureAwait(false);
         }
 
         var player = FindAudioPlayer();
@@ -425,6 +554,90 @@ public sealed class AssistantVoiceService : IAssistantVoiceService
         }
 
         return (true, "The line was read aloud.");
+    }
+
+    private async Task<(bool Success, string Message)> PlayWindowsAsync(
+        string wav,
+        CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return (true, "Stopped speaking.");
+        }
+
+        if (!TryReadWavData(wav, AssistantVoiceLines.SampleRate, out var dataBytes))
+        {
+            return (false, "The voice line file could not be read.");
+        }
+
+        // A linked source lets Stop() wake the duration wait as well as stop
+        // the sound; cancellation through the call token still works too.
+        using var playbackCts = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken);
+        using var registration = playbackCts.Token.Register(() =>
+        {
+            lock (_gate)
+            {
+                StopWindowsSound();
+            }
+        });
+
+        bool started;
+
+        // Start the sound while holding the gate, so Stop() cannot run
+        // before the sound begins. SndAsync returns at once, so the lock
+        // is held only for the start call.
+        lock (_gate)
+        {
+            if (_stopRequested || cancellationToken.IsCancellationRequested)
+            {
+                return (true, "Stopped speaking.");
+            }
+
+            _playbackCts = playbackCts;
+            started = PlaySound(
+                wav,
+                IntPtr.Zero,
+                SndFilename | SndAsync | SndNoDefault);
+        }
+
+        try
+        {
+            if (!started)
+            {
+                return (false, "Windows could not play the voice line.");
+            }
+
+            var duration = TimeSpan.FromSeconds(
+                (double)dataBytes /
+                (AssistantVoiceLines.SampleRate * 2.0));
+
+            try
+            {
+                await Task.Delay(duration, playbackCts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // StopWindowsSound already stopped the sound.
+            }
+
+            if (IsStopRequested() || cancellationToken.IsCancellationRequested)
+            {
+                return (true, "Stopped speaking.");
+            }
+
+            return (true, "The line was read aloud.");
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                if (ReferenceEquals(_playbackCts, playbackCts))
+                {
+                    _playbackCts = null;
+                }
+            }
+        }
     }
 
     private bool IsStopRequested()

@@ -11,8 +11,10 @@ public sealed class AssistantPreferences
 {
     public const string FileName = "uam.assistant.json";
 
-    /// <summary>The folder the user supplied for the RVC voice model.</summary>
-    public const string DefaultVoiceFolder = "/home/dosifei08/Documents/AI/Voice";
+    /// <summary>
+    /// Empty by default. The user enters the folder that holds the voice bank.
+    /// </summary>
+    public const string DefaultVoiceFolder = "";
 
     private const int MaximumFolderLength = 500;
 
@@ -37,7 +39,7 @@ public sealed class AssistantPreferences
     /// <summary>True only when the user turned the optional assistant on.</summary>
     public bool Enabled { get; private set; }
 
-    /// <summary>Folder that holds the voice model files.</summary>
+    /// <summary>Folder that holds the pre-recorded voice bank.</summary>
     public string VoiceFolder { get; private set; } = DefaultVoiceFolder;
 
     /// <summary>Raised after the settings change.</summary>

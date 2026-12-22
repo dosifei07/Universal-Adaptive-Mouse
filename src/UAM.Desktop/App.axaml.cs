@@ -362,6 +362,12 @@ public partial class App : Avalonia.Application
 
         try
         {
+            // Save page input (for example the voice folder) before exit.
+            _composition?.Main.DeactivateCurrentPage();
+
+            // The overlay has no close button, so it goes with the app.
+            _composition?.CrosshairOverlay?.Hide();
+
             // Release the hook before the process ends.
             if (_composition?.Transformation is { } transformation)
             {
@@ -408,6 +414,10 @@ public partial class App : Avalonia.Application
 
         if (Transformation?.IsTransforming != true)
         {
+            // The window will close and the app will exit, so save input and
+            // stop the overlay.
+            _composition?.Main.DeactivateCurrentPage();
+            _composition?.CrosshairOverlay?.Hide();
             return;
         }
 

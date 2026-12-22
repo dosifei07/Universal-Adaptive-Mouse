@@ -1,5 +1,17 @@
 # Release notes
 
+## Unreleased — Crosshair overlay
+
+- **Optional crosshair overlay.** The Crosshair page can show the designed
+  crosshair on a transparent, always-on-top, click-through window over the
+  primary screen. It is off at every launch, starts only from **Show overlay**,
+  stops with **Stop overlay** and closes when UAM quits. It needs Windows or
+  X11 Linux; a native Wayland window is refused with a plain reason. The
+  overlay draws only the crosshair from the saved normalized settings, never
+  captures the screen, moves the pointer or changes input, and leaves
+  `uam.crosshair.json`, presets and PNG export unchanged. Exclusive full-screen
+  games may cover it, and anti-cheat software may detect overlays.
+
 ## v1.2.8 — Game feedback capture, crosshair export, voice lines, menu reorganisation
 
 Released 2026-12-21.

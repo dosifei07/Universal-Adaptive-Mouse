@@ -138,10 +138,11 @@ The complete inventory is in [`docs/assistant-voice-lines.md`](assistant-voice-l
 Let the user use the crosshair they designed in UAM inside a game through an
 external overlay or crosshair tool, by exporting it as a transparent PNG.
 
-**Overlay deferred.** UAM will not create an always-on-top game window yet.
-A future overlay (Windows-first, click-through, centre/follow-cursor modes,
-borderless-fullscreen caveat, anti-cheat note) is explicitly out of scope for
-this change and gets its own plan once the rest is proven.
+**Overlay delivered after v1.2.8.** The Crosshair page now has an optional
+full-screen, transparent, click-through crosshair overlay over the primary
+screen on Windows and X11 Linux (off by default, centre with offsets, stops
+when UAM quits). Follow-cursor mode is not included. Exclusive full-screen
+games may cover the overlay, and anti-cheat software may detect overlays.
 
 ### Current state
 

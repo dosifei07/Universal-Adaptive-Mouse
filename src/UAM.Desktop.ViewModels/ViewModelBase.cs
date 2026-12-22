@@ -52,6 +52,14 @@ public abstract class ViewModelBase : ObservableObject
     }
 
     /// <summary>
+    /// Called when the user leaves this page. Pages can use it to stop work
+    /// that should not continue in the background.
+    /// </summary>
+    public virtual void OnDeactivated()
+    {
+    }
+
+    /// <summary>
     /// Runs <paramref name="action"/> with busy and error handling. A failure
     /// is reported through <see cref="ErrorMessage"/> instead of escaping to
     /// the UI thread. Cancellation is not a failure and is not reported.

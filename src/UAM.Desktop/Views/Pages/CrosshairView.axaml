@@ -13,7 +13,7 @@
                 <StackPanel Spacing="10">
                     <TextBlock Text="Custom crosshair" FontSize="17" FontWeight="SemiBold" />
                     <TextBlock Classes="muted" TextWrapping="Wrap"
-                               Text="Design the crosshair shown in this preview and in the UAM Lab 2D flick grid. You can also export it as a transparent PNG for use with an external overlay tool. UAM draws it only on its own canvas and does not overlay a game, change the OS pointer, or affect input." />
+                               Text="Design the crosshair shown in this preview and in the UAM Lab 2D flick grid. You can also export it as a transparent PNG, or show a full-screen click-through overlay over your primary screen while UAM is open. UAM does not capture the screen, change the OS pointer, or affect input." />
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="18">
                         <controls:CrosshairPreviewControl Grid.Column="0"
                                                           Height="220"
@@ -21,6 +21,11 @@
                                                           Crosshair="{Binding Crosshair}" />
                         <StackPanel Grid.Column="1" Spacing="8"
                                     VerticalAlignment="Center">
+                            <Button Content="{Binding OverlayButtonText}" Classes="primary"
+                                    AutomationProperties.Name="Show or stop the crosshair overlay"
+                                    AutomationProperties.HelpText="Shows the crosshair on a click-through overlay over the primary screen, or stops it."
+                                    IsEnabled="{Binding CanShowOverlay}"
+                                    Command="{Binding ToggleOverlayCommand}" />
                             <Button Content="Export PNG…" Classes="ghost"
                                     AutomationProperties.Name="Export crosshair as PNG"
                                     IsEnabled="{Binding CanExportPng}"
@@ -30,9 +35,19 @@
                                     Command="{Binding ResetCommand}" />
                             <TextBlock Classes="caption" MaxWidth="170"
                                        TextWrapping="Wrap"
-                                       Text="Changes save automatically and apply to the Lab grid at once." />
+                                       Text="Changes save automatically and apply to the Lab grid and the overlay at once." />
                         </StackPanel>
                     </Grid>
+                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                               Text="{Binding OverlaySupportMessage}" />
+                    <TextBlock Classes="success" TextWrapping="Wrap"
+                               IsVisible="{Binding HasOverlayStatusMessage}"
+                               Text="{Binding OverlayStatusMessage}" />
+                    <TextBlock Classes="error" TextWrapping="Wrap"
+                               IsVisible="{Binding HasOverlayErrorMessage}"
+                               Text="{Binding OverlayErrorMessage}" />
+                    <TextBlock Classes="warning" TextWrapping="Wrap"
+                               Text="The overlay is off by default and stops when UAM quits. It stays visible while UAM runs in the tray. It covers the primary screen only; exclusive full-screen games may cover it. Anti-cheat software may detect overlays, so check the game's rules first." />
                     <TextBlock Classes="success" TextWrapping="Wrap"
                                IsVisible="{Binding HasExportStatusMessage}"
                                Text="{Binding ExportStatusMessage}" />
@@ -93,7 +108,7 @@
             <Border Classes="card">
                 <StackPanel Spacing="10">
                     <TextBlock Text="Shape and size" FontSize="17" FontWeight="SemiBold" />
-                    <Grid ColumnDefinitions="180,*"
+                    <Grid ColumnDefinitions="180,140,*"
                           RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto"
                           RowSpacing="8" ColumnSpacing="10">
                         <TextBlock Grid.Row="0" Grid.Column="0" Classes="inputLabel"
@@ -117,6 +132,12 @@
                                        Minimum="1" Maximum="60" Increment="1"
                                        AutomationProperties.Name="Crosshair arm length"
                                        Value="{Binding Length, Mode=TwoWay}" />
+                        <Slider Grid.Row="1" Grid.Column="2"
+                                VerticalAlignment="Center"
+                                Minimum="1" Maximum="60" TickFrequency="1"
+                                IsSnapToTickEnabled="True"
+                                AutomationProperties.Name="Crosshair arm length slider"
+                                Value="{Binding Length, Mode=TwoWay}" />
 
                         <TextBlock Grid.Row="2" Grid.Column="0" Classes="inputLabel"
                                    VerticalAlignment="Center" Text="Centre gap" />
@@ -125,6 +146,12 @@
                                        Minimum="0" Maximum="40" Increment="1"
                                        AutomationProperties.Name="Crosshair centre gap"
                                        Value="{Binding Gap, Mode=TwoWay}" />
+                        <Slider Grid.Row="2" Grid.Column="2"
+                                VerticalAlignment="Center"
+                                Minimum="0" Maximum="40" TickFrequency="1"
+                                IsSnapToTickEnabled="True"
+                                AutomationProperties.Name="Crosshair centre gap slider"
+                                Value="{Binding Gap, Mode=TwoWay}" />
 
                         <TextBlock Grid.Row="3" Grid.Column="0" Classes="inputLabel"
                                    VerticalAlignment="Center" Text="Thickness" />
@@ -133,6 +160,12 @@
                                        Minimum="1" Maximum="20" Increment="0.5"
                                        AutomationProperties.Name="Crosshair thickness"
                                        Value="{Binding Thickness, Mode=TwoWay}" />
+                        <Slider Grid.Row="3" Grid.Column="2"
+                                VerticalAlignment="Center"
+                                Minimum="1" Maximum="20" TickFrequency="0.5"
+                                IsSnapToTickEnabled="True"
+                                AutomationProperties.Name="Crosshair thickness slider"
+                                Value="{Binding Thickness, Mode=TwoWay}" />
 
                         <TextBlock Grid.Row="4" Grid.Column="0" Classes="inputLabel"
                                    VerticalAlignment="Center" Text="Dot size" />
@@ -141,6 +174,12 @@
                                        Minimum="1" Maximum="20" Increment="0.5"
                                        AutomationProperties.Name="Crosshair dot size"
                                        Value="{Binding DotSize, Mode=TwoWay}" />
+                        <Slider Grid.Row="4" Grid.Column="2"
+                                VerticalAlignment="Center"
+                                Minimum="1" Maximum="20" TickFrequency="0.5"
+                                IsSnapToTickEnabled="True"
+                                AutomationProperties.Name="Crosshair dot size slider"
+                                Value="{Binding DotSize, Mode=TwoWay}" />
 
                         <TextBlock Grid.Row="5" Grid.Column="0" Classes="inputLabel"
                                    VerticalAlignment="Center" Text="Outline thickness" />
@@ -149,6 +188,12 @@
                                        Minimum="0" Maximum="10" Increment="0.5"
                                        AutomationProperties.Name="Crosshair outline thickness"
                                        Value="{Binding OutlineThickness, Mode=TwoWay}" />
+                        <Slider Grid.Row="5" Grid.Column="2"
+                                VerticalAlignment="Center"
+                                Minimum="0" Maximum="10" TickFrequency="0.5"
+                                IsSnapToTickEnabled="True"
+                                AutomationProperties.Name="Crosshair outline thickness slider"
+                                Value="{Binding OutlineThickness, Mode=TwoWay}" />
 
                         <TextBlock Grid.Row="6" Grid.Column="0" Classes="inputLabel"
                                    VerticalAlignment="Center" Text="Opacity percent" />
@@ -157,6 +202,12 @@
                                        Minimum="0" Maximum="100" Increment="5"
                                        AutomationProperties.Name="Crosshair opacity"
                                        Value="{Binding Opacity, Mode=TwoWay}" />
+                        <Slider Grid.Row="6" Grid.Column="2"
+                                VerticalAlignment="Center"
+                                Minimum="0" Maximum="100" TickFrequency="5"
+                                IsSnapToTickEnabled="True"
+                                AutomationProperties.Name="Crosshair opacity slider"
+                                Value="{Binding Opacity, Mode=TwoWay}" />
 
                         <TextBlock Grid.Row="7" Grid.Column="0" Classes="inputLabel"
                                    VerticalAlignment="Center" Text="Horizontal offset" />
@@ -165,6 +216,12 @@
                                        Minimum="-100" Maximum="100" Increment="1"
                                        AutomationProperties.Name="Crosshair horizontal offset"
                                        Value="{Binding OffsetX, Mode=TwoWay}" />
+                        <Slider Grid.Row="7" Grid.Column="2"
+                                VerticalAlignment="Center"
+                                Minimum="-100" Maximum="100" TickFrequency="1"
+                                IsSnapToTickEnabled="True"
+                                AutomationProperties.Name="Crosshair horizontal offset slider"
+                                Value="{Binding OffsetX, Mode=TwoWay}" />
 
                         <TextBlock Grid.Row="8" Grid.Column="0" Classes="inputLabel"
                                    VerticalAlignment="Center" Text="Vertical offset" />
@@ -173,6 +230,12 @@
                                        Minimum="-100" Maximum="100" Increment="1"
                                        AutomationProperties.Name="Crosshair vertical offset"
                                        Value="{Binding OffsetY, Mode=TwoWay}" />
+                        <Slider Grid.Row="8" Grid.Column="2"
+                                VerticalAlignment="Center"
+                                Minimum="-100" Maximum="100" TickFrequency="1"
+                                IsSnapToTickEnabled="True"
+                                AutomationProperties.Name="Crosshair vertical offset slider"
+                                Value="{Binding OffsetY, Mode=TwoWay}" />
                     </Grid>
                 </StackPanel>
             </Border>

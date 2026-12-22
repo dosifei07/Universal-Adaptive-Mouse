@@ -472,6 +472,8 @@ internal sealed class StubPage : PageViewModelBase
 
     public int Activations { get; private set; }
 
+    public int Deactivations { get; private set; }
+
     public CancellationToken LastToken { get; private set; }
 
     public bool Unsaved { get; set; }
@@ -489,6 +491,11 @@ internal sealed class StubPage : PageViewModelBase
         {
             await ActivationHandler(cancellationToken);
         }
+    }
+
+    public override void OnDeactivated()
+    {
+        Deactivations++;
     }
 
     public void Request(PageKey key) => RequestNavigation(key);

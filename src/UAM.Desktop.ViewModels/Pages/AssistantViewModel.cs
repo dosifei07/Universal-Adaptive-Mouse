@@ -36,6 +36,8 @@ public sealed class AssistantViewModel : PageViewModelBase
     private int _tipTurn;
     private int _commentTurn;
     private int _complimentTurn;
+    private CancellationTokenSource? _speakCts;
+    private int _playbackGeneration;
 
     public AssistantViewModel(
         AssistantPreferences? preferences = null,
@@ -83,6 +85,12 @@ public sealed class AssistantViewModel : PageViewModelBase
 
     public RelayCommand StopSpeakingCommand { get; }
 
+    /// <summary>Stores the current switch and voice folder.</summary>
+    public void SavePreferences()
+    {
+        _preferences.Save(_isEnabled, _voiceFolder);
+    }
+
     /// <summary>Optional switch, off by default and stored beside the database.</summary>
     public bool IsEnabled
     {
@@ -91,6 +99,11 @@ public sealed class AssistantViewModel : PageViewModelBase
         {
             if (SetProperty(ref _isEnabled, value))
             {
+                if (!value)
+                {
+                    StopPlayback();
+                }
+
                 _preferences.Save(value, _voiceFolder);
                 UpdateVoiceStatus();
                 RaiseSpeakCommands();
@@ -98,7 +111,7 @@ public sealed class AssistantViewModel : PageViewModelBase
         }
     }
 
-    /// <summary>Folder that holds the RVC voice model (.pth and .index).</summary>
+    /// <summary>Folder that holds the pre-recorded voice bank (lines/bank.json).</summary>
     public string VoiceFolder
     {
         get => _voiceFolder;
@@ -106,7 +119,6 @@ public sealed class AssistantViewModel : PageViewModelBase
         {
             if (SetProperty(ref _voiceFolder, value ?? string.Empty))
             {
-                _preferences.Save(_isEnabled, _voiceFolder);
                 UpdateVoiceStatus();
                 RaiseSpeakCommands();
             }
@@ -205,6 +217,13 @@ public sealed class AssistantViewModel : PageViewModelBase
         return RefreshAsync(cancellationToken);
     }
 
+    /// <summary>Stops a line that is still playing when the user leaves the page.</summary>
+    public override void OnDeactivated()
+    {
+        StopPlayback();
+        SavePreferences();
+    }
+
     public Task RefreshAsync(CancellationToken cancellationToken = default)
     {
         return LoadLatestAsync(
@@ -226,7 +245,10 @@ public sealed class AssistantViewModel : PageViewModelBase
         return SpeakCoreAsync(
             AssistantMessages.SelectGameComment,
             () => _commentTurn++,
-            cancellationToken);
+            cancellationToken,
+            canSelect: AssistantMessages.HasGameComment,
+            unavailableError: "UAM could not read your stored runs, so it cannot " +
+                "comment on your last game. Press Refresh and try again.");
     }
 
     public Task ComplimentAsync(CancellationToken cancellationToken = default)
@@ -239,9 +261,38 @@ public sealed class AssistantViewModel : PageViewModelBase
 
     public void StopSpeaking()
     {
-        _voice?.Stop();
-        IsSpeaking = false;
+        StopPlayback();
         StatusMessage = "Stopped speaking.";
+    }
+
+    /// <summary>Cancels an in-flight line and stops the local audio player.</summary>
+    private void StopPlayback()
+    {
+        var cts = _speakCts;
+        var wasSpeaking = cts is not null || IsSpeaking;
+        _speakCts = null;
+        _playbackGeneration++;
+
+        if (cts is not null)
+        {
+            try
+            {
+                cts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // The playback already finished and disposed its token source.
+            }
+        }
+
+        _voice?.Stop();
+
+        if (wasSpeaking)
+        {
+            StatusMessage = "Stopped speaking.";
+        }
+
+        IsSpeaking = false;
     }
 
     protected override void OnBusyChanged()
@@ -258,6 +309,7 @@ public sealed class AssistantViewModel : PageViewModelBase
             : await _dashboard.GetSummaryAsync(cancellationToken);
 
         IReadOnlyList<GameFeedbackRunSummary> feedbackRuns = [];
+        var feedbackAvailable = _gameFeedback is not null;
 
         if (_gameFeedback is not null)
         {
@@ -267,12 +319,15 @@ public sealed class AssistantViewModel : PageViewModelBase
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                // The assistant still gives tips when the feedback store fails.
+                // A failed read is not the same as an empty store. Run-dependent
+                // comments are withheld instead of claiming nothing was recorded.
+                feedbackAvailable = false;
                 feedbackRuns = [];
             }
         }
 
         IReadOnlyList<TransformationRunSummary> transformationRuns = [];
+        var transformationAvailable = _runSummaries is not null;
 
         if (_runSummaries is not null)
         {
@@ -283,6 +338,7 @@ public sealed class AssistantViewModel : PageViewModelBase
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
+                transformationAvailable = false;
                 transformationRuns = [];
             }
         }
@@ -299,7 +355,9 @@ public sealed class AssistantViewModel : PageViewModelBase
                 .FirstOrDefault(),
             LatestTransformationRun = transformationRuns
                 .OrderByDescending(x => x.EndedAtUtc)
-                .FirstOrDefault()
+                .FirstOrDefault(),
+            FeedbackRunsAvailable = feedbackAvailable,
+            TransformationRunsAvailable = transformationAvailable
         };
     }
 
@@ -312,7 +370,9 @@ public sealed class AssistantViewModel : PageViewModelBase
     private async Task SpeakCoreAsync(
         Func<AssistantContext, int, AssistantLine> select,
         Func<int> advanceTurn,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<AssistantContext, bool>? canSelect = null,
+        string? unavailableError = null)
     {
         if (!CanSpeak)
         {
@@ -323,6 +383,15 @@ public sealed class AssistantViewModel : PageViewModelBase
 
             return;
         }
+
+        if (canSelect is not null && !canSelect(_context))
+        {
+            AssistantError = unavailableError ??
+                "Stored data is not available right now. Press Refresh and try again.";
+            return;
+        }
+
+        SavePreferences();
 
         var line = select(_context, advanceTurn());
 
@@ -353,6 +422,9 @@ public sealed class AssistantViewModel : PageViewModelBase
             return;
         }
 
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var generation = ++_playbackGeneration;
+        _speakCts = cts;
         IsSpeaking = true;
         StatusMessage = "Playing the voice line.";
 
@@ -361,9 +433,19 @@ public sealed class AssistantViewModel : PageViewModelBase
             var result = await _voice.PlayLineAsync(
                 line.Id,
                 _voiceFolder,
-                cancellationToken);
+                cts.Token,
+                status);
 
-            if (result.Spoken)
+            if (generation != _playbackGeneration)
+            {
+                return;
+            }
+
+            if (cts.IsCancellationRequested)
+            {
+                StatusMessage = "Stopped speaking.";
+            }
+            else if (result.Spoken)
             {
                 StatusMessage = string.IsNullOrWhiteSpace(result.Message)
                     ? "The line was read aloud."
@@ -377,16 +459,28 @@ public sealed class AssistantViewModel : PageViewModelBase
         }
         catch (OperationCanceledException)
         {
-            StatusMessage = "Stopped speaking.";
+            if (generation == _playbackGeneration)
+            {
+                StatusMessage = "Stopped speaking.";
+            }
         }
         catch (Exception exception)
         {
-            StatusMessage = string.Empty;
-            AssistantError = "Voice playback failed: " + exception.Message;
+            if (generation == _playbackGeneration)
+            {
+                StatusMessage = string.Empty;
+                AssistantError = "Voice playback failed: " + exception.Message;
+            }
         }
         finally
         {
-            IsSpeaking = false;
+            if (ReferenceEquals(_speakCts, cts))
+            {
+                _speakCts = null;
+                IsSpeaking = false;
+            }
+
+            cts.Dispose();
         }
     }
 

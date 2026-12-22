@@ -32,34 +32,11 @@ public sealed class SettingsViewModel : PageViewModelBase
         UamApplicationOptions options,
         IDashboardService dashboardService,
         IExperimentalModeService? experimentalMode = null,
-        IDatabaseMaintenanceService? maintenance = null,
-        ExperimentalInputTransformationService? transformation = null,
-        IHostActivityGuard? activityGuard = null,
         DiagnosticBundleService? diagnostics = null,
-        IProfileService? profiles = null,
         TrayPreferences? tray = null,
-        IDataManagementService? dataManagement = null,
-        IForegroundApplicationDetector? foregroundDetector = null,
-        IRunningApplicationCatalog? runningApplications = null,
-        TransformationBoundaryPreferences? boundaryPreferences = null,
-        ITransformationRunSummaryService? runSummaries = null,
-        IGameFeedbackService? gameFeedback = null,
-        IGameFeedbackModule? gameFeedbackModule = null,
         TransformationCoordinator? coordinator = null)
         : base(PageKey.Settings)
     {
-        _ = maintenance;
-        _ = transformation;
-        _ = activityGuard;
-        _ = profiles;
-        _ = dataManagement;
-        _ = foregroundDetector;
-        _ = runningApplications;
-        _ = boundaryPreferences;
-        _ = runSummaries;
-        _ = gameFeedback;
-        _ = gameFeedbackModule;
-
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _dashboardService = dashboardService
             ?? throw new ArgumentNullException(nameof(dashboardService));

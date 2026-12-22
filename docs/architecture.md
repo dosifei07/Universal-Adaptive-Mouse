@@ -423,7 +423,11 @@ UAM.Desktop (Avalonia, composition root)
   record.
 - The **Crosshair** page can export its crosshair as a transparent PNG through
   `CrosshairImageExporter` (local Skia rendering from the normalized
-  `CrosshairSettings`; no overlay, screen capture or input change).
+  `CrosshairSettings`). The page also offers an optional click-through
+  crosshair overlay (`CrosshairOverlayHost`) on Windows and X11 Linux
+  (`DISPLAY`). Native Wayland without X11 is reported as unsupported. The
+  overlay is off at launch, never captures the screen, changes no input and
+  closes when UAM quits.
 - The optional **Assistant** page reads 33 fixed tips, compliments and game
   comments aloud through `IAssistantVoiceService`. The line inventory lives in
   one embedded manifest (`Assistant/voice-lines.json` in

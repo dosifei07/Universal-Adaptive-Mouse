@@ -102,6 +102,12 @@ supplies the pool.
 | E. Sessions, no capture | no feedback run, no transformation run, `SessionCount > 0` |
 | F. No data | otherwise |
 
+If the feedback run store or the transformation run store cannot be read, a
+branch that would claim no capture or no run is stored (E or F) is withheld.
+The page shows an error and plays nothing. Branch A, B or C still applies when a
+feedback run was read, and branch D still applies when a transformation run was
+read. If both stores cannot be read, no game comment is played.
+
 ### Branch A - capture with inferred rate
 
 | ID | Applies when | Spoken text | File |
@@ -152,7 +158,7 @@ Button: **Compliment me**. Pool is every eligible line in the order listed.
 
 | ID | Applies when | Spoken text | File |
 | --- | --- | --- | --- |
-| `compliment.sessions` | `SessionCount > 0` | Look at you, sweetie! You have recorded training sessions and observations, and that is real practice. Well done, I am so proud of you! | `compliment.sessions.wav` |
+| `compliment.sessions` | `SessionCount > 0 && ObservationCount > 0` | Look at you, sweetie! You have recorded training sessions and observations, and that is real practice. Well done, I am so proud of you! | `compliment.sessions.wav` |
 | `compliment.games` | `GameCount > 0` | You have worked on games in UAM, honey. Curiosity and steady practice are exactly how aim gets better. Great job showing up, darling! | `compliment.games.wav` |
 | `compliment.profile` | `ActiveProfileGameId` is set | You approved a profile after a full review instead of rushing. That is so responsible of you. Nice work, sweetie! | `compliment.profile.wav` |
 | `compliment.first-step` | none of the above apply | You opened UAM and asked for feedback, and that is a wonderful first step. Keep going, honey. I am cheering for you! | `compliment.first-step.wav` |
@@ -177,9 +183,11 @@ bank without loading the model:
 ```
 
 The app treats the bank as ready only when `bankVersion` is 1, `pitch` is -4,
-every line in the manifest has a readable WAV, and the manifest IDs match this
-specification. If any line is missing or the text changed, the page shows
-"voice bank incomplete" and lists the missing IDs; it does not start the model.
+`sampleRate` is 48000, every line in the manifest has a readable PCM16, mono,
+48 kHz WAV with a complete `fmt ` and `data` chunk, and the manifest IDs match
+this specification. If any line is missing, truncated or differently encoded,
+or the text changed, the page shows "voice bank incomplete" and lists the
+missing IDs; it does not start the model.
 
 ## Change control
 

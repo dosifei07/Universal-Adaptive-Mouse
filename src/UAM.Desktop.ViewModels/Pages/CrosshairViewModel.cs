@@ -13,14 +13,20 @@ public sealed record CrosshairPresetItem(string Id, string Name);
 /// <summary>
 /// The dedicated crosshair page. Changes are clamped, saved beside the local
 /// database and shared with the UAM Lab 2D flick grid. The crosshair is drawn
-/// only inside UAM; it can be exported as a PNG for use with an external
-/// overlay tool. UAM itself does not overlay a game or alter the OS pointer.
+/// inside UAM, can be exported as a PNG, and can also be shown in an optional
+/// click-through overlay window on Windows and X11 Linux. The overlay is off
+/// until the user asks for it, changes no input and does not alter the OS
+/// pointer or capture the screen.
 /// </summary>
 public sealed class CrosshairViewModel : PageViewModelBase
 {
     private readonly CrosshairPreferences _preferences;
     private readonly ICrosshairImageWriter? _imageWriter;
+    private readonly ICrosshairOverlay? _overlay;
     private bool _syncing;
+    private bool _isOverlayVisible;
+    private string? _overlayStatusMessage;
+    private string? _overlayErrorMessage;
     private CrosshairPresetItem? _selectedPreset;
     private string _newPresetName = string.Empty;
     private string? _presetStatusMessage;
@@ -40,11 +46,18 @@ public sealed class CrosshairViewModel : PageViewModelBase
 
     public CrosshairViewModel(
         CrosshairPreferences? preferences = null,
-        ICrosshairImageWriter? imageWriter = null)
+        ICrosshairImageWriter? imageWriter = null,
+        ICrosshairOverlay? overlay = null)
         : base(PageKey.Crosshair)
     {
         _preferences = preferences ?? CrosshairPreferences.CreateInMemory();
         _imageWriter = imageWriter;
+        _overlay = overlay;
+
+        if (_overlay is not null)
+        {
+            _overlay.VisibilityChanged += OnOverlayVisibilityChanged;
+        }
 
         ShapeOptions =
         [
@@ -74,6 +87,7 @@ public sealed class CrosshairViewModel : PageViewModelBase
         UpdatePresetCommand = new RelayCommand(
             UpdateSelectedPreset,
             () => SelectedPreset is not null);
+        ToggleOverlayCommand = new RelayCommand(ToggleOverlay);
         ApplySettings(_preferences.Current);
     }
 
@@ -88,6 +102,57 @@ public sealed class CrosshairViewModel : PageViewModelBase
     public RelayCommand DeletePresetCommand { get; }
 
     public RelayCommand UpdatePresetCommand { get; }
+
+    public RelayCommand ToggleOverlayCommand { get; }
+
+    /// <summary>True when this host can show the click-through overlay.</summary>
+    public bool CanShowOverlay => _overlay is { IsSupported: true };
+
+    /// <summary>Why the overlay is unavailable, or a short help line.</summary>
+    public string OverlaySupportMessage => _overlay switch
+    {
+        null => "The crosshair overlay is not configured in this build.",
+        { IsSupported: true } =>
+            "The overlay covers the primary screen, stays on top and lets clicks through.",
+        _ => _overlay.UnsupportedReason ??
+             "The crosshair overlay is not available on this host."
+    };
+
+    public bool IsOverlayVisible => _isOverlayVisible;
+
+    public string OverlayButtonText => _isOverlayVisible
+        ? "Stop overlay"
+        : "Show overlay";
+
+    public string OverlayStatusMessage
+    {
+        get => _overlayStatusMessage ?? string.Empty;
+        private set
+        {
+            if (SetProperty(ref _overlayStatusMessage, value))
+            {
+                OnPropertyChanged(nameof(HasOverlayStatusMessage));
+            }
+        }
+    }
+
+    public bool HasOverlayStatusMessage =>
+        !string.IsNullOrWhiteSpace(_overlayStatusMessage);
+
+    public string OverlayErrorMessage
+    {
+        get => _overlayErrorMessage ?? string.Empty;
+        private set
+        {
+            if (SetProperty(ref _overlayErrorMessage, value))
+            {
+                OnPropertyChanged(nameof(HasOverlayErrorMessage));
+            }
+        }
+    }
+
+    public bool HasOverlayErrorMessage =>
+        !string.IsNullOrWhiteSpace(_overlayErrorMessage);
 
     /// <summary>The selected saved preset, or null when none is selected.</summary>
     public CrosshairPresetItem? SelectedPreset
@@ -411,6 +476,100 @@ public sealed class CrosshairViewModel : PageViewModelBase
             cancellationToken);
     }
 
+    /// <summary>
+    /// Shows or stops the click-through crosshair overlay. A failure is shown
+    /// on the page and never leaves a normal window covering the screen.
+    /// </summary>
+    public void ToggleOverlay()
+    {
+        if (_overlay is null)
+        {
+            OverlayStatusMessage = string.Empty;
+            OverlayErrorMessage = "The crosshair overlay is not configured in this build.";
+            return;
+        }
+
+        if (_isOverlayVisible)
+        {
+            _overlay.Hide();
+            SetOverlayVisible(false);
+            OverlayErrorMessage = string.Empty;
+            OverlayStatusMessage = "Crosshair overlay stopped.";
+            return;
+        }
+
+        if (_overlay.TryShow(Crosshair, out var error))
+        {
+            SetOverlayVisible(true);
+            OverlayErrorMessage = string.Empty;
+            OverlayStatusMessage =
+                "Crosshair overlay is on over the primary screen. It ignores the " +
+                "mouse and keyboard.";
+            return;
+        }
+
+        SetOverlayVisible(false);
+        OverlayStatusMessage = string.Empty;
+        OverlayErrorMessage = string.IsNullOrWhiteSpace(error)
+            ? "The crosshair overlay could not start."
+            : error!;
+    }
+
+    private void OnOverlayVisibilityChanged(object? sender, EventArgs e)
+    {
+        if (_overlay is null)
+        {
+            return;
+        }
+
+        var visible = _overlay.IsVisible;
+
+        if (_isOverlayVisible == visible)
+        {
+            return;
+        }
+
+        SetOverlayVisible(visible);
+
+        if (visible)
+        {
+            return;
+        }
+
+        var error = _overlay.LastError;
+
+        if (!string.IsNullOrWhiteSpace(error))
+        {
+            OverlayStatusMessage = string.Empty;
+            OverlayErrorMessage = error;
+        }
+        else
+        {
+            OverlayErrorMessage = string.Empty;
+            OverlayStatusMessage = "Crosshair overlay stopped.";
+        }
+    }
+
+    private void SetOverlayVisible(bool visible)
+    {
+        if (_isOverlayVisible == visible)
+        {
+            return;
+        }
+
+        _isOverlayVisible = visible;
+        OnPropertyChanged(nameof(IsOverlayVisible));
+        OnPropertyChanged(nameof(OverlayButtonText));
+    }
+
+    private void UpdateOverlayIfVisible()
+    {
+        if (_isOverlayVisible)
+        {
+            _overlay?.Update(Crosshair);
+        }
+    }
+
     private void Reset()
     {
         _preferences.Save(CrosshairSettings.Default);
@@ -491,6 +650,7 @@ public sealed class CrosshairViewModel : PageViewModelBase
             _preferences.Save(settings);
             Crosshair = _preferences.Current;
             OnPropertyChanged(nameof(Crosshair));
+            UpdateOverlayIfVisible();
         }
     }
 
@@ -555,6 +715,7 @@ public sealed class CrosshairViewModel : PageViewModelBase
         OnPropertyChanged(nameof(Opacity));
         OnPropertyChanged(nameof(OffsetX));
         OnPropertyChanged(nameof(OffsetY));
+        UpdateOverlayIfVisible();
     }
 
     protected override void OnBusyChanged()
