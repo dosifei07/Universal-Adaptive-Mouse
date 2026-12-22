@@ -1,16 +1,61 @@
 # Release notes
 
-## Unreleased — Crosshair overlay
+## v1.2.9 — Game detection, passive monitoring, table import and backups
+
+Released 2026-12-23.
 
 - **Optional crosshair overlay.** The Crosshair page can show the designed
-  crosshair on a transparent, always-on-top, click-through window over the
-  primary screen. It is off at every launch, starts only from **Show overlay**,
-  stops with **Stop overlay** and closes when UAM quits. It needs Windows or
-  X11 Linux; a native Wayland window is refused with a plain reason. The
-  overlay draws only the crosshair from the saved normalized settings, never
-  captures the screen, moves the pointer or changes input, and leaves
-  `uam.crosshair.json`, presets and PNG export unchanged. Exclusive full-screen
-  games may cover it, and anti-cheat software may detect overlays.
+  crosshair on a transparent, always-on-top, click-through window over a
+  chosen monitor. It is off at every launch, starts only from **Show overlay**,
+  stops with **Stop overlay** and closes when UAM quits. The crosshair stays
+  centred on the selected monitor or follows the pointer while the pointer is
+  on that monitor. It needs Windows or X11 Linux; a native Wayland window is
+  refused with a plain reason. The overlay draws only the crosshair from the
+  saved normalized settings, never captures the screen, moves the pointer or
+  changes input, and leaves `uam.crosshair.json`, presets and PNG export
+  unchanged. Exclusive full-screen games may cover it, and anti-cheat software
+  may detect overlays.
+- **Automatic game detection.** The Game Feedback page reads the foreground
+  application and suggests a game id from the built-in table. The user can
+  accept or correct the guess; the suggestion is never stored under the
+  suggested game without confirmation, and the first saved calibration asks
+  for confirmation.
+- **Read-only passive monitoring sources.** Windows and Linux ship passive
+  mouse sources that observe movement without blocking or changing input and
+  need no Experimental Mode. The Input page starts and stops monitoring and
+  shows live sample counts plus aggregate session telemetry (path, mean and
+  peak speed, smoothness); telemetry is accumulated as samples arrive rather
+  than retained in full.
+- **Generic CSV/table import.** The Integrations page imports comma, semicolon
+  or tab tables with column mapping, a preview and the normal canonical
+  validation and idempotent import path. Cancellation reports what was stored
+  and rolls back the current document; mapped-table imports report sessions
+  completed before cancellation.
+- **Per-player speed bands.** `SpeedBandCalibration` fits the slow/medium/fast
+  boundaries as tertiles of the player's own valid, model-fitting
+  observations (at least 60 observations across 2 sessions). With less data it
+  falls back to the global defaults and shows a note saying so. Dashboard,
+  Analysis and the CLI use the same cached calibration.
+- **Automatic local backups with a visible retention limit.** UAM writes one
+  dated `uam-backup-auto-<date>.db` copy at the first start of each day. The
+  default keeps the newest five; the limit is adjustable on **Data & Backup**
+  and turning automatic backups off stops new copies and automatic cleanup.
+  Manual, upgrade and restore safety copies are never pruned.
+- **CLI included in releases.** The `.deb` installs `uam-cli` at
+  `/usr/bin/uam-cli` backed by `/opt/uam/cli/UAM.Cli`, and the release workflow
+  builds and uploads `UAM-Cli-<version>-win-x64.zip` containing the
+  self-contained Windows CLI. Both packaged CLIs are smoke-tested, and
+  `UAM.Cli --version` / `-V` prints the version.
+- **Keyboard access and headless UI coverage.** Sidebar destinations have
+  `Ctrl+1`–`Ctrl+9` and `Ctrl+Shift+1`–`Ctrl+Shift+4` shortcuts; focus order and
+  screen-reader names are covered for the shell and reorganised pages.
+  Headless tests cover transformation-card state changes, restore confirmation
+  and failure states.
+- **Current docs and protocol status.** Current documentation points at the
+  registered v0.4 protocol (revision 4, `v0.4-registered`); no registered study
+  data has been collected yet, so the aim claim remains untested.
+- Full suite: 1223 tests (96 engine, 31 CLI, 881 desktop, 135 research, 80
+  input).
 
 ## v1.2.8 — Game feedback capture, crosshair export, voice lines, menu reorganisation
 

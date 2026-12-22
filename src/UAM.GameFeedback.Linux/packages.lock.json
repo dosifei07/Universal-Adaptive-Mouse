@@ -8,20 +8,20 @@
       "uam.gamefeedback": {
         "type": "Project",
         "dependencies": {
-          "UAM.Core": "[1.2.8, )",
-          "UAM.Input": "[1.2.8, )"
+          "UAM.Core": "[1.2.9, )",
+          "UAM.Input": "[1.2.9, )"
         }
       },
       "uam.input": {
         "type": "Project",
         "dependencies": {
-          "UAM.Core": "[1.2.8, )"
+          "UAM.Core": "[1.2.9, )"
         }
       },
       "uam.input.linux": {
         "type": "Project",
         "dependencies": {
-          "UAM.Input": "[1.2.8, )"
+          "UAM.Input": "[1.2.9, )"
         }
       }
     }

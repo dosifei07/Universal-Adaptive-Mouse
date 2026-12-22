@@ -387,33 +387,33 @@
       "uam.adaptiveengine": {
         "type": "Project",
         "dependencies": {
-          "UAM.Analytics": "[1.2.8, )",
-          "UAM.Core": "[1.2.8, )"
+          "UAM.Analytics": "[1.2.9, )",
+          "UAM.Core": "[1.2.9, )"
         }
       },
       "uam.aimlabsexperimental": {
         "type": "Project",
         "dependencies": {
-          "UAM.Analytics": "[1.2.8, )",
-          "UAM.Application": "[1.2.8, )",
-          "UAM.Core": "[1.2.8, )"
+          "UAM.Analytics": "[1.2.9, )",
+          "UAM.Application": "[1.2.9, )",
+          "UAM.Core": "[1.2.9, )"
         }
       },
       "uam.analytics": {
         "type": "Project",
         "dependencies": {
-          "UAM.Core": "[1.2.8, )"
+          "UAM.Core": "[1.2.9, )"
         }
       },
       "uam.application": {
         "type": "Project",
         "dependencies": {
-          "UAM.AdaptiveEngine": "[1.2.8, )",
-          "UAM.Analytics": "[1.2.8, )",
-          "UAM.Core": "[1.2.8, )",
-          "UAM.Data": "[1.2.8, )",
-          "UAM.GameFeedback": "[1.2.8, )",
-          "UAM.Input": "[1.2.8, )"
+          "UAM.AdaptiveEngine": "[1.2.9, )",
+          "UAM.Analytics": "[1.2.9, )",
+          "UAM.Core": "[1.2.9, )",
+          "UAM.Data": "[1.2.9, )",
+          "UAM.GameFeedback": "[1.2.9, )",
+          "UAM.Input": "[1.2.9, )"
         }
       },
       "uam.core": {
@@ -423,62 +423,62 @@
         "type": "Project",
         "dependencies": {
           "Microsoft.EntityFrameworkCore.Sqlite": "[10.0.15, )",
-          "UAM.Core": "[1.2.8, )",
-          "UAM.GameFeedback": "[1.2.8, )"
+          "UAM.Core": "[1.2.9, )",
+          "UAM.GameFeedback": "[1.2.9, )"
         }
       },
       "uam.desktop.shared": {
         "type": "Project",
         "dependencies": {
-          "UAM.Core": "[1.2.8, )"
+          "UAM.Core": "[1.2.9, )"
         }
       },
       "uam.desktop.viewmodels": {
         "type": "Project",
         "dependencies": {
-          "UAM.Application": "[1.2.8, )",
-          "UAM.Core": "[1.2.8, )",
-          "UAM.Desktop.Shared": "[1.2.8, )",
-          "UAM.Input": "[1.2.8, )"
+          "UAM.Application": "[1.2.9, )",
+          "UAM.Core": "[1.2.9, )",
+          "UAM.Desktop.Shared": "[1.2.9, )",
+          "UAM.Input": "[1.2.9, )"
         }
       },
       "uam.gamefeedback": {
         "type": "Project",
         "dependencies": {
-          "UAM.Core": "[1.2.8, )",
-          "UAM.Input": "[1.2.8, )"
+          "UAM.Core": "[1.2.9, )",
+          "UAM.Input": "[1.2.9, )"
         }
       },
       "uam.gamefeedback.linux": {
         "type": "Project",
         "dependencies": {
-          "UAM.GameFeedback": "[1.2.8, )",
-          "UAM.Input.Linux": "[1.2.8, )"
+          "UAM.GameFeedback": "[1.2.9, )",
+          "UAM.Input.Linux": "[1.2.9, )"
         }
       },
       "uam.gamefeedback.windows": {
         "type": "Project",
         "dependencies": {
-          "UAM.GameFeedback": "[1.2.8, )",
-          "UAM.Input.Windows": "[1.2.8, )"
+          "UAM.GameFeedback": "[1.2.9, )",
+          "UAM.Input.Windows": "[1.2.9, )"
         }
       },
       "uam.input": {
         "type": "Project",
         "dependencies": {
-          "UAM.Core": "[1.2.8, )"
+          "UAM.Core": "[1.2.9, )"
         }
       },
       "uam.input.linux": {
         "type": "Project",
         "dependencies": {
-          "UAM.Input": "[1.2.8, )"
+          "UAM.Input": "[1.2.9, )"
         }
       },
       "uam.input.windows": {
         "type": "Project",
         "dependencies": {
-          "UAM.Input": "[1.2.8, )"
+          "UAM.Input": "[1.2.9, )"
         }
       }
     }

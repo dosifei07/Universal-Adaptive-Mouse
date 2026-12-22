@@ -275,14 +275,14 @@
       "uam.adaptiveengine": {
         "type": "Project",
         "dependencies": {
-          "UAM.Analytics": "[1.2.8, )",
-          "UAM.Core": "[1.2.8, )"
+          "UAM.Analytics": "[1.2.9, )",
+          "UAM.Core": "[1.2.9, )"
         }
       },
       "uam.analytics": {
         "type": "Project",
         "dependencies": {
-          "UAM.Core": "[1.2.8, )"
+          "UAM.Core": "[1.2.9, )"
         }
       },
       "uam.core": {
@@ -292,21 +292,21 @@
         "type": "Project",
         "dependencies": {
           "Microsoft.EntityFrameworkCore.Sqlite": "[10.0.15, )",
-          "UAM.Core": "[1.2.8, )",
-          "UAM.GameFeedback": "[1.2.8, )"
+          "UAM.Core": "[1.2.9, )",
+          "UAM.GameFeedback": "[1.2.9, )"
         }
       },
       "uam.gamefeedback": {
         "type": "Project",
         "dependencies": {
-          "UAM.Core": "[1.2.8, )",
-          "UAM.Input": "[1.2.8, )"
+          "UAM.Core": "[1.2.9, )",
+          "UAM.Input": "[1.2.9, )"
         }
       },
       "uam.input": {
         "type": "Project",
         "dependencies": {
-          "UAM.Core": "[1.2.8, )"
+          "UAM.Core": "[1.2.9, )"
         }
       }
     }

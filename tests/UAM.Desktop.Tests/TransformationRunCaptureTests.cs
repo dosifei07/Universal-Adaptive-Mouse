@@ -119,7 +119,9 @@ public sealed class TransformationRunCaptureTests : IDisposable
         Assert.Equal(1, summary.MagnitudeBucketCounts[3]);
         Assert.Equal(1, summary.MagnitudeBucketCounts[5]);
         Assert.Equal(1, summary.MagnitudeBucketCounts[2]);
-        Assert.Equal("1.2.8", summary.AppVersion);
+        Assert.Equal(
+            UAM.Core.AppVersion.Of(typeof(TransformationCoordinator).Assembly),
+            summary.AppVersion);
         Assert.False(File.Exists(
             Path.Combine(_directory, TransformationRunCheckpoint.FileName)));
     }

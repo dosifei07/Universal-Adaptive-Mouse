@@ -172,7 +172,7 @@ Implemented through v0.3:
   Assistant page only validates and plays the matching WAV locally — no Python
   process, model load, synthesis, temp audio or network — and shows a "voice
   bank incomplete" notice with missing IDs when the bank is absent.
-- 1141 automated tests across five test projects, covering the engine,
+- 1223 automated tests across five test projects, covering the engine,
 
 Deliberately not included yet:
 
@@ -496,9 +496,9 @@ dotnet build
 dotnet test
 ```
 
-`dotnet test UAM.slnx` currently passes 1141 tests: 89 in
-`UAM.AdaptiveEngine.Tests`, 30 in `UAM.Cli.Tests`, 811 in
-`UAM.Desktop.Tests`, 135 in `UAM.Research.Tests`, and 76 in
+`dotnet test UAM.slnx` currently passes 1223 tests: 96 in
+`UAM.AdaptiveEngine.Tests`, 31 in `UAM.Cli.Tests`, 881 in
+`UAM.Desktop.Tests`, 135 in `UAM.Research.Tests`, and 80 in
 `UAM.Input.Tests`. See [`docs/release-readiness.md`](docs/release-readiness.md)
 for the release review and its remaining open gates.
 
