@@ -1,15 +1,60 @@
 # Release readiness review
 
-Date: 2026-12-23 (refreshed for the v1.3.0 release)
-Reviewer: v1.3.0 icons, Liquid Glass, assistant, notices and packaging pass
-Scope: the v1.3.0 tree on branch `release/v1.2.1`, the `Release` build and
-tests run locally, the Xvfb UI pass, and the artifacts built by the release
-workflow, on top of the earlier reviews below.
+Date: 2026-12-24 (refreshed for the v1.3.1 release)
+Reviewer: v1.3.1 Liquid Glass navigation highlight patch, on top of the v1.3.0 review
+Scope: the v1.3.1 tree on branch `release/v1.2.1`, the `Release` build and
+tests run locally, and the artifacts built by the release workflow, on top of
+the v1.3.0 review and earlier reviews below.
 
 This document evaluates UAM for a **stable release**. It records only what was
 actually executed or read; nothing here is a claim of experimentally validated
 quality. The v0.4 study is still a draft and no study data exists, so no
 release claim about aim improvement is possible or intended.
+
+## Verdict for v1.3.1
+
+**The v1.3.1 tree builds with 0 warnings and 0 errors and passes 1245 tests.**
+The full suite reported **1245 passed, 0 failed, 0 skipped** (96 engine, 31 CLI,
+903 desktop, 135 research, 80 input), the desktop suite passed **904** tests in
+a second unfiltered run, and `UAM.Cli --version` printed `UAM v1.3.1`. This is
+a small patch release: in `glass-light` and `glass-dark`, the selected sidebar
+row uses a 14 px rounded rectangle instead of a full 999 px pill, so the wide,
+short highlight no longer looks like a lens. Status chips keep their full pill
+shape, flat themes keep their 10 px radius, and there is no database schema or
+theme-file change. No other UI or behaviour changed; the v1.3.0 Xvfb UI pass
+still describes the app, and `LiquidGlassHeadlessTests` asserts the 14 px
+navigation radius.
+
+### Published v1.3.1 artifacts
+
+Release: <https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.3.1>
+(tag `v1.3.1`, draft `false`, prerelease `false`, commit `738964d`).
+
+| Asset | Bytes | SHA-256 | What it is |
+| --- | --- | --- | --- |
+| `UAM-1.3.1-win-x64.exe` | 54,161,552 | `b29ffb53df971bb6416213fa88addc75db8646a5caba84d1de7a09f2a3b150fd` | Windows 10/11 x64 single-file, self-contained (.NET 10 bundled, no `.pdb`) |
+| `uam_1.3.1_amd64.deb` | 64,619,988 | `6898fab60987828c92637837872423025f7f4d43cbba9f415a41628d491f37c7` | Debian `amd64` package `uam` 1.3.1: `/opt/uam`, `/usr/bin/uam`, `/usr/bin/uam-cli`, desktop entry, icon, udev rule, licence, third-party notices and icon licence under `/usr/share/doc/uam` |
+| `UAM-Cli-1.3.1-win-x64.zip` | 35,759,408 | `2e148fc05a165957bfa52b0c642a40ab91defd156f66b47374b195d9aac6ad4e` | Windows CLI archive (`UAM.Cli.exe`) |
+| `SHA256SUMS.txt` | 266 | `6d78de4ebbc974b67349c1fdea6041b192d985c00f32d0be97ee0b467980456a` | Checksums for the three files above |
+| `LICENSE`, `THIRD-PARTY-NOTICES.md` | 1,066 / 856 | see the release | Licence and third-party notices attached beside the binaries |
+
+`dpkg-deb -I` reports `Version: 1.3.1`, `Architecture: amd64` and
+`Installed-Size: 206932`. `release-provenance.json` names commit `738964d`,
+.NET SDK 10.0.405 and the release workflow files.
+
+### v1.3.1 verification
+
+| Check | Result |
+| --- | --- |
+| Build | `dotnet build UAM.slnx -c Release`: **0 warnings, 0 errors** |
+| Tests | `dotnet test UAM.slnx -c Release --no-build --filter "Category!=Performance"`: **1245 passed, 0 failed, 0 skipped** (96 engine, 31 CLI, 903 desktop, 135 research, 80 input); desktop suite run again: 904 passed |
+| Version | `UAM.Cli --version` → `UAM v1.3.1` |
+| Main CI | `build` workflow on `738964d` (main and tag): passed |
+| Release workflow | `release.yml` on the `v1.3.1` tag: package and Linux smoke, Windows executable smoke, and publish jobs all passed |
+| Packaged app, Linux | `xvfb-run` `--self-test` on the extracted `.deb` and packaged `uam-cli --version`: passed |
+| Packaged app, Windows | `UAM-1.3.1-win-x64.exe --self-test`: passed, exit code 0 |
+| Downloads | `sha256sum -c SHA256SUMS.txt` → three `OK`; `UAM_REQUIRE_PROVENANCE=1 scripts/verify-release.sh` → artifact hashes match |
+| README numbers | `scripts/update-readme-artifacts.sh`: "Updated README artifact block for v1.3.1 (52 MB, 62 MB)" |
 
 ## Verdict for v1.3.0
 
