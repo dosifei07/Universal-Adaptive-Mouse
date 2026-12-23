@@ -8,6 +8,10 @@
     </Application.DataTemplates>
 
     <Application.Resources>
+        <ResourceDictionary>
+        <ResourceDictionary.MergedDictionaries>
+            <ResourceInclude Source="avares://UAM.Desktop/Theming/Icons.axaml" />
+        </ResourceDictionary.MergedDictionaries>
         <local:EstimateBrushConverter x:Key="EstimateBrush" />
 
         <!--
@@ -46,6 +50,7 @@
         <SolidColorBrush x:Key="HeatmapCenteredBrush" Color="#D6EEDD" />
         <SolidColorBrush x:Key="HeatmapOvershootBrush" Color="#C0392B" />
         <SolidColorBrush x:Key="HeatmapUndershootBrush" Color="#2563AE" />
+        </ResourceDictionary>
     </Application.Resources>
 
     <Application.Styles>

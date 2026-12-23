@@ -114,6 +114,9 @@ install -m 644 "$repo/packaging/linux/uam.desktop" "$root/usr/share/applications
 install -m 644 "$repo/packaging/linux/uam.png" "$root/usr/share/icons/hicolor/256x256/apps/uam.png"
 install -m 644 "$repo/src/UAM.Input.Linux/99-uam-input.rules" "$root/usr/lib/udev/rules.d/99-uam-input.rules"
 install -m 644 "$repo/LICENSE" "$root/usr/share/doc/uam/copyright"
+install -m 644 "$repo/THIRD-PARTY-NOTICES.md" "$root/usr/share/doc/uam/THIRD-PARTY-NOTICES.md"
+install -d "$root/usr/share/doc/uam/licenses"
+cp -a "$repo/licenses/." "$root/usr/share/doc/uam/licenses/"
 
 installed_size=$(du -sk "$root/opt/uam" | cut -f1)
 sed -e "s/@VERSION@/$version/" -e "s/@INSTALLED_SIZE@/$installed_size/" \

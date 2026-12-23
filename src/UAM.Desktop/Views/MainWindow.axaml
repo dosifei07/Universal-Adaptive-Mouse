@@ -66,6 +66,15 @@
                     Command="{Binding CancelCurrentActionCommand}" />
     </Window.KeyBindings>
 
+    <Window.Styles>
+        <Style Selector="Button.nav controls|AppIcon">
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+        </Style>
+        <Style Selector="Button.nav.selected controls|AppIcon">
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+        </Style>
+    </Window.Styles>
+
     <Grid ColumnDefinitions="276,*">
         <!-- Sidebar -->
         <Border Grid.Column="0"
@@ -129,11 +138,15 @@
                                             Margin="0,2"
                                             Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                             CommandParameter="{Binding Key}">
-                                        <Grid ColumnDefinitions="3,*">
+                                        <Grid ColumnDefinitions="3,Auto,*">
                                             <Border Grid.Column="0" Width="3" CornerRadius="2"
                                                     Margin="0,-2,0,-2"
                                                     Background="{DynamicResource AccentBrush}"
                                                     IsVisible="{Binding IsSelected}" />
+                                            <controls:AppIcon Grid.Column="1"
+                                                              IconKey="{Binding IconKey}"
+                                                              VerticalAlignment="Center"
+                                                              Margin="9,0,0,0" />
                                             <!--
                                                 No per-item description: at the
                                                 supported 640 px height it pushed
@@ -141,7 +154,7 @@
                                                 The description stays in the page
                                                 header and in this tooltip.
                                             -->
-                                            <Grid Grid.Column="1" ColumnDefinitions="*,Auto"
+                                            <Grid Grid.Column="2" ColumnDefinitions="*,Auto"
                                                   Margin="9,0,0,0">
                                                 <TextBlock Classes="navTitle"
                                                            VerticalAlignment="Center"
@@ -180,9 +193,15 @@
                     </StackPanel>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"
                                 VerticalAlignment="Top">
-                        <Button Content="Tour" Classes="ghost"
+                        <Button Classes="ghost"
                                 Click="OnOpenTutorial"
-                                ToolTip.Tip="Open the getting-started tour" />
+                                AutomationProperties.Name="Tour"
+                                ToolTip.Tip="Open the getting-started tour">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <controls:AppIcon IconKey="Help" Size="16" VerticalAlignment="Center" />
+                                <TextBlock Text="Tour" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
                         <Border Classes="chip" VerticalAlignment="Center">
                             <TextBlock Text="Local only" FontSize="11" />
                         </Border>

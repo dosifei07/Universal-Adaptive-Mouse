@@ -27,7 +27,8 @@ public sealed record NavigationItem(
     PageKey Key,
     string Title,
     string Description,
-    string Section);
+    string Section,
+    string IconKey);
 
 public static class NavigationCatalog
 {
@@ -45,67 +46,80 @@ public static class NavigationCatalog
             PageKey.Dashboard,
             "Dashboard",
             "Your aiming performance overview.",
-            AnalyzeSection),
+            AnalyzeSection,
+            "Dashboard"),
         new(
             PageKey.Analysis,
             "Aim Analysis",
             "Directional and speed weaknesses with confidence.",
-            AnalyzeSection),
+            AnalyzeSection,
+            "Analysis"),
         new(
             PageKey.Optimization,
             "Optimization",
             "Proposed adjustments and the approval workflow.",
-            AnalyzeSection),
+            AnalyzeSection,
+            "Optimization"),
         new(
             PageKey.Profiles,
             "Game Profiles",
             "Per-game configurations and approved exports.",
-            AnalyzeSection),
+            AnalyzeSection,
+            "Profiles"),
         new(
             PageKey.History,
             "Training History",
             "Stored sessions, scenarios, and trends.",
-            AnalyzeSection),
+            AnalyzeSection,
+            "History"),
         new(
             PageKey.TransformationRuns,
             "Transformation runs",
             "Private, opt-in summaries of transformation runs.",
-            AnalyzeSection),
+            AnalyzeSection,
+            "TransformationRuns"),
         new(
             PageKey.Integrations,
             "Integrations",
             "Aimlabs research and future training providers.",
-            PracticeSection),
+            PracticeSection,
+            "Integrations"),
         new(
             PageKey.Crosshair,
             "Crosshair",
             "Design the crosshair used on the UAM Lab 2D flick grid.",
-            PracticeSection),
+            PracticeSection,
+            "Crosshair"),
         new(
             PageKey.Assistant,
             "Assistant",
             "Optional voice assistant that reads tips and comments on your games.",
-            PracticeSection),
+            PracticeSection,
+            "Assistant"),
         new(
             PageKey.Input,
             "Input",
             "Input modes and the optional input transformation.",
-            InputSection),
+            InputSection,
+            "Input"),
         new(
             PageKey.GameFeedback,
             "Game Feedback",
             "Experimental game feedback calibration and per-run capture.",
-            InputSection),
+            InputSection,
+            "GameFeedback"),
         new(
             PageKey.Data,
             "Data & Backup",
             "Local database, backup, health and data management.",
-            AppSection),
+            AppSection,
+            "Data"),
         new(
             PageKey.Settings,
             "Settings",
             "Appearance, tray, experimental mode, diagnostics and identity.",
-            AppSection)
+            AppSection,
+            "Settings")
     ];
 
     public static NavigationItem Get(PageKey key)

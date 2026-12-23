@@ -137,6 +137,11 @@ Nothing here is implemented unless the item says so. No item has a start date.
     *Why:* a consistent, licence-clear icon set can make navigation easier to
     scan. Re-check contrast in every theme before adopting it, and keep the
     pack's licence notice if the icons themselves are redistributed.
+    *Done:* A 23-icon subset (13 sidebar icons and 10 action icons) is stored
+    as Avalonia geometry resources generated offline from the pinned pack
+    (commit `d3ec6386`). `AppIcon` tints them from the active theme, the
+    licence and `THIRD-PARTY-NOTICES.md` ship with the package, and all
+    navigation labels stay visible beside the icons.
 
 Lower-value ideas: a macOS package and adapter (large effort, low user count),
 assistant voice controls such as volume or voice selection (small gain).

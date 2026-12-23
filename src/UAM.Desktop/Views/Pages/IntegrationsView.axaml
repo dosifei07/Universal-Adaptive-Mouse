@@ -115,10 +115,15 @@
                                    Text="Rows marked Skipped have a value that cannot be parsed and are left out of the import." />
 
                         <WrapPanel>
-                            <Button Content="Import mapped rows" Classes="primary"
+                            <Button Classes="primary"
                                     AutomationProperties.Name="Import mapped table rows"
                                     Command="{Binding ImportTableCommand}"
-                                    IsEnabled="{Binding CanRunTableImport}" />
+                                    IsEnabled="{Binding CanRunTableImport}">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <controls:AppIcon IconKey="Upload" Size="16" VerticalAlignment="Center" />
+                                    <TextBlock Text="Import mapped rows" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
                         </WrapPanel>
                     </StackPanel>
 

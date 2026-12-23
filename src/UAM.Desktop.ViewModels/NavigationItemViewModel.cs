@@ -19,6 +19,7 @@ public sealed class NavigationItemViewModel : ObservableObject
         Title = item.Title;
         Description = item.Description;
         Section = item.Section;
+        IconKey = item.IconKey;
         ShowSectionHeader = showSectionHeader;
         Shortcut = NavigationCatalog.ShortcutFor(item.Key);
     }
@@ -31,6 +32,12 @@ public sealed class NavigationItemViewModel : ObservableObject
 
     /// <summary>The sidebar group heading this item belongs to.</summary>
     public string Section { get; }
+
+    /// <summary>
+    /// Plain resource key suffix for the sidebar icon. Kept as a string so the
+    /// shared navigation model stays free of any Avalonia reference.
+    /// </summary>
+    public string IconKey { get; }
 
     /// <summary>
     /// True only for the first item in each section, so the sidebar shows one
