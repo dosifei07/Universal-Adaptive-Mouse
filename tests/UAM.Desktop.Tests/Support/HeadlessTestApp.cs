@@ -13,7 +13,9 @@ namespace UAM.Desktop.Tests;
 /// platform. The XUnit integration runs each <c>[AvaloniaFact]</c> on the
 /// platform's own dispatch loop. The Application is shared per assembly so the
 /// platform is initialised once, and no test touches the real user data
-/// folder.
+/// folder. Any test that constructs an Avalonia control or window must use
+/// <c>[AvaloniaFact]</c>; constructing one on an ordinary xunit worker thread
+/// can claim <c>Dispatcher.UIThread</c> before the headless platform starts.
 /// </summary>
 public static class HeadlessTestApp
 {

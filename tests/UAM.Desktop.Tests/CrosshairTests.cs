@@ -109,7 +109,7 @@ public sealed class CrosshairTests : IDisposable
         Assert.False(viewModel.HasColorError);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void LabGridUsesTheSharedCrosshairAndUpdatesWhenItChanges()
     {
         var preferences = CrosshairPreferences.CreateInMemory();

@@ -129,6 +129,15 @@ Nothing here is implemented unless the item says so. No item has a start date.
     *Done:* Follow-cursor mode and monitor selection ship for Windows and X11
     Linux. Native Wayland without X11 is still refused.
 
+13. **Evaluate the Infinity-Gen-Icons pack for UI icons.**
+    [Infinity-Gen-Icons](https://github.com/leoerdman/Infinity-Gen-Icons) is a
+    set of 265 white-on-transparent icons in SVG and PNG8, including 86 UI
+    icons, released under the MIT licence. It could replace or supplement the
+    current sidebar and page icons.
+    *Why:* a consistent, licence-clear icon set can make navigation easier to
+    scan. Re-check contrast in every theme before adopting it, and keep the
+    pack's licence notice if the icons themselves are redistributed.
+
 Lower-value ideas: a macOS package and adapter (large effort, low user count),
 assistant voice controls such as volume or voice selection (small gain).
 
