@@ -49,6 +49,9 @@ ICONS = {
     "Copy": "copy",
 }
 
+# The pack's path transform is translate(0,256) scale(0.125,-0.125).
+RAW_SCALE = 0.125
+
 PATH_RE = re.compile(r"<path\b([^>]*)/>", re.S)
 ATTR_RE = re.compile(r'([a-zA-Z-]+)="([^"]*)"')
 NUMBER_RE = re.compile(r"[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?")
@@ -77,8 +80,11 @@ def flatten_path(data: str, scale_x: float, scale_y: float, height: float) -> st
         index += 1
         return value
 
+    # The pack's paths are traced in a 2048-unit box and carry the SVG
+    # transform translate(0,256) scale(0.125,-0.125). Apply that transform
+    # before fitting the result into the 256-unit view box.
     def point(px: float, py: float) -> tuple[float, float]:
-        return px * scale_x, (height - py) * scale_y
+        return px * RAW_SCALE * scale_x, (height - py * RAW_SCALE) * scale_y
 
     while index < len(tokens):
         token = tokens[index]
