@@ -212,7 +212,7 @@ public sealed class LiquidGlassHeadlessTests
                 Assert.True(backdrop);
 
                 Assert.Equal(
-                    new CornerRadius(999),
+                    new CornerRadius(14),
                     Resource("GlassNavRadius"));
             }
             finally

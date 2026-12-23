@@ -345,7 +345,10 @@ public sealed class ThemeService
         SetShadow(application, "GlassDisabledShadow", GlassPalette.NoShadow);
         SetRadius(application, "GlassCardRadius", 17);
         SetRadius(application, "GlassPillRadius", 999);
-        SetRadius(application, "GlassNavRadius", 999);
+        // The navigation row is wide and short; a full pill makes the
+        // selected background look like a lens. Keep a rounded rectangle
+        // instead, slightly softer than the flat 10 px corner.
+        SetRadius(application, "GlassNavRadius", 14);
         SetRadius(application, "GlassInputRadius", 11);
         SetRadius(application, "GlassActionRadius", 11);
         SetThickness(application, "GlassPillBorderThickness", 1);

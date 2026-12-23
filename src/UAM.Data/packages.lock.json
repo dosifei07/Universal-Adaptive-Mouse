@@ -348,14 +348,14 @@
       "uam.gamefeedback": {
         "type": "Project",
         "dependencies": {
-          "UAM.Core": "[1.3.0, )",
-          "UAM.Input": "[1.3.0, )"
+          "UAM.Core": "[1.3.1, )",
+          "UAM.Input": "[1.3.1, )"
         }
       },
       "uam.input": {
         "type": "Project",
         "dependencies": {
-          "UAM.Core": "[1.3.0, )"
+          "UAM.Core": "[1.3.1, )"
         }
       }
     }

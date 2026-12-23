@@ -1,5 +1,18 @@
 # Release notes
 
+## v1.3.1 — Gentler Liquid Glass navigation highlight
+
+Released 2026-12-24.
+
+- **Navigation highlight shape.** In `glass-light` and `glass-dark`, the
+  selected sidebar row now uses a 14 px rounded rectangle instead of a full
+  999 px pill. The wide, short row no longer looks like a lens. Status chips
+  keep their pill shape, and the flat themes keep their 10 px radius.
+- **Compatibility.** No other behaviour changes. There is no database schema
+  change; `uam.db` and `uam.themes.json` from v1.3.0 work unchanged.
+- Full suite: 1245 tests (96 engine, 31 CLI, 903 desktop, 135 research, 80
+  input).
+
 ## v1.3.0 — Theme icons, Liquid Glass material and a larger voice assistant
 
 Released 2026-12-23.

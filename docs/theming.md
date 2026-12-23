@@ -58,8 +58,10 @@ so any palette works:
   `0 10 28 0 #55000000`.
 - Light: card surface ≈86% alpha of `Card`, rim `#1F000000`, inner highlight
   `#80FFFFFF`, shadow `0 8 24 0 #14000000`.
-- Geometry: glass cards 17 px radius (flat cards are 14), glass pills chips
-  and selected navigation 999 px, glass inputs and actions 11 px (flat 8).
+- Geometry: glass cards 17 px radius (flat cards are 14), glass chips 999 px,
+  selected navigation 14 px (flat 10 px), glass inputs and actions 11 px
+  (flat 8). The selected navigation row keeps a rounded rectangle instead of
+  a full pill so the wide, short row does not look like a lens.
 - Backdrop: `GlassBackdropBrush` gives the main content area a calm two-stop
   background based on the theme background and soft accent. It stays
   low-contrast so data stays readable.
