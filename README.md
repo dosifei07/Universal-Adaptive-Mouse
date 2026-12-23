@@ -5,7 +5,7 @@
 [![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux-lightgrey.svg)](#download)
 [![Release](https://img.shields.io/github/v/release/dosifei07/Universal-Adaptive-Mouse)](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases)
 
-**UAM v1.2 (stable)** is a free, open-source desktop app that helps you
+**UAM v1.3 (stable)** is a free, open-source desktop app that helps you
 understand and tune your aiming. It learns your personal aiming bias from aim
 training and turns that into conservative, game-specific sensitivity profiles
 for you to review and approve.
@@ -304,8 +304,8 @@ dotnet build
 dotnet test
 ```
 
-The suite has **1244 tests**: 96 in `UAM.AdaptiveEngine.Tests`, 31 in
-`UAM.Cli.Tests`, 902 in `UAM.Desktop.Tests`, 135 in `UAM.Research.Tests` and
+The suite has **1245 tests**: 96 in `UAM.AdaptiveEngine.Tests`, 31 in
+`UAM.Cli.Tests`, 903 in `UAM.Desktop.Tests`, 135 in `UAM.Research.Tests` and
 80 in `UAM.Input.Tests`. See
 [`docs/release-readiness.md`](docs/release-readiness.md) for the release review.
 
@@ -595,7 +595,7 @@ See [`docs/research/README.md`](docs/research/README.md) for operations.
 ## Development status and roadmap
 
 <details open>
-<summary><strong>Implemented through v1.2</strong></summary>
+<summary><strong>Implemented through v1.3</strong></summary>
 
 - Provider-neutral observation model, pre-analysis validation, directional and
   speed-band modeling, and confidence-weighted recommendations.
@@ -629,6 +629,7 @@ See [`docs/research/README.md`](docs/research/README.md) for operations.
 | v0.5 | Input sandbox independent of games and anti-cheat (shipped as `UAM.Input` in v1.0) |
 | v1.0 | Stable release: Experimental Mode Aimlabs import, input layer, no automatic transformation |
 | v1.2.x | Themes and Liquid Glass material, profile mixing, migrations, self-test, performance harness, data management, run summaries, game feedback capture, crosshair export, voice assistant, passive monitoring, CSV import, automatic backups, CLI packaging |
+| v1.3.x | Infinity-Gen-Icons sidebar and action icons, opt-in Liquid Glass material with effect switches, 43-line voice assistant with post-run game comments and capture comparisons |
 | next | Code signing and an update story, real-desktop smoke tests for native paths, a native Wayland overlay path. See [`future-plans.md`](future-plans.md) |
 
 ---

@@ -37,6 +37,7 @@ rm -rf "$out/win-x64" "$out/linux-x64" "$out/deb" \
     "$out/cli-win-x64" "$out/cli-linux-x64"
 rm -f "$out"/UAM-*-win-x64.exe "$out"/UAM-Cli-*-win-x64.zip \
     "$out"/uam_*_amd64.deb \
+    "$out/LICENSE" "$out/THIRD-PARTY-NOTICES.md" \
     "$out/SHA256SUMS.txt" "$out/release-provenance.json" \
     "$out"/SHA256SUMS.txt.sig "$out"/SHA256SUMS.txt.asc
 
@@ -125,6 +126,12 @@ chmod 644 "$root/DEBIAN/control"
 
 dpkg-deb --root-owner-group -Zxz -b "$root" "$out/uam_${version}_amd64.deb"
 rm -rf "$root"
+
+# The same licence and notice texts that the app embeds are attached beside
+# the binaries, so the release assets carry them for any download.
+
+cp "$repo/LICENSE" "$out/LICENSE"
+cp "$repo/THIRD-PARTY-NOTICES.md" "$out/THIRD-PARTY-NOTICES.md"
 
 # Checksums, in the order the README names the files.
 (cd "$out" && sha256sum "UAM-$version-win-x64.exe" \

@@ -12,6 +12,12 @@
     <AvaloniaResource Include="Assets\**" />
     <EmbeddedResource Include="..\..\samples\training-document.json"
                       LogicalName="UAM.Desktop.SelfTest.training-document.json" />
+    <EmbeddedResource Include="..\..\LICENSE"
+                      LogicalName="UAM.Desktop.Notices.LICENSE" />
+    <EmbeddedResource Include="..\..\THIRD-PARTY-NOTICES.md"
+                      LogicalName="UAM.Desktop.Notices.THIRD-PARTY-NOTICES.md" />
+    <EmbeddedResource Include="..\..\licenses\Infinity-Gen-Icons\LICENSE"
+                      LogicalName="UAM.Desktop.Notices.Infinity-Gen-Icons-LICENSE" />
   </ItemGroup>
 
   <ItemGroup>

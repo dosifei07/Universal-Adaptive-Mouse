@@ -99,7 +99,7 @@ public sealed class LiquidGlassHeadlessTests
                     .ToList();
 
                 Assert.Equal(5, dashboardCards.Count);
-                Assert.Equal(7, settingsCards.Count);
+                Assert.Equal(8, settingsCards.Count);
 
                 foreach (var card in dashboardCards.Concat(settingsCards))
                 {

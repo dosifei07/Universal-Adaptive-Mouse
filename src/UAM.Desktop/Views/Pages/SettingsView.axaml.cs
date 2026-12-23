@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using UAM.Desktop.Shared;
 using UAM.Desktop.Theming;
 using UAM.Desktop.ViewModels;
 using UAM.Desktop.Views;
@@ -14,6 +15,7 @@ public partial class SettingsView : UserControl
     public SettingsView()
     {
         InitializeComponent();
+        NoticesText.Text = ThirdPartyNotices.Text;
     }
 
     private void OnOpenTutorial(object? sender, RoutedEventArgs e)

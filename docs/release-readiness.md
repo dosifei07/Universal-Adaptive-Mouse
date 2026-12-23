@@ -1,15 +1,43 @@
 # Release readiness review
 
-Date: 2026-12-14 (refreshed for the v1.2.3 release)
-Reviewer: v1.2.3 theme, profile-mixing, import-limit and packaging pass
-Scope: the v1.2.3 tree on branch `release/v1.2.1`, the Windows and Debian
-artifacts built from it with `scripts/package.sh`, and the Xvfb UI pass, on top
-of the v1.2.2 and v1.0.0 reviews below.
+Date: 2026-12-23 (refreshed for the v1.3.0 release)
+Reviewer: v1.3.0 icons, Liquid Glass, assistant, notices and packaging pass
+Scope: the v1.3.0 tree on branch `release/v1.2.1`, the `Release` build and
+tests run locally, the Xvfb UI pass, and the artifacts built by the release
+workflow, on top of the earlier reviews below.
 
 This document evaluates UAM for a **stable release**. It records only what was
 actually executed or read; nothing here is a claim of experimentally validated
 quality. The v0.4 study is still a draft and no study data exists, so no
 release claim about aim improvement is possible or intended.
+
+## Verdict for v1.3.0
+
+**The v1.3.0 tree builds with 0 warnings and 0 errors and passes 1245 tests.**
+The full suite reported **1245 passed, 0 failed, 0 skipped** (96 engine, 31 CLI,
+903 desktop, 135 research, 80 input), and `UAM.Cli --version` printed
+`UAM v1.3.0`. This is a minor release: it adds theme-tinted icons from the
+MIT-licensed Infinity-Gen-Icons pack, the opt-in Liquid Glass themes with
+effect switches, the 43-line assistant with post-run game comments and
+like-for-like capture comparisons, and the licence/notices view in Settings.
+There is no database schema change.
+
+The UI was checked under Xvfb with a seeded database (150 sessions, 400
+observations). Training History, Aim Analysis and Settings were viewed in
+`glass-dark`, `glass-light` and Graphite at 1240×800; Training History and Aim
+Analysis were also viewed at the 980×640 minimum window size in `glass-dark`,
+and the Dashboard was viewed at 150% scale (`AVALONIA_GLOBAL_SCALE_FACTOR=1.5`)
+in `glass-dark`. Sidebar icons and labels stayed visible, History tables and
+Analysis sector tiles stayed flat, and the Settings **Licence and third-party
+notices** card expanded to show the embedded MIT licence text.
+
+What is **not** verified: the Windows `.exe` and CLI zip at runtime, the native
+Windows hook, X11/Windows overlay and audio paths, an install of 1.3.0 over
+1.2.9, and keyboard focus rings by eye (the accessibility headless tests cover
+the focus order and names). At 980 px width the Training History table headers
+crowd together; that table layout is unchanged since v1.2.9. The release
+workflow run and the published artifact hashes are recorded after publication
+below.
 
 ## Verdict
 

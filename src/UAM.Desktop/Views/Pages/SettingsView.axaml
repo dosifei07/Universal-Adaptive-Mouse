@@ -114,6 +114,20 @@
 
             <Border Classes="card glass-card">
                 <StackPanel Spacing="10">
+                    <TextBlock Text="Licence and third-party notices" FontSize="17" FontWeight="SemiBold" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap"
+                               Text="UAM is released under the MIT licence. The sidebar and action icons come from the Infinity-Gen-Icons pack, also under the MIT licence. The full texts are built into the app." />
+                    <Expander Header="Show licence and notices"
+                              AutomationProperties.Name="Licence and third-party notices">
+                        <TextBox x:Name="NoticesText" IsReadOnly="True"
+                                 TextWrapping="Wrap" AcceptsReturn="True"
+                                 MaxHeight="320" Margin="0,10,0,0" />
+                    </Expander>
+                </StackPanel>
+            </Border>
+
+            <Border Classes="card glass-card">
+                <StackPanel Spacing="10">
                     <TextBlock Text="Identity" FontSize="17" FontWeight="SemiBold" />
                     <Grid ColumnDefinitions="200,*" RowDefinitions="Auto,Auto">
                         <TextBlock Grid.Row="0" Grid.Column="0" Classes="muted" Text="Player id" />

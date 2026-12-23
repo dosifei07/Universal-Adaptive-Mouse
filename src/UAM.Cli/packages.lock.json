@@ -178,25 +178,25 @@
       "uam.adaptiveengine": {
         "type": "Project",
         "dependencies": {
-          "UAM.Analytics": "[1.2.9, )",
-          "UAM.Core": "[1.2.9, )"
+          "UAM.Analytics": "[1.3.0, )",
+          "UAM.Core": "[1.3.0, )"
         }
       },
       "uam.analytics": {
         "type": "Project",
         "dependencies": {
-          "UAM.Core": "[1.2.9, )"
+          "UAM.Core": "[1.3.0, )"
         }
       },
       "uam.application": {
         "type": "Project",
         "dependencies": {
-          "UAM.AdaptiveEngine": "[1.2.9, )",
-          "UAM.Analytics": "[1.2.9, )",
-          "UAM.Core": "[1.2.9, )",
-          "UAM.Data": "[1.2.9, )",
-          "UAM.GameFeedback": "[1.2.9, )",
-          "UAM.Input": "[1.2.9, )"
+          "UAM.AdaptiveEngine": "[1.3.0, )",
+          "UAM.Analytics": "[1.3.0, )",
+          "UAM.Core": "[1.3.0, )",
+          "UAM.Data": "[1.3.0, )",
+          "UAM.GameFeedback": "[1.3.0, )",
+          "UAM.Input": "[1.3.0, )"
         }
       },
       "uam.core": {
@@ -206,33 +206,33 @@
         "type": "Project",
         "dependencies": {
           "Microsoft.EntityFrameworkCore.Sqlite": "[10.0.15, )",
-          "UAM.Core": "[1.2.9, )",
-          "UAM.GameFeedback": "[1.2.9, )"
+          "UAM.Core": "[1.3.0, )",
+          "UAM.GameFeedback": "[1.3.0, )"
         }
       },
       "uam.gamefeedback": {
         "type": "Project",
         "dependencies": {
-          "UAM.Core": "[1.2.9, )",
-          "UAM.Input": "[1.2.9, )"
+          "UAM.Core": "[1.3.0, )",
+          "UAM.Input": "[1.3.0, )"
         }
       },
       "uam.input": {
         "type": "Project",
         "dependencies": {
-          "UAM.Core": "[1.2.9, )"
+          "UAM.Core": "[1.3.0, )"
         }
       },
       "uam.input.linux": {
         "type": "Project",
         "dependencies": {
-          "UAM.Input": "[1.2.9, )"
+          "UAM.Input": "[1.3.0, )"
         }
       },
       "uam.input.windows": {
         "type": "Project",
         "dependencies": {
-          "UAM.Input": "[1.2.9, )"
+          "UAM.Input": "[1.3.0, )"
         }
       }
     }

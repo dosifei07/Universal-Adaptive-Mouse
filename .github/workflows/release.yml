@@ -102,6 +102,8 @@ jobs:
             artifacts/SHA256SUMS.txt.asc
             artifacts/SHA256SUMS.txt.sig
             artifacts/release-provenance.json
+            artifacts/LICENSE
+            artifacts/THIRD-PARTY-NOTICES.md
           if-no-files-found: error
 
   smoke-windows:
@@ -177,3 +179,5 @@ jobs:
             artifacts/SHA256SUMS.txt.asc
             artifacts/SHA256SUMS.txt.sig
             artifacts/release-provenance.json
+            artifacts/LICENSE
+            artifacts/THIRD-PARTY-NOTICES.md

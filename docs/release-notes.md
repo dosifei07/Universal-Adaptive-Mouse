@@ -1,5 +1,52 @@
 # Release notes
 
+## v1.3.0 — Theme icons, Liquid Glass material and a larger voice assistant
+
+Released 2026-12-23.
+
+- **Sidebar and action icons.** 23 icons from the MIT-licensed
+  **Infinity-Gen-Icons** pack (pinned at commit `d3ec6386`) ship as
+  theme-tinted geometry: 13 sidebar icons and 10 action icons. Every navigation
+  label stays visible beside its icon, and the icons are decorative in the
+  accessibility tree. The generator and the source SVGs stay in the
+  repository. No icon package, image library or runtime download is added.
+- **Opt-in Liquid Glass material.** Two new built-in themes, `glass-light` and
+  `glass-dark`, add a static glass material. The material uses explicit style
+  classes on approved surfaces only: Dashboard KPI tiles, Settings cards,
+  Optimization recommendation panels, navigation selection, status chips,
+  primary action buttons and sidebar/header chrome. Training History tables,
+  Aim Analysis sectors, heatmaps and speed bands, error and validation text,
+  data tables, form text boxes and the Lab canvas stay flat. The existing six
+  flat themes do not change. **Solid surfaces** and **Reduce motion** switches
+  on Settings → Appearance turn the material off or stop transitions. The
+  theme editor keeps the material of a copy. Theme export and import stay at
+  `uam-theme` version 1: old `uam.themes.json` files without `material` load
+  flat, and `material`, `solidSurfaces` and `reducedMotion` are optional.
+- **More assistant voice lines and post-run comments.** The fixed manifest
+  grows from 33 to 43 lines (15 tips, 24 game comments and 4 compliments),
+  still with no counts, percentages, durations, dates or game names. A game
+  comment can now describe an incomplete capture, an automatic-fire capture, a
+  capture with no trigger pulls, a capture that cannot show an inferred rate,
+  or a like-for-like comparison with an earlier capture. A comparison needs
+  two runs of the same game, calibration profile and audio source kind with at
+  least 50 trigger pulls each. Comparison lines are descriptive only and say
+  they are not evidence that a gain setting helped.
+- **Rebuild your voice bank.** The manifest `bankVersion` is now 2. Run
+  `scripts/generate-assistant-voice-bank.py` again to rebuild
+  `<voiceFolder>/lines/`. An older bank is reported as outdated; UAM never
+  replaces a bank by itself, and no bank ships with the installers.
+- **Licence and third-party notices.** Settings has a **Licence and
+  third-party notices** card that shows the MIT licence, `THIRD-PARTY-NOTICES.md`
+  and the Infinity-Gen-Icons licence from text embedded in the app. The
+  release also attaches `LICENSE` and `THIRD-PARTY-NOTICES.md` beside the
+  binaries, so the single-file Windows build carries them without the
+  repository.
+- **Compatibility.** No database schema change. A database from v1.2.9 opens
+  with all rows kept, and the before-upgrade copy still runs because the app
+  version changes.
+- Full suite: 1245 tests (96 engine, 31 CLI, 903 desktop, 135 research, 80
+  input).
+
 ## v1.2.9 — Game detection, passive monitoring, table import and backups
 
 Released 2026-12-23.
