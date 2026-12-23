@@ -20,7 +20,7 @@ public sealed record AssistantLine(
 /// </summary>
 public static class AssistantVoiceLines
 {
-    public const int BankVersion = 1;
+    public const int BankVersion = 2;
     public const int Pitch = -4;
     public const int SampleRate = 48000;
 

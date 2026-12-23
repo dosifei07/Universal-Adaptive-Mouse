@@ -165,13 +165,17 @@ Implemented through v0.3:
   The page can also save it as a transparent PNG for use with an external
   overlay or crosshair tool. UAM does not capture the screen or change the OS
   pointer; `uam.crosshair.json` and its presets are unchanged.
-- Optional voice assistant with pre-recorded lines: 33 fixed tips, compliments
+- Optional voice assistant with pre-recorded lines: 43 fixed tips, compliments
   and game comments are recorded once, offline, from the user's own Piper + RVC
   voice at pitch -4 with `scripts/generate-assistant-voice-bank.py` into
-  `<voiceFolder>/lines/` (`bank.json` plus WAVs; not shipped). At runtime the
-  Assistant page only validates and plays the matching WAV locally — no Python
-  process, model load, synthesis, temp audio or network — and shows a "voice
-  bank incomplete" notice with missing IDs when the bank is absent.
+  `<voiceFolder>/lines/` (`bank.json` version 2 plus WAVs; not shipped). At
+  runtime the Assistant page only validates and plays the matching WAV locally
+  — no Python process, model load, synthesis, temp audio or network — and shows
+  a "voice bank incomplete" notice with missing IDs when the bank is absent or
+  outdated. Game comments cover incomplete captures, unsupported automatic
+  fire, single inferred rates and like-for-like comparisons (same game, profile
+  version and audio source, at least 50 trigger pulls each); they never claim
+  an outcome or that a gain setting helped.
 - 1223 automated tests across five test projects, covering the engine,
 
 Deliberately not included yet:

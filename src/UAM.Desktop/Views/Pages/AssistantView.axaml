@@ -33,7 +33,7 @@
                         <TextBlock Classes="caption" TextWrapping="Wrap"
                                    Text="The folder holds the generated voice bank in lines/ with a bank.json manifest. Record it once with scripts/generate-assistant-voice-bank.py on this computer; the app only plays those WAV files and starts no model. All files stay on this computer." />
                         <TextBlock Classes="caption" TextWrapping="Wrap"
-                                   Text="How to generate the bank: run the script once with your RVC voice model folder (the folder with the .pth and .index files) and its .uam-runtime voice engine. The bank has 33 short lines at pitch -4. Record again only if a line changes or a file is missing." />
+                                   Text="How to generate the bank: run the script once with your RVC voice model folder (the folder with the .pth and .index files) and its .uam-runtime voice engine. The bank has 43 short lines at pitch -4 (bank version 2). Record again when the bank version changes or a line is missing." />
                     </StackPanel>
 
                     <TextBlock Text="{Binding VoiceStatusText}"
@@ -51,7 +51,7 @@
                 <StackPanel Spacing="10">
                     <TextBlock Text="Read aloud" FontSize="17" FontWeight="SemiBold" />
                     <TextBlock Classes="muted" TextWrapping="Wrap"
-                               Text="Pick a line type. The assistant plays the matching pre-recorded line and shows the same text here. If the voice bank is incomplete, the text is shown with a missing-lines notice and nothing is played. Game comments use your latest stored capture or transformation run. They are supportive only: they never claim a game outcome, that aim improved or that a profile helped." />
+                               Text="Pick a line type. The assistant plays the matching pre-recorded line and shows the same text here. If the voice bank is incomplete, the text is shown with a missing-lines notice and nothing is played. Game comments use your latest stored capture or transformation run. An incomplete capture gets no rate comment, and automatic fire is not given a rate. A capture with an inferred rate is compared only with an earlier capture of the same game, profile version and audio source when both can show a rate and recorded at least 50 trigger pulls. Comments are supportive and descriptive only: they never claim a game outcome, that aim improved, or that a gain setting helped." />
                     <WrapPanel>
                         <Button Content="Read a tip" Classes="primary"
                                 Margin="0,0,8,8"

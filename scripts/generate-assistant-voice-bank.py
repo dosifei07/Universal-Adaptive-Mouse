@@ -27,7 +27,7 @@ import time
 import wave
 from pathlib import Path
 
-BANK_VERSION = 1
+BANK_VERSION = 2
 PITCH = -4
 SAMPLE_RATE = 48000
 INDEX_INFLUENCE = 0.66
@@ -54,12 +54,17 @@ TIP_CONDITIONS = {
 }
 COMPLIMENT_CONDITIONS = {"sessions", "games", "profile", "first-step"}
 COMMENT_CONDITIONS = {
-    "branch:A",
-    "branch:B",
-    "branch:C",
-    "branch:D",
-    "branch:E",
-    "branch:F",
+    "capture-incomplete",
+    "capture-auto-fire",
+    "capture-no-pulls",
+    "comparison-higher",
+    "comparison-lower",
+    "comparison-same",
+    "capture-rate",
+    "capture-rate-hidden",
+    "transformation",
+    "sessions",
+    "no-data",
 }
 
 

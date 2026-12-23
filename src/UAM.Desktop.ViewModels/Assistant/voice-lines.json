@@ -1,5 +1,5 @@
 {
-  "bankVersion": 1,
+  "bankVersion": 2,
   "pitch": -4,
   "sampleRate": 48000,
   "lines": [
@@ -109,104 +109,6 @@
       "file": "tip.first-step.wav"
     },
     {
-      "id": "comment.capture-rate.01",
-      "kind": "GameComment",
-      "condition": "branch:A",
-      "text": "Nice work, sweetie! Your last capture shows the share of trigger pulls with a detected hitmarker. That is an inferred proxy from audio and click timing, not game telemetry. Keep up that lovely practice!",
-      "file": "comment.capture-rate.01.wav"
-    },
-    {
-      "id": "comment.capture-rate.02",
-      "kind": "GameComment",
-      "condition": "branch:A",
-      "text": "Good effort, honey! Your last capture shows the share of trigger pulls with a detected hitmarker. That is an inferred proxy from audio and click timing, not game telemetry. Keep up that lovely practice!",
-      "file": "comment.capture-rate.02.wav"
-    },
-    {
-      "id": "comment.capture-rate.03",
-      "kind": "GameComment",
-      "condition": "branch:A",
-      "text": "That was a solid session, darling! Your last capture shows the share of trigger pulls with a detected hitmarker. That is an inferred proxy from audio and click timing, not game telemetry. Keep up that lovely practice!",
-      "file": "comment.capture-rate.03.wav"
-    },
-    {
-      "id": "comment.capture-pulls.01",
-      "kind": "GameComment",
-      "condition": "branch:B",
-      "text": "Nice work, sweetie! UAM recorded trigger pulls during your last capture. That is useful feedback data. Keep practicing, okay? Remember that this is an inferred signal, not game telemetry.",
-      "file": "comment.capture-pulls.01.wav"
-    },
-    {
-      "id": "comment.capture-pulls.02",
-      "kind": "GameComment",
-      "condition": "branch:B",
-      "text": "Good effort, honey! UAM recorded trigger pulls during your last capture. That is useful feedback data. Keep practicing, okay? Remember that this is an inferred signal, not game telemetry.",
-      "file": "comment.capture-pulls.02.wav"
-    },
-    {
-      "id": "comment.capture-pulls.03",
-      "kind": "GameComment",
-      "condition": "branch:B",
-      "text": "That was a solid session, darling! UAM recorded trigger pulls during your last capture. That is useful feedback data. Keep practicing, okay? Remember that this is an inferred signal, not game telemetry.",
-      "file": "comment.capture-pulls.03.wav"
-    },
-    {
-      "id": "comment.capture-no-pulls.01",
-      "kind": "GameComment",
-      "condition": "branch:C",
-      "text": "Nice work, sweetie! Your last game capture is stored, but it recorded no trigger pulls. Let us aim for lots more pulls next time, okay? You have got this!",
-      "file": "comment.capture-no-pulls.01.wav"
-    },
-    {
-      "id": "comment.capture-no-pulls.02",
-      "kind": "GameComment",
-      "condition": "branch:C",
-      "text": "Good effort, honey! Your last game capture is stored, but it recorded no trigger pulls. Let us aim for lots more pulls next time, okay? You have got this!",
-      "file": "comment.capture-no-pulls.02.wav"
-    },
-    {
-      "id": "comment.capture-no-pulls.03",
-      "kind": "GameComment",
-      "condition": "branch:C",
-      "text": "That was a solid session, darling! Your last game capture is stored, but it recorded no trigger pulls. Let us aim for lots more pulls next time, okay? You have got this!",
-      "file": "comment.capture-no-pulls.03.wav"
-    },
-    {
-      "id": "comment.transformation.01",
-      "kind": "GameComment",
-      "condition": "branch:D",
-      "text": "Nice work, sweetie! Your last transformation run is stored. That record describes the run only. It does not measure game outcomes. Keep it up, honey!",
-      "file": "comment.transformation.01.wav"
-    },
-    {
-      "id": "comment.transformation.02",
-      "kind": "GameComment",
-      "condition": "branch:D",
-      "text": "Good effort, honey! Your last transformation run is stored. That record describes the run only. It does not measure game outcomes. Keep it up!",
-      "file": "comment.transformation.02.wav"
-    },
-    {
-      "id": "comment.transformation.03",
-      "kind": "GameComment",
-      "condition": "branch:D",
-      "text": "That was a solid session, darling! Your last transformation run is stored. That record describes the run only. It does not measure game outcomes. Keep it up!",
-      "file": "comment.transformation.03.wav"
-    },
-    {
-      "id": "comment.no-capture",
-      "kind": "GameComment",
-      "condition": "branch:E",
-      "text": "Hey sweetie, you have training sessions stored, but no game capture to comment on yet. Play a session, then ask me to comment on your game, okay?",
-      "file": "comment.no-capture.wav"
-    },
-    {
-      "id": "comment.no-data",
-      "kind": "GameComment",
-      "condition": "branch:F",
-      "text": "Aww, I do not have a game session to comment on yet, honey. Try a short UAM Lab session or a game capture, then ask me again. Starting practice is a win by itself, and I am proud of you for being here!",
-      "file": "comment.no-data.wav"
-    },
-    {
       "id": "compliment.sessions",
       "kind": "Compliment",
       "condition": "sessions",
@@ -233,6 +135,174 @@
       "condition": "first-step",
       "text": "You opened UAM and asked for feedback, and that is a wonderful first step. Keep going, honey. I am cheering for you!",
       "file": "compliment.first-step.wav"
+    },
+    {
+      "id": "comment.capture-incomplete.01",
+      "kind": "GameComment",
+      "condition": "capture-incomplete",
+      "text": "Aww, your last game capture did not finish cleanly, sweetie, so I cannot give you a reliable comment on it this time. Start a fresh capture and ask me again, okay? You are doing great.",
+      "file": "comment.capture-incomplete.01.wav"
+    },
+    {
+      "id": "comment.capture-incomplete.02",
+      "kind": "GameComment",
+      "condition": "capture-incomplete",
+      "text": "Your last capture was incomplete or unavailable, honey, so there is nothing reliable for me to comment on yet. No worries! Play another capture and ask me again.",
+      "file": "comment.capture-incomplete.02.wav"
+    },
+    {
+      "id": "comment.capture-auto-fire.01",
+      "kind": "GameComment",
+      "condition": "capture-auto-fire",
+      "text": "Your last capture had held or repeated fire, sweetie, and this early version cannot pair that reliably with hit sounds. So I will not show a rate for it. This is an inferred signal, not game telemetry.",
+      "file": "comment.capture-auto-fire.01.wav"
+    },
+    {
+      "id": "comment.capture-auto-fire.02",
+      "kind": "GameComment",
+      "condition": "capture-auto-fire",
+      "text": "That last capture included automatic or sustained fire, honey, which this early version does not read reliably, so no rate is shown for it. Remember, this is an inferred signal, not game telemetry.",
+      "file": "comment.capture-auto-fire.02.wav"
+    },
+    {
+      "id": "comment.capture-no-pulls.01",
+      "kind": "GameComment",
+      "condition": "capture-no-pulls",
+      "text": "Nice work, sweetie! Your last game capture is stored, but it recorded no trigger pulls. Let us aim for lots more pulls next time, okay? You have got this!",
+      "file": "comment.capture-no-pulls.01.wav"
+    },
+    {
+      "id": "comment.capture-no-pulls.02",
+      "kind": "GameComment",
+      "condition": "capture-no-pulls",
+      "text": "Good effort, honey! Your last game capture is stored, but it recorded no trigger pulls. Let us aim for lots more pulls next time, okay? You have got this!",
+      "file": "comment.capture-no-pulls.02.wav"
+    },
+    {
+      "id": "comment.capture-no-pulls.03",
+      "kind": "GameComment",
+      "condition": "capture-no-pulls",
+      "text": "That was a solid session, darling! Your last game capture is stored, but it recorded no trigger pulls. Let us aim for lots more pulls next time, okay? You have got this!",
+      "file": "comment.capture-no-pulls.03.wav"
+    },
+    {
+      "id": "comment.comparison-higher.01",
+      "kind": "GameComment",
+      "condition": "comparison-higher",
+      "text": "Nice work, sweetie! Your latest capture's inferred share of trigger pulls with a detected hitmarker is higher than your previous comparable capture. That is an inferred proxy from audio and click timing, not game telemetry. It describes only those two captures and is not evidence that any gain setting helped.",
+      "file": "comment.comparison-higher.01.wav"
+    },
+    {
+      "id": "comment.comparison-higher.02",
+      "kind": "GameComment",
+      "condition": "comparison-higher",
+      "text": "Good effort, honey! Compared with your previous comparable capture, a larger share of trigger pulls had a detected hitmarker. Remember, that is an inferred proxy from audio and click timing, not game telemetry, and it is not proof that a gain setting helped.",
+      "file": "comment.comparison-higher.02.wav"
+    },
+    {
+      "id": "comment.comparison-lower.01",
+      "kind": "GameComment",
+      "condition": "comparison-lower",
+      "text": "Thanks for checking in, sweetie! Your latest capture's inferred share of trigger pulls with a detected hitmarker is lower than your previous comparable capture. That is an inferred proxy from audio and click timing, not game telemetry. One capture is only a snapshot, and it is not evidence that a gain setting helped or hurt, so be kind to yourself and keep practicing.",
+      "file": "comment.comparison-lower.01.wav"
+    },
+    {
+      "id": "comment.comparison-lower.02",
+      "kind": "GameComment",
+      "condition": "comparison-lower",
+      "text": "Good effort, honey! Compared with your previous comparable capture, a smaller share of trigger pulls had a detected hitmarker. That is an inferred proxy from audio and click timing, not game telemetry, and it does not prove that a gain setting helped or hurt.",
+      "file": "comment.comparison-lower.02.wav"
+    },
+    {
+      "id": "comment.comparison-same.01",
+      "kind": "GameComment",
+      "condition": "comparison-same",
+      "text": "Nice consistency, sweetie! Your latest capture's inferred share of trigger pulls with a detected hitmarker is the same as your previous comparable capture. That is an inferred proxy from audio and click timing, not game telemetry. It describes only those two captures and is not evidence that any gain setting helped.",
+      "file": "comment.comparison-same.01.wav"
+    },
+    {
+      "id": "comment.comparison-same.02",
+      "kind": "GameComment",
+      "condition": "comparison-same",
+      "text": "Good effort, honey! Compared with your previous comparable capture, about the same share of trigger pulls had a detected hitmarker. Remember, that is an inferred proxy from audio and click timing, not game telemetry, and it is not proof that a gain setting helped.",
+      "file": "comment.comparison-same.02.wav"
+    },
+    {
+      "id": "comment.capture-rate.01",
+      "kind": "GameComment",
+      "condition": "capture-rate",
+      "text": "Nice work, sweetie! Your last capture shows the share of trigger pulls with a detected hitmarker. That is an inferred proxy from audio and click timing, not game telemetry. I cannot compare it with an earlier capture yet. Keep up that lovely practice!",
+      "file": "comment.capture-rate.01.wav"
+    },
+    {
+      "id": "comment.capture-rate.02",
+      "kind": "GameComment",
+      "condition": "capture-rate",
+      "text": "Good effort, honey! Your last capture shows the share of trigger pulls with a detected hitmarker. That is an inferred proxy from audio and click timing, not game telemetry. I cannot compare it with an earlier capture yet. Keep up that lovely practice!",
+      "file": "comment.capture-rate.02.wav"
+    },
+    {
+      "id": "comment.capture-rate.03",
+      "kind": "GameComment",
+      "condition": "capture-rate",
+      "text": "That was a solid session, darling! Your last capture shows the share of trigger pulls with a detected hitmarker. That is an inferred proxy from audio and click timing, not game telemetry. I cannot compare it with an earlier capture yet. Keep up that lovely practice!",
+      "file": "comment.capture-rate.03.wav"
+    },
+    {
+      "id": "comment.capture-pulls.01",
+      "kind": "GameComment",
+      "condition": "capture-rate-hidden",
+      "text": "Nice work, sweetie! UAM recorded trigger pulls during your last capture, but I cannot show a rate for it yet because the capture did not pass every check. Remember, this is an inferred signal, not game telemetry.",
+      "file": "comment.capture-pulls.01.wav"
+    },
+    {
+      "id": "comment.capture-pulls.02",
+      "kind": "GameComment",
+      "condition": "capture-rate-hidden",
+      "text": "Good effort, honey! UAM recorded trigger pulls during your last capture. No rate is shown for this one, because the capture did not pass every check. It is an inferred signal, not game telemetry.",
+      "file": "comment.capture-pulls.02.wav"
+    },
+    {
+      "id": "comment.capture-pulls.03",
+      "kind": "GameComment",
+      "condition": "capture-rate-hidden",
+      "text": "That was a solid session, darling! UAM recorded trigger pulls during your last capture. No rate is shown for this one, because the capture did not pass every check. Remember, this is an inferred signal, not game telemetry.",
+      "file": "comment.capture-pulls.03.wav"
+    },
+    {
+      "id": "comment.transformation.01",
+      "kind": "GameComment",
+      "condition": "transformation",
+      "text": "Nice work, sweetie! Your last transformation run is stored. That record describes the run only. It does not measure game outcomes. Keep it up, honey!",
+      "file": "comment.transformation.01.wav"
+    },
+    {
+      "id": "comment.transformation.02",
+      "kind": "GameComment",
+      "condition": "transformation",
+      "text": "Good effort, honey! Your last transformation run is stored. That record describes the run only. It does not measure game outcomes. Keep it up!",
+      "file": "comment.transformation.02.wav"
+    },
+    {
+      "id": "comment.transformation.03",
+      "kind": "GameComment",
+      "condition": "transformation",
+      "text": "That was a solid session, darling! Your last transformation run is stored. That record describes the run only. It does not measure game outcomes. Keep it up!",
+      "file": "comment.transformation.03.wav"
+    },
+    {
+      "id": "comment.no-capture",
+      "kind": "GameComment",
+      "condition": "sessions",
+      "text": "Hey sweetie, you have training sessions stored, but no game capture to comment on yet. Play a session, then ask me to comment on your game, okay?",
+      "file": "comment.no-capture.wav"
+    },
+    {
+      "id": "comment.no-data",
+      "kind": "GameComment",
+      "condition": "no-data",
+      "text": "Aww, I do not have a game session to comment on yet, honey. Try a short UAM Lab session or a game capture, then ask me again. Starting practice is a win by itself, and I am proud of you for being here!",
+      "file": "comment.no-data.wav"
     }
   ]
 }

@@ -26,12 +26,12 @@ public sealed class AssistantTests : IDisposable
     {
         var lines = AssistantVoiceLines.All;
 
-        Assert.Equal(33, lines.Count);
+        Assert.Equal(43, lines.Count);
         Assert.Equal(15, lines.Count(x => x.Kind == AssistantMessageKind.Tip));
-        Assert.Equal(14, lines.Count(x => x.Kind == AssistantMessageKind.GameComment));
+        Assert.Equal(24, lines.Count(x => x.Kind == AssistantMessageKind.GameComment));
         Assert.Equal(4, lines.Count(x => x.Kind == AssistantMessageKind.Compliment));
-        Assert.Equal(33, lines.Select(x => x.Id).Distinct(StringComparer.Ordinal).Count());
-        Assert.Equal(33, lines.Select(x => x.File).Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(43, lines.Select(x => x.Id).Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(43, lines.Select(x => x.File).Distinct(StringComparer.Ordinal).Count());
 
         var gameNames = new[]
         {
@@ -66,15 +66,37 @@ public sealed class AssistantTests : IDisposable
             }
         }
 
-        Assert.Equal([3, 3, 3, 3], new[]
+        var branchCounts = new Dictionary<string, int>
         {
-            "branch:A", "branch:B", "branch:C", "branch:D"
-        }.Select(branch => AssistantVoiceLines
-            .ForCondition(AssistantMessageKind.GameComment, branch).Count));
-        Assert.Single(AssistantVoiceLines
-            .ForCondition(AssistantMessageKind.GameComment, "branch:E"));
-        Assert.Single(AssistantVoiceLines
-            .ForCondition(AssistantMessageKind.GameComment, "branch:F"));
+            [AssistantMessages.BranchIncomplete] = 2,
+            [AssistantMessages.BranchAutoFire] = 2,
+            [AssistantMessages.BranchNoPulls] = 3,
+            [AssistantMessages.BranchComparisonHigher] = 2,
+            [AssistantMessages.BranchComparisonLower] = 2,
+            [AssistantMessages.BranchComparisonSame] = 2,
+            [AssistantMessages.BranchRate] = 3,
+            [AssistantMessages.BranchRateHidden] = 3,
+            [AssistantMessages.BranchTransformation] = 3,
+            [AssistantMessages.BranchSessions] = 1,
+            [AssistantMessages.BranchNoData] = 1
+        };
+
+        Assert.Equal(
+            branchCounts.Keys.Order(StringComparer.Ordinal),
+            AssistantVoiceLines.All
+                .Where(line => line.Kind == AssistantMessageKind.GameComment)
+                .Select(line => line.Condition)
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal));
+
+        foreach (var (branch, count) in branchCounts)
+        {
+            Assert.Equal(
+                count,
+                AssistantVoiceLines
+                    .ForCondition(AssistantMessageKind.GameComment, branch)
+                    .Count);
+        }
     }
 
     [Fact]
@@ -144,7 +166,7 @@ public sealed class AssistantTests : IDisposable
         using var document = JsonDocument.Parse(output);
         var root = document.RootElement;
 
-        Assert.Equal(1, root.GetProperty("bankVersion").GetInt32());
+        Assert.Equal(2, root.GetProperty("bankVersion").GetInt32());
         Assert.Equal(-4, root.GetProperty("pitch").GetInt32());
         Assert.Equal(48000, root.GetProperty("sampleRate").GetInt32());
         Assert.Equal(AssistantVoiceLines.Count, root.GetProperty("lines").GetInt32());
@@ -251,10 +273,7 @@ public sealed class AssistantTests : IDisposable
         var rate = FeedbackRun() with
         {
             TriggerPulls = 100,
-            TriggerPullsWithHit = 60,
-            ValidationTriggerPullsSnapshot = 50,
-            ValidationPrecisionSnapshot = 0.96,
-            ValidationRecallSnapshot = 0.85
+            TriggerPullsWithHit = 60
         };
         var partial = FeedbackRun() with
         {
@@ -264,31 +283,102 @@ public sealed class AssistantTests : IDisposable
             IsPartial = true
         };
         var noPulls = FeedbackRun() with { TriggerPulls = 0, TriggerPullsWithHit = 0 };
+        var hidden = FeedbackRun() with { ValidationTriggerPullsSnapshot = 10 };
+        var autoFire = FeedbackRun() with
+        {
+            TriggerPulls = 100,
+            TriggerPullsWithHit = 50,
+            Status = GameFeedbackRunStatus.AutomaticFireUnsupported,
+            QualityFlags = GameFeedbackQualityFlag.AutomaticFireUnsupported
+        };
+        var autoFireFlag = autoFire with { Status = GameFeedbackRunStatus.Completed };
+        var interrupted = FeedbackRun() with
+        {
+            TriggerPulls = 100,
+            TriggerPullsWithHit = 50,
+            Status = GameFeedbackRunStatus.Interrupted
+        };
 
         Assert.True(rate.CanShowInferredRate);
         Assert.False(partial.CanShowInferredRate);
+        Assert.False(hidden.CanShowInferredRate);
 
-        var branchA = new AssistantContext { LatestFeedbackRun = rate };
-        var branchB = new AssistantContext { LatestFeedbackRun = partial };
-        var branchC = new AssistantContext { LatestFeedbackRun = noPulls };
-        var branchD = new AssistantContext
+        var branchRate = new AssistantContext { LatestFeedbackRun = rate };
+        var branchIncomplete = new AssistantContext { LatestFeedbackRun = partial };
+        var branchNoPulls = new AssistantContext { LatestFeedbackRun = noPulls };
+        var branchHidden = new AssistantContext { LatestFeedbackRun = hidden };
+        var branchAutoFire = new AssistantContext { LatestFeedbackRun = autoFire };
+        var branchTransformation = new AssistantContext
         {
             LatestTransformationRun = TransformationRun(),
             SessionCount = 4
         };
-        var branchE = new AssistantContext { SessionCount = 2 };
-        var branchF = new AssistantContext();
+        var branchSessions = new AssistantContext { SessionCount = 2 };
+        var branchNoData = new AssistantContext();
 
-        Assert.Equal("A", AssistantMessages.GameCommentBranch(branchA));
-        Assert.Equal("B", AssistantMessages.GameCommentBranch(branchB));
-        Assert.Equal("C", AssistantMessages.GameCommentBranch(branchC));
-        Assert.Equal("D", AssistantMessages.GameCommentBranch(branchD));
-        Assert.Equal("E", AssistantMessages.GameCommentBranch(branchE));
-        Assert.Equal("F", AssistantMessages.GameCommentBranch(branchF));
+        Assert.Equal(AssistantMessages.BranchRate, AssistantMessages.GameCommentBranch(branchRate));
+        Assert.Equal(AssistantMessages.BranchIncomplete, AssistantMessages.GameCommentBranch(branchIncomplete));
+        Assert.Equal(AssistantMessages.BranchNoPulls, AssistantMessages.GameCommentBranch(branchNoPulls));
+        Assert.Equal(AssistantMessages.BranchRateHidden, AssistantMessages.GameCommentBranch(branchHidden));
+        Assert.Equal(AssistantMessages.BranchAutoFire, AssistantMessages.GameCommentBranch(branchAutoFire));
+        Assert.Equal(
+            AssistantMessages.BranchAutoFire,
+            AssistantMessages.GameCommentBranch(new AssistantContext { LatestFeedbackRun = autoFireFlag }));
+        Assert.Equal(
+            AssistantMessages.BranchIncomplete,
+            AssistantMessages.GameCommentBranch(new AssistantContext { LatestFeedbackRun = interrupted }));
 
-        // E and F need both stores readable. A failed ordinary read with a
-        // readable empty feedback store cannot claim there is no run.
-        var transformationUnreadable = branchF with
+        // An incomplete capture is never treated as "no pulls" and never
+        // compared, even when it recorded pulls and an earlier run exists.
+        Assert.Equal(
+            AssistantMessages.BranchIncomplete,
+            AssistantMessages.GameCommentBranch(new AssistantContext
+            {
+                LatestFeedbackRun = partial with { TriggerPulls = 0, TriggerPullsWithHit = 0 },
+                EarlierFeedbackRuns = [FeedbackRun() with { Id = "gfr_prev", TriggerPulls = 100, TriggerPullsWithHit = 10 }]
+            }));
+
+        // Unsupported automatic fire is reported before "no pulls" and never
+        // gets a comparison.
+        Assert.Equal(
+            AssistantMessages.BranchAutoFire,
+            AssistantMessages.GameCommentBranch(new AssistantContext
+            {
+                LatestFeedbackRun = autoFire with { TriggerPulls = 0, TriggerPullsWithHit = 0 }
+            }));
+
+        foreach (var failed in new[]
+        {
+            GameFeedbackRunStatus.AudioUnavailable,
+            GameFeedbackRunStatus.ProfileInvalid,
+            GameFeedbackRunStatus.CaptureFailed,
+            GameFeedbackRunStatus.Truncated,
+            GameFeedbackRunStatus.Interrupted
+        })
+        {
+            Assert.Equal(
+                AssistantMessages.BranchIncomplete,
+                AssistantMessages.GameCommentBranch(new AssistantContext
+                {
+                    LatestFeedbackRun = rate with { Status = failed }
+                }));
+        }
+
+        Assert.Equal(
+            AssistantMessages.BranchIncomplete,
+            AssistantMessages.GameCommentBranch(new AssistantContext
+            {
+                LatestFeedbackRun = rate with { IsPartial = true }
+            }));
+
+        Assert.Equal(AssistantMessages.BranchTransformation, AssistantMessages.GameCommentBranch(branchTransformation));
+        Assert.Equal(AssistantMessages.BranchSessions, AssistantMessages.GameCommentBranch(branchSessions));
+        Assert.Equal(AssistantMessages.BranchNoData, AssistantMessages.GameCommentBranch(branchNoData));
+
+        // The sessions and no-data branches need both stores readable. A
+        // failed ordinary read with a readable empty feedback store cannot
+        // claim there is no run.
+        var transformationUnreadable = branchNoData with
         {
             SessionCount = 2,
             TransformationRunsAvailable = false
@@ -298,103 +388,257 @@ public sealed class AssistantTests : IDisposable
         Assert.Throws<InvalidOperationException>(
             () => AssistantMessages.GameCommentBranch(transformationUnreadable));
 
-        var feedbackUnreadable = branchF with { FeedbackRunsAvailable = false };
+        var feedbackUnreadable = branchNoData with { FeedbackRunsAvailable = false };
 
         Assert.False(AssistantMessages.HasGameComment(feedbackUnreadable));
         Assert.Throws<InvalidOperationException>(
             () => AssistantMessages.GameCommentBranch(feedbackUnreadable));
 
         // A known run in either readable store still permits its branch.
-        var knownTransformation = branchD with { FeedbackRunsAvailable = false };
+        var knownTransformation = branchTransformation with { FeedbackRunsAvailable = false };
 
         Assert.True(AssistantMessages.HasGameComment(knownTransformation));
-        Assert.Equal("D", AssistantMessages.GameCommentBranch(knownTransformation));
-        Assert.True(AssistantMessages.HasGameComment(branchA with
+        Assert.Equal(
+            AssistantMessages.BranchTransformation,
+            AssistantMessages.GameCommentBranch(knownTransformation));
+        Assert.True(AssistantMessages.HasGameComment(branchRate with
         {
             TransformationRunsAvailable = false
         }));
 
         // A feedback run wins over a transformation run.
         Assert.Equal(
-            "A",
-            AssistantMessages.GameCommentBranch(branchA with
+            AssistantMessages.BranchRate,
+            AssistantMessages.GameCommentBranch(branchRate with
             {
                 LatestTransformationRun = TransformationRun()
             }));
 
-        var linesA = Enumerable.Range(0, 6)
-            .Select(turn => AssistantMessages.SelectGameComment(branchA, turn))
-            .ToList();
+        var rateLines = AssertRotation(branchRate, 3, "comment.capture-rate.");
+        Assert.All(rateLines, line =>
+        {
+            Assert.Contains("inferred proxy from audio and click timing", line.Text, StringComparison.Ordinal);
+            Assert.Contains("not game telemetry", line.Text, StringComparison.Ordinal);
+            Assert.Contains("cannot compare it with an earlier capture yet", line.Text, StringComparison.Ordinal);
+        });
 
-        Assert.Equal(
-            [
-                "comment.capture-rate.01", "comment.capture-rate.02",
-                "comment.capture-rate.03", "comment.capture-rate.01",
-                "comment.capture-rate.02", "comment.capture-rate.03"
-            ],
-            linesA.Select(x => x.Id));
+        var hiddenLines = AssertRotation(branchHidden, 3, "comment.capture-pulls.");
+        Assert.All(hiddenLines, line =>
+        {
+            Assert.Contains("inferred signal, not game telemetry", line.Text, StringComparison.Ordinal);
+            Assert.Contains("did not pass every check", line.Text, StringComparison.Ordinal);
+            Assert.DoesNotContain("share of trigger pulls", line.Text, StringComparison.Ordinal);
+        });
 
-        foreach (var line in linesA)
+        var incompleteLines = AssertRotation(branchIncomplete, 2, "comment.capture-incomplete.");
+        Assert.All(incompleteLines, line =>
+        {
+            Assert.DoesNotContain("trigger pulls", line.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("hitmarker", line.Text, StringComparison.OrdinalIgnoreCase);
+        });
+
+        var autoFireLines = AssertRotation(branchAutoFire, 2, "comment.capture-auto-fire.");
+        Assert.All(autoFireLines, line =>
+        {
+            Assert.Contains("inferred signal, not game telemetry", line.Text, StringComparison.Ordinal);
+            Assert.Contains("fire", line.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("share of trigger pulls", line.Text, StringComparison.Ordinal);
+        });
+
+        AssertRotation(branchNoPulls, 3, "comment.capture-no-pulls.");
+        AssertRotation(branchTransformation, 3, "comment.transformation.");
+
+        foreach (var line in AssistantVoiceLines.All.Where(line =>
+            line.Kind == AssistantMessageKind.GameComment))
         {
             var lower = line.Text.ToLowerInvariant();
 
-            Assert.Contains("inferred proxy from audio and click timing", lower, StringComparison.Ordinal);
-            Assert.Contains("not game telemetry", lower, StringComparison.Ordinal);
             Assert.DoesNotContain("enemy was hit", lower, StringComparison.Ordinal);
             Assert.DoesNotContain("aim improved", lower, StringComparison.Ordinal);
             Assert.DoesNotContain("gains helped", lower, StringComparison.Ordinal);
             Assert.DoesNotContain("you hit ", lower, StringComparison.Ordinal);
         }
 
-        var linesB = Enumerable.Range(0, 4)
-            .Select(turn => AssistantMessages.SelectGameComment(branchB, turn))
-            .ToList();
+        Assert.Equal("comment.no-capture", AssistantMessages.SelectGameComment(branchSessions, 0).Id);
+        Assert.Equal("comment.no-capture", AssistantMessages.SelectGameComment(branchSessions, 5).Id);
+        Assert.Equal("comment.no-data", AssistantMessages.SelectGameComment(branchNoData, 0).Id);
+        Assert.Equal("comment.no-data", AssistantMessages.SelectGameComment(branchNoData, 5).Id);
+    }
+
+    [Fact]
+    public void ComparisonsRequireLikeForLikeValidatedCaptures()
+    {
+        var previous = FeedbackRun() with
+        {
+            Id = "gfr_previous",
+            EndedAtUtc = new DateTime(2026, 12, 20, 10, 0, 0, DateTimeKind.Utc),
+            TriggerPulls = 100,
+            TriggerPullsWithHit = 50
+        };
+        var latest = FeedbackRun() with
+        {
+            Id = "gfr_latest",
+            EndedAtUtc = new DateTime(2026, 12, 20, 11, 0, 0, DateTimeKind.Utc),
+            TriggerPulls = 100,
+            TriggerPullsWithHit = 60
+        };
+
+        Assert.True(previous.CanShowInferredRate);
+        Assert.True(latest.CanShowInferredRate);
+
+        string Branch(
+            GameFeedbackRunSummary current,
+            params GameFeedbackRunSummary[] earlier)
+        {
+            return AssistantMessages.GameCommentBranch(new AssistantContext
+            {
+                LatestFeedbackRun = current,
+                EarlierFeedbackRuns = earlier
+            });
+        }
+
+        Assert.Equal(AssistantMessages.BranchComparisonHigher, Branch(latest, previous));
+        Assert.Equal(
+            AssistantMessages.BranchComparisonLower,
+            Branch(latest with { TriggerPullsWithHit = 40 }, previous));
+        Assert.Equal(
+            AssistantMessages.BranchComparisonSame,
+            Branch(latest with { TriggerPulls = 200, TriggerPullsWithHit = 100 }, previous));
+
+        // Game id matching ignores case.
+        Assert.Equal(
+            AssistantMessages.BranchComparisonHigher,
+            Branch(
+                latest with { GameId = "Aim-Trainer" },
+                previous with { GameId = "aim-trainer" }));
+
+        // Different game, profile id, profile version or audio source is not comparable.
+        Assert.Equal(
+            AssistantMessages.BranchRate,
+            Branch(latest, previous with { GameId = "other-game" }));
+        Assert.Equal(
+            AssistantMessages.BranchRate,
+            Branch(latest, previous with { ProfileId = "gfp_other" }));
+        Assert.Equal(
+            AssistantMessages.BranchRate,
+            Branch(latest, previous with { ProfileVersion = 2 }));
+        Assert.Equal(
+            AssistantMessages.BranchRate,
+            Branch(
+                latest with { AudioSourceKind = GameFeedbackAudioSourceKind.PerProcess },
+                previous));
+
+        // Both runs must be able to show an inferred rate and be complete.
+        Assert.Equal(
+            AssistantMessages.BranchRate,
+            Branch(latest, previous with { ValidationTriggerPullsSnapshot = 10 }));
+        Assert.Equal(
+            AssistantMessages.BranchRate,
+            Branch(latest, previous with { IsPartial = true }));
+        Assert.Equal(
+            AssistantMessages.BranchRate,
+            Branch(latest, previous with { Status = GameFeedbackRunStatus.CaptureFailed }));
+        Assert.Equal(
+            AssistantMessages.BranchRateHidden,
+            Branch(latest with { ValidationPrecisionSnapshot = 0.5 }, previous));
+        Assert.Equal(
+            AssistantMessages.BranchRate,
+            Branch(latest, previous with { ValidationPrecisionSnapshot = 0.5 }));
+
+        // Each run needs at least 50 recorded trigger pulls for a comparison.
+        Assert.Equal(
+            AssistantMessages.BranchRate,
+            Branch(latest with { TriggerPulls = 49, TriggerPullsWithHit = 30 }, previous));
+        Assert.Equal(
+            AssistantMessages.BranchRate,
+            Branch(latest, previous with { TriggerPulls = 49, TriggerPullsWithHit = 25 }));
+
+        // A run ending after the latest one, or the same run, is not earlier.
+        Assert.Equal(
+            AssistantMessages.BranchRate,
+            Branch(latest, previous with { EndedAtUtc = latest.EndedAtUtc.AddMinutes(1) }));
+        Assert.Equal(
+            AssistantMessages.BranchRate,
+            Branch(latest, previous with { Id = latest.Id }));
+
+        // The most recent comparable earlier run is used, skipping other games
+        // in between; unordered input still picks it by end time.
+        var olderComparable = previous with
+        {
+            Id = "gfr_older",
+            EndedAtUtc = latest.EndedAtUtc.AddDays(-2),
+            TriggerPullsWithHit = 50
+        };
+        var recentOtherGame = previous with
+        {
+            Id = "gfr_other_game",
+            GameId = "other-game",
+            EndedAtUtc = latest.EndedAtUtc.AddHours(-1),
+            TriggerPullsWithHit = 90
+        };
+        var recentComparable = previous with
+        {
+            Id = "gfr_recent",
+            EndedAtUtc = latest.EndedAtUtc.AddMinutes(-5),
+            TriggerPullsWithHit = 80
+        };
 
         Assert.Equal(
-            [
-                "comment.capture-pulls.01", "comment.capture-pulls.02",
-                "comment.capture-pulls.03", "comment.capture-pulls.01"
-            ],
-            linesB.Select(x => x.Id));
+            AssistantMessages.BranchComparisonLower,
+            Branch(latest, olderComparable, recentOtherGame, recentComparable));
+        Assert.Equal(
+            AssistantMessages.BranchComparisonHigher,
+            Branch(latest, recentOtherGame, olderComparable));
 
-        foreach (var line in linesB)
+        // Rotation and honesty labels for the three comparison pools.
+        foreach (var (context, prefix) in new[]
         {
-            Assert.Contains("inferred signal, not game telemetry", line.Text, StringComparison.Ordinal);
-            Assert.DoesNotContain("share of trigger pulls", line.Text, StringComparison.Ordinal);
-        }
-
-        var linesC = Enumerable.Range(0, 3)
-            .Select(turn => AssistantMessages.SelectGameComment(branchC, turn))
-            .ToList();
-
-        Assert.All(linesC, x => Assert.StartsWith("comment.capture-no-pulls.", x.Id, StringComparison.Ordinal));
-        Assert.All(linesC, x => Assert.Contains("no trigger pulls", x.Text, StringComparison.Ordinal));
-
-        var linesD = Enumerable.Range(0, 3)
-            .Select(turn => AssistantMessages.SelectGameComment(branchD, turn))
-            .ToList();
-
-        Assert.All(linesD, x => Assert.StartsWith("comment.transformation.", x.Id, StringComparison.Ordinal));
-        Assert.All(linesD, x => Assert.Contains("does not measure game outcomes", x.Text, StringComparison.Ordinal));
-
-        Assert.Equal("comment.no-capture", AssistantMessages.SelectGameComment(branchE, 0).Id);
-        Assert.Equal("comment.no-capture", AssistantMessages.SelectGameComment(branchE, 5).Id);
-        Assert.Equal("comment.no-data", AssistantMessages.SelectGameComment(branchF, 0).Id);
-        Assert.Equal("comment.no-data", AssistantMessages.SelectGameComment(branchF, 5).Id);
-
-        foreach (var context in new[] { branchA, branchB, branchC, branchD, branchE, branchF })
+            (
+                new AssistantContext
+                {
+                    LatestFeedbackRun = latest,
+                    EarlierFeedbackRuns = [previous]
+                },
+                "comment.comparison-higher."
+            ),
+            (
+                new AssistantContext
+                {
+                    LatestFeedbackRun = latest with { TriggerPullsWithHit = 40 },
+                    EarlierFeedbackRuns = [previous]
+                },
+                "comment.comparison-lower."
+            ),
+            (
+                new AssistantContext
+                {
+                    LatestFeedbackRun = latest with { TriggerPullsWithHit = 50 },
+                    EarlierFeedbackRuns = [previous]
+                },
+                "comment.comparison-same."
+            )
+        })
         {
-            for (var turn = 0; turn < 4; turn++)
+            var lines = AssertRotation(context, 2, prefix);
+
+            Assert.All(lines, line =>
             {
-                var line = AssistantMessages.SelectGameComment(context, turn);
+                var lower = line.Text.ToLowerInvariant();
 
-                Assert.Equal(
-                    assistantLine(line.Id)!.Text,
+                Assert.Contains("inferred proxy from audio and click timing", lower, StringComparison.Ordinal);
+                Assert.Contains("not game telemetry", lower, StringComparison.Ordinal);
+                Assert.Contains("gain setting helped", lower, StringComparison.Ordinal);
+                Assert.True(
+                    lower.Contains("not evidence that", StringComparison.Ordinal) ||
+                    lower.Contains("not proof that", StringComparison.Ordinal) ||
+                    lower.Contains("does not prove that", StringComparison.Ordinal),
                     line.Text);
-            }
+                Assert.DoesNotContain("gains helped", lower, StringComparison.Ordinal);
+                Assert.DoesNotContain("aim improved", lower, StringComparison.Ordinal);
+                Assert.DoesNotContain("enemy was hit", lower, StringComparison.Ordinal);
+                Assert.DoesNotContain("you hit ", lower, StringComparison.Ordinal);
+            });
         }
-
-        static AssistantLine? assistantLine(string id) => AssistantVoiceLines.Find(id);
     }
 
     [Fact]
@@ -583,7 +827,7 @@ public sealed class AssistantTests : IDisposable
 
         voice.Status = new AssistantVoiceStatus(
             true,
-            "Voice bank ready: 33 of 33 lines.",
+            "Voice bank ready: 43 of 43 lines.",
             "Ready.");
         voice.Result = new AssistantVoiceResult(false, "Voice playback failed: test");
 
@@ -591,7 +835,7 @@ public sealed class AssistantTests : IDisposable
 
         Assert.True(viewModel.IsVoiceReady);
         Assert.Equal(
-            "Voice bank ready: 33 of 33 lines.",
+            "Voice bank ready: 43 of 43 lines.",
             viewModel.VoiceStatusText);
         Assert.Contains(
             "Voice playback failed: test",
@@ -653,6 +897,47 @@ public sealed class AssistantTests : IDisposable
         Assert.Equal(1, voice.StopCount);
         Assert.False(viewModel.IsSpeaking);
         Assert.Equal("Stopped speaking.", viewModel.StatusMessage);
+    }
+
+    [Fact]
+    public async Task ViewModelComparesLatestCaptureWithEarlierComparableRun()
+    {
+        var preferences = AssistantPreferences.CreateInMemory();
+        var voice = new FakeVoice();
+        var earlier = FeedbackRun() with
+        {
+            Id = "gfr_earlier",
+            StartedAtUtc = new DateTime(2026, 12, 20, 9, 0, 0, DateTimeKind.Utc),
+            EndedAtUtc = new DateTime(2026, 12, 20, 9, 10, 0, DateTimeKind.Utc),
+            TriggerPulls = 100,
+            TriggerPullsWithHit = 40
+        };
+        var latest = FeedbackRun() with
+        {
+            Id = "gfr_latest",
+            StartedAtUtc = new DateTime(2026, 12, 20, 10, 0, 0, DateTimeKind.Utc),
+            EndedAtUtc = new DateTime(2026, 12, 20, 10, 10, 0, DateTimeKind.Utc),
+            TriggerPulls = 100,
+            TriggerPullsWithHit = 60
+        };
+        var viewModel = new AssistantViewModel(
+            preferences,
+            voice,
+            gameFeedback: new FakeFeedbackService([earlier, latest]))
+        {
+            IsEnabled = true
+        };
+
+        await viewModel.RefreshAsync();
+        await viewModel.CommentOnGameAsync();
+
+        var comment = AssistantVoiceLines.Find(Assert.Single(voice.PlayedLineIds));
+
+        Assert.NotNull(comment);
+        Assert.StartsWith("comment.comparison-higher.", comment!.Id, StringComparison.Ordinal);
+        Assert.Equal(comment.Text, viewModel.CurrentMessage);
+        Assert.Contains("inferred", comment.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("not evidence that any gain setting helped", comment.Text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -774,12 +1059,12 @@ public sealed class AssistantTests : IDisposable
     public void VoiceServiceReportsReadyForACompleteBank()
     {
         using var service = new AssistantVoiceService();
-        var folder = WriteBank(pitch: -4, version: 1);
+        var folder = WriteBank(pitch: -4, version: 2);
 
         var status = service.CheckStatus(folder);
 
         Assert.True(status.IsReady, status.Summary + " " + status.Detail);
-        Assert.Equal("Voice bank ready: 33 of 33 lines.", status.Summary);
+        Assert.Equal("Voice bank ready: 43 of 43 lines.", status.Summary);
         Assert.Contains("pitch -4", status.Detail, StringComparison.Ordinal);
     }
 
@@ -798,7 +1083,7 @@ public sealed class AssistantTests : IDisposable
 
         Assert.False(status.IsReady);
         Assert.Contains("Voice bank incomplete", status.Summary, StringComparison.Ordinal);
-        Assert.Contains("33 of 33", status.Summary, StringComparison.Ordinal);
+        Assert.Contains("43 of 43", status.Summary, StringComparison.Ordinal);
         Assert.Contains("bank.json", status.Detail, StringComparison.Ordinal);
     }
 
@@ -807,13 +1092,14 @@ public sealed class AssistantTests : IDisposable
     {
         using var service = new AssistantVoiceService();
 
-        var version = service.CheckStatus(WriteBank(pitch: -4, version: 2));
+        var version = service.CheckStatus(WriteBank(pitch: -4, version: 1));
 
         Assert.False(version.IsReady);
         Assert.Contains("Voice bank incomplete", version.Summary, StringComparison.Ordinal);
         Assert.Contains("version", version.Summary, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("2", version.Detail, StringComparison.Ordinal);
 
-        var pitch = service.CheckStatus(WriteBank(pitch: 0, version: 1));
+        var pitch = service.CheckStatus(WriteBank(pitch: 0, version: 2));
 
         Assert.False(pitch.IsReady);
         Assert.Contains("Voice bank incomplete", pitch.Summary, StringComparison.Ordinal);
@@ -826,7 +1112,7 @@ public sealed class AssistantTests : IDisposable
     {
         using var service = new AssistantVoiceService();
 
-        var missingFileFolder = WriteBank(-4, 1);
+        var missingFileFolder = WriteBank(-4, 2);
         File.Delete(Path.Combine(missingFileFolder, "lines", "tip.general.02.wav"));
 
         var missingFile = service.CheckStatus(missingFileFolder);
@@ -836,7 +1122,7 @@ public sealed class AssistantTests : IDisposable
         Assert.Contains("tip.general.02", missingFile.Summary, StringComparison.Ordinal);
         Assert.Contains("tip.general.02", missingFile.Detail, StringComparison.Ordinal);
 
-        var missingIdFolder = WriteBank(-4, 1, omit: "tip.general.03");
+        var missingIdFolder = WriteBank(-4, 2, omit: "tip.general.03");
 
         var missingId = service.CheckStatus(missingIdFolder);
 
@@ -844,7 +1130,7 @@ public sealed class AssistantTests : IDisposable
         Assert.Contains("Voice bank incomplete — missing", missingId.Summary, StringComparison.Ordinal);
         Assert.Contains("tip.general.03", missingId.Summary, StringComparison.Ordinal);
 
-        var extraFolder = WriteBank(-4, 1, extra: "tip.unknown.99");
+        var extraFolder = WriteBank(-4, 2, extra: "tip.unknown.99");
 
         var extra = service.CheckStatus(extraFolder);
 
@@ -852,7 +1138,7 @@ public sealed class AssistantTests : IDisposable
         Assert.Contains("Voice bank incomplete — extra lines", extra.Summary, StringComparison.Ordinal);
         Assert.Contains("tip.unknown.99", extra.Summary, StringComparison.Ordinal);
 
-        var badWavFolder = WriteBank(-4, 1);
+        var badWavFolder = WriteBank(-4, 2);
         File.WriteAllText(
             Path.Combine(badWavFolder, "lines", "comment.no-data.wav"),
             "not a wave file");
@@ -862,7 +1148,7 @@ public sealed class AssistantTests : IDisposable
         Assert.False(badWav.IsReady);
         Assert.Contains("comment.no-data", badWav.Summary, StringComparison.Ordinal);
 
-        var brokenJsonFolder = WriteBank(-4, 1);
+        var brokenJsonFolder = WriteBank(-4, 2);
         File.WriteAllText(
             Path.Combine(brokenJsonFolder, "lines", "bank.json"),
             "not json");
@@ -872,12 +1158,12 @@ public sealed class AssistantTests : IDisposable
         Assert.False(broken.IsReady);
         Assert.Contains("Voice bank incomplete", broken.Summary, StringComparison.Ordinal);
 
-        var wrongBankRate = service.CheckStatus(WriteBank(-4, 1, sampleRate: 44100));
+        var wrongBankRate = service.CheckStatus(WriteBank(-4, 2, sampleRate: 44100));
 
         Assert.False(wrongBankRate.IsReady);
         Assert.Contains("sample rate", wrongBankRate.Summary, StringComparison.OrdinalIgnoreCase);
 
-        var wrongWavRateFolder = WriteBank(-4, 1);
+        var wrongWavRateFolder = WriteBank(-4, 2);
         WriteWav(
             Path.Combine(wrongWavRateFolder, "lines", "tip.general.01.wav"),
             sampleRate: 44100);
@@ -887,14 +1173,14 @@ public sealed class AssistantTests : IDisposable
         Assert.False(wrongWavRate.IsReady);
         Assert.Contains("tip.general.01", wrongWavRate.Summary, StringComparison.Ordinal);
 
-        var stereoFolder = WriteBank(-4, 1);
+        var stereoFolder = WriteBank(-4, 2);
         WriteWav(
             Path.Combine(stereoFolder, "lines", "tip.general.01.wav"),
             channels: 2);
 
         Assert.False(service.CheckStatus(stereoFolder).IsReady);
 
-        var eightBitFolder = WriteBank(-4, 1);
+        var eightBitFolder = WriteBank(-4, 2);
         WriteWav(
             Path.Combine(eightBitFolder, "lines", "tip.general.01.wav"),
             bits: 8);
@@ -906,7 +1192,7 @@ public sealed class AssistantTests : IDisposable
     public void VoiceServiceRejectsTruncatedWavDataChunk()
     {
         using var service = new AssistantVoiceService();
-        var folder = WriteBank(-4, 1);
+        var folder = WriteBank(-4, 2);
         var path = Path.Combine(folder, "lines", "tip.general.01.wav");
 
         // The data chunk claims 32 bytes of samples but the file ends after
@@ -940,7 +1226,7 @@ public sealed class AssistantTests : IDisposable
     public async Task VoiceServicePlayLineRejectsUnknownIdsAndIncompleteBanks()
     {
         using var service = new AssistantVoiceService();
-        var folder = WriteBank(-4, 1);
+        var folder = WriteBank(-4, 2);
 
         var unknown = await service.PlayLineAsync("tip.unknown.99", folder);
 
@@ -1050,6 +1336,39 @@ public sealed class AssistantTests : IDisposable
         writer.Write(new byte[dataBytes]);
     }
 
+    private static List<AssistantLine> AssertRotation(
+        AssistantContext context,
+        int poolSize,
+        string prefix)
+    {
+        var first = Enumerable.Range(0, poolSize)
+            .Select(turn => AssistantMessages.SelectGameComment(context, turn))
+            .ToList();
+        var second = Enumerable.Range(poolSize, poolSize)
+            .Select(turn => AssistantMessages.SelectGameComment(context, turn))
+            .ToList();
+
+        Assert.Equal(
+            poolSize,
+            first.Select(line => line.Id).Distinct(StringComparer.Ordinal).Count());
+        Assert.All(first, line =>
+            Assert.StartsWith(prefix, line.Id, StringComparison.Ordinal));
+        Assert.Equal(
+            first.Select(line => line.Id),
+            second.Select(line => line.Id));
+
+        foreach (var line in first)
+        {
+            var manifestLine = AssistantVoiceLines.Find(line.Id);
+
+            Assert.NotNull(manifestLine);
+            Assert.Equal(manifestLine!.Text, line.Text);
+            Assert.Equal(manifestLine.File, line.File);
+        }
+
+        return first;
+    }
+
     private static string? FindPython()
     {
         foreach (var name in new[] { "python3", "python" })
@@ -1127,7 +1446,7 @@ public sealed class AssistantTests : IDisposable
     private sealed class FakeVoice : IAssistantVoiceService
     {
         public AssistantVoiceStatus Status { get; set; } =
-            new(true, "Voice bank ready: 33 of 33 lines.", "Ready.");
+            new(true, "Voice bank ready: 43 of 43 lines.", "Ready.");
 
         public AssistantVoiceResult Result { get; set; } =
             new(true, "The line was read aloud.");
@@ -1192,7 +1511,7 @@ public sealed class AssistantTests : IDisposable
         public TaskCompletionSource<AssistantVoiceResult> SecondLine { get; } = new();
 
         public AssistantVoiceStatus CheckStatus(string voiceFolder) =>
-            new(true, "Voice bank ready: 33 of 33 lines.", "Ready.");
+            new(true, "Voice bank ready: 43 of 43 lines.", "Ready.");
 
         public Task<AssistantVoiceResult> PlayLineAsync(
             string lineId,

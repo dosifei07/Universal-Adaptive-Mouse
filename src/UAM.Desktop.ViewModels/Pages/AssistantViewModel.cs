@@ -343,6 +343,10 @@ public sealed class AssistantViewModel : PageViewModelBase
             }
         }
 
+        var orderedFeedbackRuns = feedbackRuns
+            .OrderByDescending(x => x.EndedAtUtc)
+            .ToList();
+
         return new AssistantContext
         {
             SessionCount = summary?.SessionCount ?? 0,
@@ -350,9 +354,8 @@ public sealed class AssistantViewModel : PageViewModelBase
             GameCount = summary?.GameCount ?? 0,
             PendingApprovalCount = summary?.PendingApprovalCount ?? 0,
             ActiveProfileGameId = summary?.ActiveProfile?.GameId,
-            LatestFeedbackRun = feedbackRuns
-                .OrderByDescending(x => x.EndedAtUtc)
-                .FirstOrDefault(),
+            LatestFeedbackRun = orderedFeedbackRuns.FirstOrDefault(),
+            EarlierFeedbackRuns = orderedFeedbackRuns.Skip(1).ToList(),
             LatestTransformationRun = transformationRuns
                 .OrderByDescending(x => x.EndedAtUtc)
                 .FirstOrDefault(),

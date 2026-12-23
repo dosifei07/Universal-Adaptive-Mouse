@@ -445,7 +445,7 @@ UAM.Desktop (Avalonia, composition root)
   centred or follow the pointer on that monitor. Native Wayland without X11
   is reported as unsupported. The overlay is off at launch, never captures
   the screen, changes no input and closes when UAM quits.
-- The optional **Assistant** page reads 33 fixed tips, compliments and game
+- The optional **Assistant** page reads 43 fixed tips, compliments and game
   comments aloud through `IAssistantVoiceService`. The line inventory lives in
   one embedded manifest (`Assistant/voice-lines.json` in
   `UAM.Desktop.ViewModels`); `AssistantMessages` selects an applicable line and
@@ -453,8 +453,13 @@ UAM.Desktop (Avalonia, composition root)
   the matching WAV with a local audio player. No Python process, model load,
   synthesis or network runs at runtime; the bank is recorded offline once with
   `scripts/generate-assistant-voice-bank.py` from the user's own Piper + RVC
-  voice at pitch -4. It is off by default and is not read by analysis,
-  optimization or profile approval.
+  voice at pitch -4 (bank version 2; a version 1 bank is refused as
+  outdated). Game comments describe stored evidence only: an incomplete
+  capture, an unsupported automatic-fire run, a single inferred rate, or a
+  like-for-like comparison with an earlier capture of the same game, profile
+  version and audio source when both runs can show an inferred rate and each
+  recorded at least 50 trigger pulls. The assistant is off by default and is
+  not read by analysis, optimization or profile approval.
 - The sidebar groups its 13 destinations under **Analyze** (Dashboard, Aim
   Analysis, Optimization, Game Profiles, Training History, Transformation
   runs), **Practice** (Integrations, Crosshair, Assistant), **Input** (Input,

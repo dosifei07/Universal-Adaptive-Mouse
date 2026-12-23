@@ -166,10 +166,14 @@ only written where the user chooses.
 
 The **Assistant** page is an optional, local voice assistant. It is off by
 default and stored in `uam.assistant.json` beside the database. When enabled, it
-reads one of 33 fixed practice tips, compliments and supportive game comments
+reads one of 43 fixed practice tips, compliments and supportive game comments
 aloud. The selector checks stored UAM data (session counts, the latest feedback
-capture or transformation run) to choose an applicable line; it never feeds
-analysis, optimization, profile approval or input.
+capture or transformation run, and earlier comparable captures) to choose an
+applicable line; it never feeds analysis, optimization, profile approval or
+input. A comparison comment is produced only for like-for-like validated
+captures of the same game, profile version and audio source, each with at
+least 50 trigger pulls, and is always spoken as descriptive only, not proof
+that a setting helped.
 
 Speech stays local and playback-only. The heavy Piper and RVC voice model is
 never loaded by the desktop app at runtime. The user records the bank once,
