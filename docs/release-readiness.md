@@ -35,9 +35,39 @@ What is **not** verified: the Windows `.exe` and CLI zip at runtime, the native
 Windows hook, X11/Windows overlay and audio paths, an install of 1.3.0 over
 1.2.9, and keyboard focus rings by eye (the accessibility headless tests cover
 the focus order and names). At 980 px width the Training History table headers
-crowd together; that table layout is unchanged since v1.2.9. The release
-workflow run and the published artifact hashes are recorded after publication
-below.
+crowd together; that table layout is unchanged since v1.2.9.
+
+### Published v1.3.0 artifacts
+
+Release: <https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.3.0>
+(tag `v1.3.0`, draft `false`, prerelease `false`, commit `6f38c9f`).
+
+| Asset | Bytes | SHA-256 | What it is |
+| --- | --- | --- | --- |
+| `UAM-1.3.0-win-x64.exe` | 54,161,535 | `fd2751f82658dd666a5fdf4fabefbebbc4bbfdf70327fd1549f07a63c324fe70` | Windows 10/11 x64 single-file, self-contained (.NET 10 bundled, no `.pdb`) |
+| `uam_1.3.0_amd64.deb` | 64,626,908 | `50bf9d13cb9c88f4640b74d022185b8e236b6543453a7a8715eba46588cf1749` | Debian `amd64` package `uam` 1.3.0: `/opt/uam`, `/usr/bin/uam`, `/usr/bin/uam-cli`, desktop entry, icon, udev rule, licence, third-party notices and icon licence under `/usr/share/doc/uam` |
+| `UAM-Cli-1.3.0-win-x64.zip` | 35,759,430 | `8bdc5a0c83f0790291a208fa348641bef7efdeeabd1a83eb847b85f5540efa66` | Windows CLI archive (`UAM.Cli.exe`) |
+| `SHA256SUMS.txt` | 266 | `015a932cae56d86c505125289b0038e11a8e6cce248b16adafe9ec0fa7d62ddf` | Checksums for the three files above |
+| `LICENSE`, `THIRD-PARTY-NOTICES.md` | 1,066 / 856 | see the release | Licence and third-party notices attached beside the binaries |
+
+`dpkg-deb -I` reports `Version: 1.3.0`, `Architecture: amd64` and
+`Installed-Size: 206932`. `release-provenance.json` names commit `6f38c9f`,
+.NET SDK 10.0.405 and the release workflow files.
+
+### v1.3.0 verification
+
+| Check | Result |
+| --- | --- |
+| Build | `dotnet build UAM.slnx -c Release`: **0 warnings, 0 errors** |
+| Tests | `dotnet test UAM.slnx -c Release --no-build --filter "Category!=Performance"`: **1245 passed, 0 failed, 0 skipped** (96 engine, 31 CLI, 903 desktop, 135 research, 80 input); desktop suite run twice more with 904 passed each time without the filter |
+| Version | `UAM.Cli --version` → `UAM v1.3.0` |
+| Main CI | `build` workflow on `6f38c9f`: Ubuntu build/test, Windows build/test and performance harness all passed |
+| Release workflow | `release.yml` on the `v1.3.0` tag: package and Linux smoke, Windows executable smoke, and publish jobs all passed |
+| Packaged app, Linux | `xvfb-run` `--self-test` on the extracted `.deb`: passed; packaged `uam-cli` printed its version |
+| Packaged app, Windows | `Start-Process -Wait` `UAM-1.3.0-win-x64.exe --self-test`: passed, exit code 0 |
+| Downloads | `sha256sum -c SHA256SUMS.txt` → three `OK`; `scripts/verify-release.sh artifacts` → artifact hashes match |
+| README numbers | `scripts/update-readme-artifacts.sh`: "Updated README artifact block for v1.3.0 (52 MB, 62 MB)" |
+| UI pass | Under Xvfb with seeded data: History, Analysis and Settings in `glass-dark`, `glass-light` and Graphite; minimum 980×640 size; 150% scale; notices card expanded |
 
 ## Verdict
 

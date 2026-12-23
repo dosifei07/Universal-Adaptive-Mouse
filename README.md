@@ -49,21 +49,21 @@ that are not shipped with the app.
 <a id="download"></a>
 
 <!-- release-artifacts:start -->
-## Download and install (v1.2.9)
+## Download and install (v1.3.0)
 
-The v1.2.9 desktop binaries are published at
-**[github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.9](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.2.9)**:
+The v1.3.0 desktop binaries are published at
+**[github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.3.0](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.3.0)**:
 
 | Platform | Asset | Size |
 | --- | --- | --- |
-| Windows 10/11 x64 | `UAM-1.2.9-win-x64.exe` | 52 MB |
-| Linux x64 (Debian/Ubuntu/Kali) | `uam_1.2.9_amd64.deb` | 62 MB |
-| Windows CLI x64 | `UAM-Cli-1.2.9-win-x64.zip` | 34 MB |
+| Windows 10/11 x64 | `UAM-1.3.0-win-x64.exe` | 52 MB |
+| Linux x64 (Debian/Ubuntu/Kali) | `uam_1.3.0_amd64.deb` | 62 MB |
+| Windows CLI x64 | `UAM-Cli-1.3.0-win-x64.zip` | 34 MB |
 
 `SHA256SUMS.txt` ships beside them and checks out on the published files:
 
 ```bash
-sha256sum -c SHA256SUMS.txt   # e712015e… UAM-1.2.9-win-x64.exe, 05324915… uam_1.2.9_amd64.deb, 5fdc24f2… UAM-Cli-1.2.9-win-x64.zip
+sha256sum -c SHA256SUMS.txt   # fd2751f8… UAM-1.3.0-win-x64.exe, 50bf9d13… uam_1.3.0_amd64.deb, 8bdc5a0c… UAM-Cli-1.3.0-win-x64.zip
 ```
 <!-- release-artifacts:end -->
 
@@ -78,13 +78,16 @@ SmartScreen shows a warning. A fresh install keeps `uam.db`, `uam.db.version`,
 `uam.boundaries.json` and `imports/` in `%LOCALAPPDATA%\UAM`. An existing
 install that already has `uam.db` (or another local state file) beside the
 executable keeps using that folder, so an upgrade does not move or split
-existing data. Set `UAM_DATA_DIR` to choose a folder explicitly.
+existing data. Set `UAM_DATA_DIR` to choose a folder explicitly. The licence
+and third-party notices are built into the app under **Settings → Licence and
+third-party notices**, and the release also attaches `LICENSE` and
+`THIRD-PARTY-NOTICES.md` beside the binaries.
 
 ### Linux (Debian/Ubuntu/Kali)
 
 ```bash
-sudo apt install ./uam_1.2.9_amd64.deb
-# or: sudo dpkg -i uam_1.2.9_amd64.deb
+sudo apt install ./uam_1.3.0_amd64.deb
+# or: sudo dpkg -i uam_1.3.0_amd64.deb
 
 uam                # or launch "Universal Adaptive Mouse" from the menu
 uam-cli --help     # command-line pipeline (same tool as the Windows CLI zip)
@@ -92,7 +95,8 @@ uam-cli --help     # command-line pipeline (same tool as the Windows CLI zip)
 
 The package installs `/opt/uam` (the app), `/opt/uam/cli` (`UAM.Cli`),
 `/usr/bin/uam` and `/usr/bin/uam-cli` launchers, a desktop entry, a 256×256
-icon and the licence text in `/usr/share/doc/uam/copyright`. It depends on
+icon, the licence text in `/usr/share/doc/uam/copyright` and the third-party
+notices under `/usr/share/doc/uam/`. It depends on
 `libc6 (>= 2.34)`, `libfontconfig1`, `libfreetype6`, `libx11-6`, `libice6`,
 `libsm6`, `libxrandr2`, `libxi6`, `libgl1` and `libglib2.0-0`.
 
@@ -117,7 +121,7 @@ replaces the database and keeps the replaced file as
 
 No macOS build is published. The binaries are unsigned and have no
 auto-update. The research tools (`UAM.Research`) are built from source. The
-v1.2.9 artifacts were built from the `v1.2.9` tag by the release workflow. See
+v1.3.0 artifacts were built from the `v1.3.0` tag by the release workflow. See
 [`docs/release-readiness.md`](docs/release-readiness.md) for what was verified.
 
 </details>
