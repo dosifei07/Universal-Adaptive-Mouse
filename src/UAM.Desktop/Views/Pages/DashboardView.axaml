@@ -17,7 +17,7 @@
                         <TextBlock Text="Refresh" VerticalAlignment="Center" />
                     </StackPanel>
                 </Button>
-                <Button Content="View analysis" Classes="primary"
+                <Button Content="View analysis" Classes="primary glass-action"
                         Command="{Binding ViewAnalysisCommand}"
                         IsEnabled="{Binding HasData}" />
             </StackPanel>
@@ -31,31 +31,31 @@
             </Border>
 
             <WrapPanel>
-                <Border Classes="card" Width="168" Margin="0,0,12,12">
+                <Border Classes="card glass-card" Width="168" Margin="0,0,12,12">
                     <StackPanel Spacing="2">
                         <TextBlock Classes="caption" Text="SESSIONS" LetterSpacing="0.7" />
                         <TextBlock Classes="metric" Text="{Binding SessionCountText}" />
                     </StackPanel>
                 </Border>
-                <Border Classes="card" Width="168" Margin="0,0,12,12">
+                <Border Classes="card glass-card" Width="168" Margin="0,0,12,12">
                     <StackPanel Spacing="2">
                         <TextBlock Classes="caption" Text="OBSERVATIONS" LetterSpacing="0.7" />
                         <TextBlock Classes="metric" Text="{Binding ObservationCountText}" />
                     </StackPanel>
                 </Border>
-                <Border Classes="card" Width="168" Margin="0,0,12,12">
+                <Border Classes="card glass-card" Width="168" Margin="0,0,12,12">
                     <StackPanel Spacing="2">
                         <TextBlock Classes="caption" Text="GAMES" LetterSpacing="0.7" />
                         <TextBlock Classes="metric" Text="{Binding GameCountText}" />
                     </StackPanel>
                 </Border>
-                <Border Classes="card" Width="168" Margin="0,0,12,12">
+                <Border Classes="card glass-card" Width="168" Margin="0,0,12,12">
                     <StackPanel Spacing="2">
                         <TextBlock Classes="caption" Text="APPROVED PROFILES" LetterSpacing="0.7" />
                         <TextBlock Classes="metric" Text="{Binding ProfileCountText}" />
                     </StackPanel>
                 </Border>
-                <Border Classes="card" Width="168" Margin="0,0,12,12">
+                <Border Classes="card glass-card" Width="168" Margin="0,0,12,12">
                     <StackPanel Spacing="2">
                         <TextBlock Classes="caption" Text="PENDING REVIEW" LetterSpacing="0.7" />
                         <TextBlock Classes="metric" Text="{Binding PendingApprovalCountText}"
@@ -269,7 +269,7 @@
 
             <Border Classes="highlight" IsVisible="{Binding HasPendingRecommendation}" Margin="0,8,0,0">
                 <StackPanel Spacing="8">
-                    <Border Classes="chip" HorizontalAlignment="Left"
+                    <Border Classes="chip glass-pill" HorizontalAlignment="Left"
                             Background="{DynamicResource AccentBrush}">
                         <TextBlock Text="Needs review" FontSize="11"
                                    Foreground="{DynamicResource AccentTextBrush}" />
@@ -277,7 +277,7 @@
                     <TextBlock Text="{Binding PendingRecommendation.Summary}" FontWeight="SemiBold" />
                     <TextBlock Classes="muted" TextWrapping="Wrap"
                                Text="{Binding PendingRecommendation.Reason}" />
-                    <Button Content="Review recommendation" Classes="primary"
+                    <Button Content="Review recommendation" Classes="primary glass-action"
                             HorizontalAlignment="Left"
                             Command="{Binding ReviewRecommendationCommand}" />
                 </StackPanel>

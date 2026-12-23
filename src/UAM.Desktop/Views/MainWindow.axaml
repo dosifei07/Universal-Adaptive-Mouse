@@ -77,9 +77,9 @@
 
     <Grid ColumnDefinitions="276,*">
         <!-- Sidebar -->
-        <Border Grid.Column="0"
-                Background="{DynamicResource SurfaceBrush}"
-                BorderBrush="{DynamicResource BorderBrush}"
+        <Border Grid.Column="0" Classes="glass-chrome"
+                Background="{DynamicResource GlassSurfaceBrush}"
+                BorderBrush="{DynamicResource GlassBorderBrush}"
                 BorderThickness="0,0,1,0">
             <DockPanel Margin="16,20,16,14">
                 <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="12" Margin="2,0,2,4">
@@ -129,7 +129,7 @@
                                                FontSize="10" FontWeight="SemiBold" LetterSpacing="0.9"
                                                Foreground="{DynamicResource TextMutedBrush}"
                                                Margin="9,12,0,4" />
-                                    <Button Classes="nav"
+                                    <Button Classes="nav glass-pill"
                                             Classes.selected="{Binding IsSelected}"
                                             ToolTip.Tip="{Binding TooltipText}"
                                             AutomationProperties.Name="{Binding Title}"
@@ -174,11 +174,12 @@
         </Border>
 
         <!-- Main content -->
-        <DockPanel Grid.Column="1">
-            <Border DockPanel.Dock="Top"
+        <DockPanel Grid.Column="1"
+                   Background="{DynamicResource GlassBackdropBrush}">
+            <Border DockPanel.Dock="Top" Classes="glass-chrome"
                     Padding="30,22"
-                    Background="{DynamicResource SurfaceBrush}"
-                    BorderBrush="{DynamicResource BorderBrush}"
+                    Background="{DynamicResource GlassSurfaceBrush}"
+                    BorderBrush="{DynamicResource GlassBorderBrush}"
                     BorderThickness="0,0,0,1">
                 <Grid ColumnDefinitions="*,Auto">
                     <StackPanel Spacing="4" MaxWidth="780" HorizontalAlignment="Left">
@@ -193,7 +194,7 @@
                     </StackPanel>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"
                                 VerticalAlignment="Top">
-                        <Button Classes="ghost"
+                        <Button Classes="ghost glass-action"
                                 Click="OnOpenTutorial"
                                 AutomationProperties.Name="Tour"
                                 ToolTip.Tip="Open the getting-started tour">
@@ -202,7 +203,7 @@
                                 <TextBlock Text="Tour" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
-                        <Border Classes="chip" VerticalAlignment="Center">
+                        <Border Classes="chip glass-pill" VerticalAlignment="Center">
                             <TextBlock Text="Local only" FontSize="11" />
                         </Border>
                     </StackPanel>

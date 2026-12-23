@@ -20,7 +20,7 @@
                     <TextBlock Classes="warning" TextWrapping="Wrap"
                                Text="{Binding PendingClearAllText}" />
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button Content="Confirm delete all" Classes="primary"
+                        <Button Content="Confirm delete all" Classes="primary glass-action"
                                 Command="{Binding ConfirmClearAllCommand}" />
                         <Button Content="Cancel" Classes="ghost"
                                 Command="{Binding CancelClearAllCommand}" />

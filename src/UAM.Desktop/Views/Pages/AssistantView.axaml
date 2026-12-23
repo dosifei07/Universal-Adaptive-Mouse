@@ -53,7 +53,7 @@
                     <TextBlock Classes="muted" TextWrapping="Wrap"
                                Text="Pick a line type. The assistant plays the matching pre-recorded line and shows the same text here. If the voice bank is incomplete, the text is shown with a missing-lines notice and nothing is played. Game comments use your latest stored capture or transformation run. An incomplete capture gets no rate comment, and automatic fire is not given a rate. A capture with an inferred rate is compared only with an earlier capture of the same game, profile version and audio source when both can show a rate and recorded at least 50 trigger pulls. Comments are supportive and descriptive only: they never claim a game outcome, that aim improved, or that a gain setting helped." />
                     <WrapPanel>
-                        <Button Content="Read a tip" Classes="primary"
+                        <Button Content="Read a tip" Classes="primary glass-action"
                                 Margin="0,0,8,8"
                                 AutomationProperties.Name="Read a tip aloud"
                                 Command="{Binding ReadTipCommand}" />

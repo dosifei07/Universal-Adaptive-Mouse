@@ -96,7 +96,7 @@
                                   AutomationProperties.Name="Accept system audio warning"
                                   IsChecked="{Binding GameFeedbackSystemAudioAcknowledged, Mode=TwoWay}" />
                         <WrapPanel>
-                            <Button Content="Start calibration" Classes="primary" AutomationProperties.Name="Start game feedback calibration"
+                            <Button Content="Start calibration" Classes="primary glass-action" AutomationProperties.Name="Start game feedback calibration"
                                     Margin="0,0,8,0"
                                     Command="{Binding StartGameFeedbackCalibrationCommand}" />
                             <Button Content="Label captured pulls as hitmarkers" Classes="ghost" AutomationProperties.Name="Label captured pulls as hitmarkers"

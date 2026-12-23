@@ -20,7 +20,7 @@
                  Background="{DynamicResource CardBrush}" />
         <TextBlock Classes="caption" TextWrapping="Wrap"
                    Text="Select the path to copy it. Closing this window removes the notice; the report file stays on disk." />
-        <Button Content="Close" Classes="primary" HorizontalAlignment="Right"
+        <Button Content="Close" Classes="primary glass-action" HorizontalAlignment="Right"
                 Click="OnClose" />
     </StackPanel>
 </Window>

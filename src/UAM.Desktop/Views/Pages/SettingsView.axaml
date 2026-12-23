@@ -9,7 +9,7 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="30,24,30,32" Spacing="14">
 
-            <Border Classes="card">
+            <Border Classes="card glass-card">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
                     <StackPanel Spacing="4">
                         <TextBlock Text="Getting started" FontSize="17" FontWeight="SemiBold" />
@@ -21,7 +21,7 @@
                 </Grid>
             </Border>
 
-            <Border Classes="card">
+            <Border Classes="card glass-card">
                 <StackPanel Spacing="10">
                     <TextBlock Text="Appearance" FontSize="17" FontWeight="SemiBold" />
                     <TextBlock Classes="muted" TextWrapping="Wrap"
@@ -34,7 +34,7 @@
                 </StackPanel>
             </Border>
 
-            <Border Classes="card">
+            <Border Classes="card glass-card">
                 <StackPanel Spacing="10">
                     <TextBlock Text="Window and system tray" FontSize="17" FontWeight="SemiBold" />
                     <TextBlock Classes="muted" TextWrapping="Wrap"
@@ -54,7 +54,7 @@
                 </StackPanel>
             </Border>
 
-            <Border Classes="card">
+            <Border Classes="card glass-card">
                 <StackPanel Spacing="10">
                     <TextBlock Text="Experimental Mode" FontSize="17" FontWeight="SemiBold" />
                     <TextBlock Classes="muted" TextWrapping="Wrap"
@@ -81,7 +81,7 @@
                 </StackPanel>
             </Border>
 
-            <Border Classes="card">
+            <Border Classes="card glass-card">
                 <StackPanel Spacing="10">
                     <TextBlock Text="Diagnostics" FontSize="17" FontWeight="SemiBold" />
                     <TextBlock Classes="muted" TextWrapping="Wrap"
@@ -99,7 +99,7 @@
                 </StackPanel>
             </Border>
 
-            <Border Classes="card">
+            <Border Classes="card glass-card">
                 <StackPanel Spacing="10">
                     <TextBlock Text="Updates" FontSize="17" FontWeight="SemiBold" />
                     <TextBlock Classes="muted" TextWrapping="Wrap"
@@ -112,7 +112,7 @@
                 </StackPanel>
             </Border>
 
-            <Border Classes="card">
+            <Border Classes="card glass-card">
                 <StackPanel Spacing="10">
                     <TextBlock Text="Identity" FontSize="17" FontWeight="SemiBold" />
                     <Grid ColumnDefinitions="200,*" RowDefinitions="Auto,Auto">

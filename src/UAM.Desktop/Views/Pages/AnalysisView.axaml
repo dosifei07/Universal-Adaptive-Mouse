@@ -21,7 +21,7 @@
                           PlaceholderText="All games"
                           ItemsSource="{Binding Games}"
                           SelectedItem="{Binding SelectedGame, Mode=TwoWay}" />
-                <Button Content="Optimization" Classes="primary"
+                <Button Content="Optimization" Classes="primary glass-action"
                         Command="{Binding GenerateRecommendationCommand}"
                         IsEnabled="{Binding HasData}" />
             </StackPanel>

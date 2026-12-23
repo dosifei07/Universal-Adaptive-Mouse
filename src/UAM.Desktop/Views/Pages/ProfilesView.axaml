@@ -12,7 +12,7 @@
                 <Button Content="Refresh" Classes="ghost" Command="{Binding RefreshCommand}" Margin="0,0,8,0" />
                 <Button Content="Edit profile" Classes="ghost" Command="{Binding BeginEditCommand}"
                         IsEnabled="{Binding CanBeginEdit}" Margin="0,0,8,0" />
-                <Button Content="Optimization" Classes="primary" Command="{Binding ViewOptimizationCommand}" />
+                <Button Content="Optimization" Classes="primary glass-action" Command="{Binding ViewOptimizationCommand}" />
             </WrapPanel>
 
             <Border Classes="card" IsVisible="{Binding IsEmpty}">
@@ -131,7 +131,7 @@
                             </ItemsControl>
 
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button Content="Save edits" Classes="primary"
+                                <Button Content="Save edits" Classes="primary glass-action"
                                         Command="{Binding SaveEditCommand}"
                                         IsEnabled="{Binding CanSaveEdit}" />
                                 <Button Content="Discard" Classes="ghost" Command="{Binding DiscardEditCommand}" />
@@ -250,7 +250,7 @@
                         <TextBox Text="{Binding MixTargetGameId, Mode=TwoWay}"
                                  AutomationProperties.Name="New game id for the mixed profile"
                                  PlaceholderText="New game id, for example valorant-mixed" />
-                        <Button Grid.Column="1" Content="Mix profiles" Classes="primary"
+                        <Button Grid.Column="1" Content="Mix profiles" Classes="primary glass-action"
                                 AutomationProperties.Name="Mix the selected profiles"
                                 AutomationProperties.HelpText="Creates a saved profile that blends the two selected profiles using the balance slider."
                                 Command="{Binding MixCommand}"

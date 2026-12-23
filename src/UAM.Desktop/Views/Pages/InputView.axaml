@@ -65,7 +65,7 @@
                     <TextBlock Classes="caption" TextWrapping="Wrap"
                                Text="{Binding PassiveNotice}" />
                     <WrapPanel>
-                        <Button Content="Start passive monitoring" Classes="primary"
+                        <Button Content="Start passive monitoring" Classes="primary glass-action"
                                 AutomationProperties.Name="Start passive monitoring"
                                 Margin="0,0,8,0"
                                 Command="{Binding StartPassiveMonitoringCommand}"
@@ -247,7 +247,7 @@
                                Text="{Binding RunSummaryErrorMessage}" />
 
                     <WrapPanel>
-                        <Button Content="Start transformation" Classes="primary" AutomationProperties.Name="Start input transformation"
+                        <Button Content="Start transformation" Classes="primary glass-action" AutomationProperties.Name="Start input transformation"
                                 Margin="0,0,8,0"
                                 Command="{Binding StartTransformationCommand}" />
                         <Button Content="Stop transformation" Classes="ghost" AutomationProperties.Name="Stop input transformation"

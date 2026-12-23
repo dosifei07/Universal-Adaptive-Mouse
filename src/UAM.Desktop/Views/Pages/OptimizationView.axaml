@@ -17,7 +17,7 @@
                         <TextBlock Text="Refresh" VerticalAlignment="Center" />
                     </StackPanel>
                 </Button>
-                <Button Content="Generate recommendation" Classes="primary" Command="{Binding GenerateCommand}"
+                <Button Content="Generate recommendation" Classes="primary glass-action" Command="{Binding GenerateCommand}"
                         IsEnabled="{Binding CanGenerate}" Margin="0,0,8,0" />
                 <ComboBox Width="170" PlaceholderText="All statuses"
                           ItemsSource="{Binding AvailableStatuses}"
@@ -45,7 +45,7 @@
 
             <Grid ColumnDefinitions="330,*" ColumnSpacing="14"
                   IsVisible="{Binding !IsEmpty}">
-                <Border Grid.Column="0" Classes="card" Padding="8">
+                <Border Grid.Column="0" Classes="card glass-card" Padding="8">
                     <StackPanel>
                         <TextBlock Text="Recommendations" FontWeight="SemiBold" Margin="10,6,10,8" />
                         <ListBox ItemsSource="{Binding Recommendations}"
@@ -64,7 +64,7 @@
                     </StackPanel>
                 </Border>
 
-                <Border Grid.Column="1" Classes="card">
+                <Border Grid.Column="1" Classes="card glass-card">
                     <StackPanel Spacing="10" IsVisible="{Binding HasSelection}">
                         <TextBlock Text="{Binding SelectedRecommendation.GameId}" FontSize="19" FontWeight="Bold" />
                         <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto">
@@ -272,7 +272,7 @@
                                 <TextBlock Text="{Binding GainBasisTag}" FontWeight="SemiBold" />
                                 <TextBlock Text="{Binding ApprovalPrompt}" TextWrapping="Wrap" />
                                 <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Button Content="Confirm approval" Classes="primary"
+                                    <Button Content="Confirm approval" Classes="primary glass-action"
                                             AutomationProperties.Name="Confirm approval"
                                             Command="{Binding ConfirmApprovalCommand}"
                                             IsEnabled="{Binding CanConfirmApproval}" />
@@ -283,7 +283,7 @@
                         </Border>
 
                         <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button Content="Begin approval" Classes="primary"
+                            <Button Content="Begin approval" Classes="primary glass-action"
                                     Command="{Binding BeginApprovalCommand}"
                                     IsEnabled="{Binding CanBeginApproval}" />
                             <Button Content="Reject" Classes="ghost" Command="{Binding RejectCommand}"

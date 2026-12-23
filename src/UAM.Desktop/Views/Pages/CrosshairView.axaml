@@ -21,7 +21,7 @@
                                                           Crosshair="{Binding Crosshair}" />
                         <StackPanel Grid.Column="1" Spacing="8"
                                     VerticalAlignment="Center">
-                            <Button Content="{Binding OverlayButtonText}" Classes="primary"
+                            <Button Content="{Binding OverlayButtonText}" Classes="primary glass-action"
                                     AutomationProperties.Name="Show or stop the crosshair overlay"
                                     AutomationProperties.HelpText="Shows the crosshair on a click-through overlay over the chosen monitor, or stops it."
                                     IsEnabled="{Binding CanShowOverlay}"
@@ -125,7 +125,7 @@
                                  AutomationProperties.Name="New crosshair preset name"
                                  PlaceholderText="New preset name, for example green dot"
                                  Text="{Binding NewPresetName, Mode=TwoWay}" />
-                        <Button Content="Save as preset" Classes="primary"
+                        <Button Content="Save as preset" Classes="primary glass-action"
                                 Margin="0,0,8,6"
                                 AutomationProperties.Name="Save crosshair as preset"
                                 Command="{Binding SavePresetCommand}" />

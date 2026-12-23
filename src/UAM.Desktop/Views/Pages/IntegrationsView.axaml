@@ -20,7 +20,7 @@
                     <TextBlock Classes="muted" TextWrapping="Wrap"
                                Text="Load a canonical training document from a file. Importing the same content again creates no duplicate observations. Every document passes the normal validation and provenance path." />
                     <WrapPanel>
-                        <Button Content="Choose file…" Classes="primary"
+                        <Button Content="Choose file…" Classes="primary glass-action"
                                 AutomationProperties.Name="Choose training document to import"
                                 Click="OnChooseImportFile"
                                 IsEnabled="{Binding CanImport}" />
@@ -55,7 +55,7 @@
                     <TextBlock Classes="muted" TextWrapping="Wrap"
                                Text="Load a comma-, semicolon- or tab-separated table from another aim trainer. Map its columns to UAM's canonical fields, check the preview, then import. The file is only read, never changed, and every row still passes the normal validation, provenance and duplicate checks." />
                     <WrapPanel>
-                        <Button Content="Choose CSV or TSV file" Classes="primary"
+                        <Button Content="Choose CSV or TSV file" Classes="primary glass-action"
                                 AutomationProperties.Name="Choose CSV or TSV table to import"
                                 Click="OnChooseTableFile"
                                 IsEnabled="{Binding CanImportTable}" />
@@ -115,7 +115,7 @@
                                    Text="Rows marked Skipped have a value that cannot be parsed and are left out of the import." />
 
                         <WrapPanel>
-                            <Button Classes="primary"
+                            <Button Classes="primary glass-action"
                                     AutomationProperties.Name="Import mapped table rows"
                                     Command="{Binding ImportTableCommand}"
                                     IsEnabled="{Binding CanRunTableImport}">
@@ -169,7 +169,7 @@
                     <WrapPanel>
                         <Button Content="Scan folder" Classes="ghost"
                                 Command="{Binding ScanAimlabsCommand}" Margin="0,0,8,0" />
-                        <Button Content="Import replays" Classes="primary"
+                        <Button Content="Import replays" Classes="primary glass-action"
                                 Command="{Binding ImportAimlabsCommand}" />
                     </WrapPanel>
                     <TextBlock Classes="caption" Text="{Binding AimlabsReplayCountText}" />
@@ -196,7 +196,7 @@
                                Text="{Binding Lab.Limitation}" />
 
                     <WrapPanel>
-                        <Button Content="Start session" Classes="primary" AutomationProperties.Name="Start Lab session" Command="{Binding Lab.StartCommand}"
+                        <Button Content="Start session" Classes="primary glass-action" AutomationProperties.Name="Start Lab session" Command="{Binding Lab.StartCommand}"
                                 IsEnabled="{Binding Lab.CanStart}" Margin="0,0,8,0" />
                         <Button Content="Save &amp; import" Classes="ghost" AutomationProperties.Name="Save and import Lab session" Command="{Binding Lab.CompleteCommand}"
                                 IsEnabled="{Binding Lab.CanComplete}" Margin="0,0,8,0" />
@@ -378,7 +378,7 @@
                             </ItemsControl>
 
                             <WrapPanel>
-                                <Button Content="Start study session" Classes="primary" Margin="0,0,8,0"
+                                <Button Content="Start study session" Classes="primary glass-action" Margin="0,0,8,0"
                                         Command="{Binding Study.StartCommand}"
                                         IsEnabled="{Binding Study.CanStartSession}" />
                                 <Button Content="Abort session" Classes="ghost"
