@@ -1,3 +1,5 @@
+using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
@@ -20,6 +22,12 @@ public sealed class ThemeEditorHeadlessTests
         editor.GetLogicalDescendants()
             .OfType<Button>()
             .Single(x => string.Equals(x.Content as string, content));
+
+    private static object? Resource(string key)
+    {
+        Avalonia.Application.Current!.TryFindResource(key, out var value);
+        return value;
+    }
 
     private static Window ShowEditor(ThemeEditor editor) =>
         new()
@@ -154,6 +162,202 @@ public sealed class ThemeEditorHeadlessTests
             catch (IOException)
             {
             }
+        }
+    }
+
+    private static void ResetThemeService()
+    {
+        ThemeService.Instance.SetSolidSurfaces(false);
+        ThemeService.Instance.SetReducedMotion(false);
+        var current = ThemeService.Instance.Current;
+
+        if (current.IsCustom)
+        {
+            ThemeService.Instance.DeleteCustomTheme(current.Id);
+        }
+
+        ThemeService.Instance.Apply(ThemeService.Instance.Themes[0].Id);
+    }
+
+    [AvaloniaFact]
+    public void GlassThemeAppliesTranslucentResourcesAndRadii()
+    {
+        try
+        {
+            Assert.True(ThemeService.Instance.Apply("glass-dark"));
+            Dispatcher.UIThread.RunJobs();
+
+            var card = Assert.IsType<SolidColorBrush>(Resource("GlassCardBrush"));
+            var surface = Assert.IsType<SolidColorBrush>(Resource("GlassSurfaceBrush"));
+
+            Assert.InRange(card.Color.A, (byte)200, (byte)220);
+            Assert.InRange(surface.Color.A, (byte)215, (byte)230);
+            Assert.Equal(new CornerRadius(17), Resource("GlassCardRadius"));
+            Assert.Equal(new CornerRadius(999), Resource("GlassPillRadius"));
+            Assert.Equal(new CornerRadius(11), Resource("GlassInputRadius"));
+        }
+        finally
+        {
+            ResetThemeService();
+        }
+    }
+
+    [AvaloniaFact]
+    public void SavingACustomCopyOfAGlassThemePreservesMaterial()
+    {
+        var folder = Path.Combine(
+            Path.GetTempPath(),
+            "uam-headless-glass-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        var databasePath = Path.Combine(folder, "uam.db");
+
+        try
+        {
+            ThemeService.Instance.Initialize(databasePath);
+            Assert.True(ThemeService.Instance.Apply("glass-dark"));
+
+            var editor = new ThemeEditor();
+            var window = ShowEditor(editor);
+            window.Show();
+
+            try
+            {
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(editor.FindControl<CheckBox>("GlassBox")!.IsChecked);
+
+                editor.FindControl<TextBox>("NameBox")!.Text = "Glass copy";
+                Dispatcher.UIThread.RunJobs();
+                ButtonNamed(editor, "Save and apply")
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+
+                var stored = Assert.Single(
+                    ThemePreferences.ForDatabase(databasePath).CustomThemes);
+                Assert.Equal(ThemeMaterial.LiquidGlass, stored.Material);
+
+                var exported = ThemeTransfer.Deserialize(
+                    ThemeTransfer.Serialize(ThemeService.Instance.Current));
+                Assert.Equal(ThemeMaterial.LiquidGlass, exported.Material);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+        finally
+        {
+            ResetThemeService();
+
+            try
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+
+    [AvaloniaFact]
+    public void TogglingSolidSurfacesRestoresOpaqueResources()
+    {
+        try
+        {
+            Assert.True(ThemeService.Instance.Apply("glass-light"));
+            Dispatcher.UIThread.RunJobs();
+
+            ThemeService.Instance.SetSolidSurfaces(true);
+            Dispatcher.UIThread.RunJobs();
+
+            var card = Assert.IsType<SolidColorBrush>(Resource("GlassCardBrush"));
+            var surface = Assert.IsType<SolidColorBrush>(Resource("GlassSurfaceBrush"));
+
+            Assert.Equal((byte)255, card.Color.A);
+            Assert.Equal((byte)255, surface.Color.A);
+            Assert.Equal(new CornerRadius(14), Resource("GlassCardRadius"));
+
+            ThemeService.Instance.SetSolidSurfaces(false);
+            Dispatcher.UIThread.RunJobs();
+
+            var translucent = Assert.IsType<SolidColorBrush>(Resource("GlassCardBrush"));
+            Assert.True(translucent.Color.A < 255);
+        }
+        finally
+        {
+            ResetThemeService();
+        }
+    }
+
+    [AvaloniaFact]
+    public void ReducedMotionRemovesTheTransitionStyles()
+    {
+        try
+        {
+            ThemeService.Instance.SetReducedMotion(false);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Contains(
+                Avalonia.Application.Current!.Styles,
+                style => style is Avalonia.Markup.Xaml.Styling.StyleInclude include &&
+                    include.Source?.ToString().EndsWith(
+                        "GlassMotion.axaml",
+                        StringComparison.OrdinalIgnoreCase) == true);
+
+            ThemeService.Instance.SetReducedMotion(true);
+            Dispatcher.UIThread.RunJobs();
+            Assert.DoesNotContain(
+                Avalonia.Application.Current.Styles,
+                style => style is Avalonia.Markup.Xaml.Styling.StyleInclude include &&
+                    include.Source?.ToString().EndsWith(
+                        "GlassMotion.axaml",
+                        StringComparison.OrdinalIgnoreCase) == true);
+        }
+        finally
+        {
+            ResetThemeService();
+        }
+    }
+
+    [AvaloniaFact]
+    public void EditorMaterialCheckboxAndEffectsControlsExposeAccessibleNames()
+    {
+        var editor = new ThemeEditor();
+        var effects = new ThemeEffectsControl();
+        var window = new Window
+        {
+            Width = 1000,
+            Height = 1800,
+            Content = new StackPanel
+            {
+                Children = { editor, effects }
+            }
+        };
+
+        window.Show();
+
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+
+            var glass = editor.FindControl<CheckBox>("GlassBox")!;
+            Assert.Equal(
+                "Liquid glass surfaces",
+                AutomationProperties.GetName(glass));
+
+            var checkboxes = effects.GetLogicalDescendants()
+                .OfType<CheckBox>()
+                .ToList();
+            Assert.Equal(2, checkboxes.Count);
+            Assert.Contains(
+                checkboxes,
+                x => AutomationProperties.GetName(x) == "Use solid surfaces");
+            Assert.Contains(
+                checkboxes,
+                x => AutomationProperties.GetName(x) == "Reduce motion");
+        }
+        finally
+        {
+            window.Close();
+            ResetThemeService();
         }
     }
 }

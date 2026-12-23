@@ -90,6 +90,11 @@ public partial class ThemeEditor : UserControl
         UpdatePreview();
     }
 
+    private void OnGlassChanged(object? sender, RoutedEventArgs e)
+    {
+        UpdatePreview();
+    }
+
     private void LoadFrom(UamTheme theme, bool asCopy = false)
     {
         _baseTheme = theme;
@@ -99,6 +104,7 @@ public partial class ThemeEditor : UserControl
             ? theme.Name
             : theme.IsCustom ? theme.Name : theme.Name + " copy";
         DarkBox.IsChecked = theme.IsDark;
+        GlassBox.IsChecked = theme.Material == ThemeMaterial.LiquidGlass;
         DeleteButton.IsVisible = !asCopy && theme.IsCustom;
 
         FldAccent.Value = theme.Accent;
@@ -300,6 +306,9 @@ public partial class ThemeEditor : UserControl
                 ? "Custom dark palette"
                 : "Custom light palette",
             IsDark = DarkBox.IsChecked == true,
+            Material = GlassBox.IsChecked == true
+                ? ThemeMaterial.LiquidGlass
+                : ThemeMaterial.Flat,
             IsCustom = true,
             Accent = FldAccent.Value.Trim(),
             AccentHover = FldAccentHover.Value.Trim(),
@@ -340,18 +349,17 @@ public partial class ThemeEditor : UserControl
     {
         PreviewBackground.Background = Brush(FldBackground.Value);
         PreviewBackground.BorderBrush = Brush(FldBorder.Value);
-        PreviewCard.Background = Brush(FldCard.Value);
-        PreviewCard.BorderBrush = Brush(FldBorder.Value);
         PreviewTitle.Foreground = Brush(FldTextPrimary.Value);
         PreviewBody.Foreground = Brush(FldTextPrimary.Value);
         PreviewMuted.Foreground = Brush(FldTextSecondary.Value);
-        PreviewAccent.Background = Brush(FldAccent.Value);
-        PreviewAccentText.Foreground = Brush(FldAccentText.Value);
         PreviewSuccessChip.Background = Brush(FldSuccess.Value);
         PreviewSuccess.Foreground = Brush(FldBackground.Value);
 
+        UamTheme? draftTheme = null;
+
         if (TryBuildTheme(out var draft, out _))
         {
+            draftTheme = draft;
             var issues = ThemeContrast.FindIssues(draft);
             ContrastText.Text = issues.Count == 0
                 ? string.Empty
@@ -363,6 +371,36 @@ public partial class ThemeEditor : UserControl
             ContrastText.Text = string.Empty;
             ContrastText.IsVisible = false;
         }
+
+        // Preview the glass card only when the draft is a valid, readable
+        // Liquid Glass palette. A low-contrast draft keeps the flat preview
+        // so the editor never hides a readability problem behind a
+        // translucent surface.
+        var glassPreview = draftTheme is { Material: ThemeMaterial.LiquidGlass } &&
+            !ContrastText.IsVisible;
+
+        if (glassPreview)
+        {
+            PreviewCard.Background = new SolidColorBrush(
+                GlassPalette.CardColor(draftTheme!));
+            PreviewCard.BorderBrush = new SolidColorBrush(
+                Color.Parse(GlassPalette.RimHex(draftTheme!)));
+            PreviewAccent.Background = new SolidColorBrush(
+                GlassPalette.WithAlpha(Color.Parse(FldAccent.Value), 0.92));
+            PreviewAccent.BorderBrush = new SolidColorBrush(
+                Color.Parse(GlassPalette.ActionBorderHex(draftTheme!)));
+            PreviewAccent.BorderThickness = new Thickness(1);
+        }
+        else
+        {
+            PreviewCard.Background = Brush(FldCard.Value);
+            PreviewCard.BorderBrush = Brush(FldBorder.Value);
+            PreviewAccent.Background = Brush(FldAccent.Value);
+            PreviewAccent.BorderBrush = null;
+            PreviewAccent.BorderThickness = new Thickness(0);
+        }
+
+        PreviewAccentText.Foreground = Brush(FldAccentText.Value);
     }
 
     private void SetStatus(string? message, bool isError)

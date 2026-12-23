@@ -261,5 +261,9 @@
         <Style Selector="CheckBox">
             <Setter Property="CornerRadius" Value="4" />
         </Style>
+
+        <!-- Liquid Glass style classes; ThemeService fills their resources. -->
+        <StyleInclude Source="avares://UAM.Desktop/Theming/LiquidGlass.axaml" />
+        <StyleInclude Source="avares://UAM.Desktop/Theming/GlassMotion.axaml" />
     </Application.Styles>
 </Application>

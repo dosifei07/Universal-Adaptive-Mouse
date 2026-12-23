@@ -204,6 +204,128 @@ public sealed class ThemePreferencesTests : IDisposable
                 Avalonia.Media.Colors.White),
             3);
     }
+
+    [Fact]
+    public void ExistingSixThemesRemainFlatAndTwoGlassThemesShip()
+    {
+        var flat = ThemeCatalog.All.Where(x => x.Material == ThemeMaterial.Flat).ToList();
+        var glass = ThemeCatalog.All.Where(x => x.Material == ThemeMaterial.LiquidGlass).ToList();
+
+        Assert.Equal(6, flat.Count);
+        Assert.Equal(
+            new[] { "glass-dark", "glass-light" },
+            glass.Select(x => x.Id).OrderBy(x => x).ToArray());
+        Assert.Contains(
+            glass,
+            x => x.Name == "Liquid Glass Light" && !x.IsDark);
+        Assert.Contains(
+            glass,
+            x => x.Name == "Liquid Glass Dark" && x.IsDark);
+    }
+
+    [Fact]
+    public void GlassThemesAreValidAndPassTheContrastChecks()
+    {
+        foreach (var theme in ThemeCatalog.All.Where(
+                     x => x.Material == ThemeMaterial.LiquidGlass))
+        {
+            Assert.True(theme.IsValid(), theme.Id);
+            Assert.Empty(ThemeContrast.FindIssues(theme));
+        }
+    }
+
+    [Fact]
+    public void OlderThemeFilesWithoutMaterialLoadAsFlat()
+    {
+        var databasePath = Path.Combine(_folder, "uam.db");
+        var custom = ThemeCatalog.All[0] with
+        {
+            Id = "custom-old",
+            Name = "Old palette",
+            IsCustom = true
+        };
+
+        ThemePreferences.ForDatabase(databasePath).Save(custom.Id, [custom]);
+
+        var path = Path.Combine(_folder, ThemePreferences.FileName);
+        var withoutMaterial = string.Join(
+            "\n",
+            File.ReadAllLines(path).Where(line => !line.Contains("\"material\"", StringComparison.Ordinal)));
+        File.WriteAllText(path, withoutMaterial);
+
+        var loaded = ThemePreferences.ForDatabase(databasePath);
+        var stored = Assert.Single(loaded.CustomThemes);
+
+        Assert.Equal(ThemeMaterial.Flat, stored.Material);
+
+        // The transfer envelope is compatible in the same way.
+        var exported = ThemeTransfer.Serialize(custom);
+        var exportedWithoutMaterial = string.Join(
+            "\n",
+            exported.Split('\n').Where(line => !line.Contains("\"material\"", StringComparison.Ordinal)));
+
+        Assert.Equal(
+            ThemeMaterial.Flat,
+            ThemeTransfer.Deserialize(exportedWithoutMaterial).Material);
+    }
+
+    [Fact]
+    public void MaterialRoundTripsThroughPreferencesAndTransfer()
+    {
+        var databasePath = Path.Combine(_folder, "uam.db");
+        var custom = ThemeCatalog.All[0] with
+        {
+            Id = "custom-glass",
+            Name = "Glass copy",
+            IsCustom = true,
+            Material = ThemeMaterial.LiquidGlass
+        };
+
+        ThemePreferences.ForDatabase(databasePath).Save(custom.Id, [custom]);
+        var loaded = Assert.Single(
+            ThemePreferences.ForDatabase(databasePath).CustomThemes);
+        Assert.Equal(ThemeMaterial.LiquidGlass, loaded.Material);
+
+        var transfer = ThemeTransfer.Deserialize(ThemeTransfer.Serialize(custom));
+        Assert.Equal(ThemeMaterial.LiquidGlass, transfer.Material);
+    }
+
+    [Fact]
+    public void EffectFlagsDefaultToFalseAndRoundTrip()
+    {
+        var databasePath = Path.Combine(_folder, "uam.db");
+
+        var fresh = ThemePreferences.ForDatabase(databasePath);
+        Assert.False(fresh.SolidSurfaces);
+        Assert.False(fresh.ReducedMotion);
+
+        fresh.Save("graphite", [], solidSurfaces: true, reducedMotion: true);
+        var saved = ThemePreferences.ForDatabase(databasePath);
+        Assert.True(saved.SolidSurfaces);
+        Assert.True(saved.ReducedMotion);
+
+        // An older file with neither field keeps both defaults.
+        File.WriteAllText(
+            Path.Combine(_folder, ThemePreferences.FileName),
+            "{\"currentId\":\"graphite\"}");
+        var old = ThemePreferences.ForDatabase(databasePath);
+        Assert.False(old.SolidSurfaces);
+        Assert.False(old.ReducedMotion);
+    }
+
+    [Fact]
+    public void BrokenEffectsFileFallsBackToFlatDefaults()
+    {
+        var databasePath = Path.Combine(_folder, "uam.db");
+        File.WriteAllText(
+            Path.Combine(_folder, ThemePreferences.FileName),
+            "{\"solidSurfaces\":\"yes\",\"reducedMotion\":true}");
+
+        var loaded = ThemePreferences.ForDatabase(databasePath);
+
+        Assert.False(loaded.SolidSurfaces);
+        Assert.True(loaded.ReducedMotion);
+    }
 }
 
 public sealed class TutorialPreferencesTests : IDisposable

@@ -46,15 +46,14 @@ public static class ThemeContrast
 
         var issues = new List<string>();
 
-        void Check(string name, string foreground, string background)
+        void Check(string name, string foreground, Color background)
         {
-            if (!Color.TryParse(foreground, out var fg) ||
-                !Color.TryParse(background, out var bg))
+            if (!Color.TryParse(foreground, out var fg))
             {
                 return;
             }
 
-            var ratio = ContrastRatio(fg, bg);
+            var ratio = ContrastRatio(fg, background);
 
             if (ratio < MinimumRatio)
             {
@@ -63,8 +62,17 @@ public static class ThemeContrast
             }
         }
 
-        var card = theme.Card;
-        var background = theme.Background;
+        // Glass surfaces are translucent, so measure text against the card
+        // colour as it appears after compositing over the page background.
+        if (!Color.TryParse(theme.Background, out var background) ||
+            !Color.TryParse(theme.Card, out var opaqueCard))
+        {
+            return issues;
+        }
+
+        var card = theme.Material == ThemeMaterial.LiquidGlass
+            ? GlassPalette.Composite(GlassPalette.CardColor(theme), background)
+            : opaqueCard;
         var primary = theme.TextPrimary;
         var secondary = theme.TextSecondary;
         var muted = theme.TextMuted;
@@ -78,7 +86,10 @@ public static class ThemeContrast
         Check("Muted text on cards", muted, card);
         Check("Input labels on cards", inputLabel, card);
         Check("Input labels on background", inputLabel, background);
-        Check("Text on accent", theme.AccentText, theme.Accent);
+        if (Color.TryParse(theme.Accent, out var accent))
+        {
+            Check("Text on accent", theme.AccentText, accent);
+        }
         Check("Success text on cards", theme.Success, card);
         Check("Warning text on cards", theme.Warning, card);
         Check("Danger text on cards", theme.Danger, card);

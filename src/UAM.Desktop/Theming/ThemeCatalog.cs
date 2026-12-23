@@ -3,8 +3,9 @@ using System.Collections.Generic;
 namespace UAM.Desktop.Theming;
 
 /// <summary>
-/// The built-in palettes. Three light and three dark themes share one token
-/// contract, so a view written against the tokens works in every palette.
+/// The built-in palettes. Three light and three dark flat themes plus two
+/// Liquid Glass themes share one token contract, so a view written against
+/// the tokens works in every palette.
 /// </summary>
 public static class ThemeCatalog
 {
@@ -213,6 +214,76 @@ public static class ThemeCatalog
             HeatmapCentered = "#16302E",
             HeatmapOvershoot = "#F472B6",
             HeatmapUndershoot = "#38BDF8"
+        },
+        new UamTheme
+        {
+            Id = "glass-light",
+            Name = "Liquid Glass Light",
+            Description = "Translucent light surfaces with an indigo accent",
+            IsDark = false,
+            Material = ThemeMaterial.LiquidGlass,
+            Accent = "#4F46E5",
+            AccentHover = "#4338CA",
+            AccentSoft = "#E4E9FB",
+            AccentText = "#FFFFFF",
+            Background = "#EEF2F9",
+            Surface = "#FFFFFF",
+            Card = "#FFFFFF",
+            CardHover = "#F4F7FD",
+            Border = "#DDE3EE",
+            Divider = "#E7ECF5",
+            TableHeader = "#EFF3F9",
+            TextPrimary = "#11151D",
+            TextSecondary = "#465063",
+            TextMuted = "#5E697C",
+
+            InputLabel = "#5E697C",
+            Success = "#067647",
+            SuccessSoft = "#E3F5EC",
+            Warning = "#B54708",
+            WarningSoft = "#FDEFD9",
+            Danger = "#B42318",
+            DangerSoft = "#FCE7E5",
+            HeatmapNoData = "#E5EBF3",
+            HeatmapInsufficient = "#F4E4C1",
+            HeatmapCentered = "#D3ECDF",
+            HeatmapOvershoot = "#C0392B",
+            HeatmapUndershoot = "#2563AE"
+        },
+        new UamTheme
+        {
+            Id = "glass-dark",
+            Name = "Liquid Glass Dark",
+            Description = "Translucent dark surfaces with a periwinkle accent",
+            IsDark = true,
+            Material = ThemeMaterial.LiquidGlass,
+            Accent = "#7C93FF",
+            AccentHover = "#93A6FF",
+            AccentSoft = "#202A4D",
+            AccentText = "#081226",
+            Background = "#0B1018",
+            Surface = "#111827",
+            Card = "#171F2D",
+            CardHover = "#1D2738",
+            Border = "#293548",
+            Divider = "#202B3C",
+            TableHeader = "#1A2434",
+            TextPrimary = "#E9EEF7",
+            TextSecondary = "#AAB6C9",
+            TextMuted = "#8290A5",
+
+            InputLabel = "#8290A5",
+            Success = "#4ADE80",
+            SuccessSoft = "#14311F",
+            Warning = "#FBBF24",
+            WarningSoft = "#3A2A10",
+            Danger = "#F87171",
+            DangerSoft = "#3A1A1A",
+            HeatmapNoData = "#1A2130",
+            HeatmapInsufficient = "#3A3421",
+            HeatmapCentered = "#17331F",
+            HeatmapOvershoot = "#EF6A5A",
+            HeatmapUndershoot = "#5B9BFF"
         }
     ];
 }

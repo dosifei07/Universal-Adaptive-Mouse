@@ -1,0 +1,98 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!--
+        Liquid Glass material layer. This is a static material only: no
+        backdrop blur, no window transparency, no blur pipeline. The class
+        styles below resolve through DynamicResource keys that ThemeService
+        fills from the active palette. On flat and solid-surface themes the
+        keys hold the original flat values, so a glass class is visually
+        identical to a normal card, chip or primary button.
+    -->
+
+    <Styles.Resources>
+        <SolidColorBrush x:Key="GlassCardBrush" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="GlassCardHoverBrush" Color="#F7F8FC" />
+        <SolidColorBrush x:Key="GlassSurfaceBrush" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="GlassBorderBrush" Color="#E3E6ED" />
+        <SolidColorBrush x:Key="GlassPillBrush" Color="#ECECFE" />
+        <SolidColorBrush x:Key="GlassPillBorderBrush" Color="#00000000" />
+        <SolidColorBrush x:Key="GlassActionBrush" Color="#4F46E5" />
+        <SolidColorBrush x:Key="GlassActionHoverBrush" Color="#4338CA" />
+        <SolidColorBrush x:Key="GlassActionBorderBrush" Color="#00000000" />
+        <SolidColorBrush x:Key="GlassBackdropBrush" Color="#F5F6FA" />
+        <BoxShadows x:Key="GlassCardShadow">0 1 2 0 #12000000</BoxShadows>
+        <BoxShadows x:Key="GlassPillShadow">0 0 0 0 #00000000</BoxShadows>
+        <BoxShadows x:Key="GlassChromeShadow">0 0 0 0 #00000000</BoxShadows>
+        <BoxShadows x:Key="GlassActionShadow">0 0 0 0 #00000000</BoxShadows>
+        <BoxShadows x:Key="GlassDisabledShadow">0 0 0 0 #00000000</BoxShadows>
+        <CornerRadius x:Key="GlassCardRadius">14</CornerRadius>
+        <CornerRadius x:Key="GlassPillRadius">999</CornerRadius>
+        <CornerRadius x:Key="GlassNavRadius">10</CornerRadius>
+        <CornerRadius x:Key="GlassInputRadius">8</CornerRadius>
+        <CornerRadius x:Key="GlassActionRadius">8</CornerRadius>
+        <Thickness x:Key="GlassPillBorderThickness">0</Thickness>
+        <Thickness x:Key="GlassActionBorderThickness">0</Thickness>
+        <x:Double x:Key="GlassActionPressedOpacity">1</x:Double>
+    </Styles.Resources>
+
+    <!-- Chrome: sidebar and header surfaces. -->
+    <Style Selector="Border.glass-chrome">
+        <Setter Property="Background" Value="{DynamicResource GlassSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderBrush}" />
+        <Setter Property="BoxShadow" Value="{DynamicResource GlassChromeShadow}" />
+    </Style>
+
+    <!-- Glass cards: applied alongside .card on selected surfaces only. -->
+    <Style Selector="Border.glass-card">
+        <Setter Property="Background" Value="{DynamicResource GlassCardBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{DynamicResource GlassCardRadius}" />
+        <Setter Property="BoxShadow" Value="{DynamicResource GlassCardShadow}" />
+    </Style>
+
+    <!-- Glass pills: chips and selected navigation. -->
+    <Style Selector="Border.glass-pill">
+        <Setter Property="CornerRadius" Value="{DynamicResource GlassPillRadius}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource GlassPillBorderBrush}" />
+        <Setter Property="BorderThickness" Value="{DynamicResource GlassPillBorderThickness}" />
+        <Setter Property="BoxShadow" Value="{DynamicResource GlassPillShadow}" />
+    </Style>
+
+    <Style Selector="Button.nav.glass-pill">
+        <Setter Property="CornerRadius" Value="{DynamicResource GlassNavRadius}" />
+    </Style>
+
+    <Style Selector="Button.nav.glass-pill.selected /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource GlassPillBrush}" />
+    </Style>
+
+    <!-- Primary actions with the glass treatment. -->
+    <Style Selector="Button.glass-action">
+        <Setter Property="CornerRadius" Value="{DynamicResource GlassActionRadius}" />
+    </Style>
+
+    <Style Selector="Button.glass-action.primary /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource GlassActionBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource GlassActionBorderBrush}" />
+        <Setter Property="BorderThickness" Value="{DynamicResource GlassActionBorderThickness}" />
+        <Setter Property="BoxShadow" Value="{DynamicResource GlassActionShadow}" />
+    </Style>
+
+    <Style Selector="Button.glass-action.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource GlassActionHoverBrush}" />
+    </Style>
+
+    <Style Selector="Button.glass-action.primary:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource GlassActionHoverBrush}" />
+        <Setter Property="Opacity" Value="{DynamicResource GlassActionPressedOpacity}" />
+    </Style>
+
+    <Style Selector="Button.glass-action.primary:disabled /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource DividerBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="BoxShadow" Value="{DynamicResource GlassDisabledShadow}" />
+    </Style>
+</Styles>

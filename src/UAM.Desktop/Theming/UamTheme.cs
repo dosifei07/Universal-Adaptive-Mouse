@@ -23,6 +23,12 @@ public sealed record UamTheme
     public required bool IsDark { get; init; }
 
     /// <summary>
+    /// Surface material. Older theme files without this field load as
+    /// <see cref="ThemeMaterial.Flat"/>.
+    /// </summary>
+    public ThemeMaterial Material { get; init; } = ThemeMaterial.Flat;
+
+    /// <summary>
     /// True for a palette the user saved. Built-in themes stay read-only; a
     /// custom theme can be overwritten or deleted from the editor.
     /// </summary>

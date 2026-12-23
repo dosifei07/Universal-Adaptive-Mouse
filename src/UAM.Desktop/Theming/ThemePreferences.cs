@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Avalonia.Media;
 
 namespace UAM.Desktop.Theming;
@@ -25,6 +26,15 @@ public sealed class ThemePreferences
     /// <summary>The id of the last applied theme, if one was stored.</summary>
     public string? CurrentId { get; private set; }
 
+    /// <summary>
+    /// Force flat surfaces even on a Liquid Glass theme. Older files without
+    /// the field default to false.
+    /// </summary>
+    public bool SolidSurfaces { get; private set; }
+
+    /// <summary>Disable glass transitions. Defaults to false when missing.</summary>
+    public bool ReducedMotion { get; private set; }
+
     public IReadOnlyList<UamTheme> CustomThemes => _customThemes;
 
     private readonly List<UamTheme> _customThemes = [];
@@ -50,10 +60,16 @@ public sealed class ThemePreferences
         return preferences;
     }
 
-    /// <summary>Replaces the stored selection and custom palettes.</summary>
-    public void Save(string? currentId, IEnumerable<UamTheme> customThemes)
+    /// <summary>Replaces the stored selection, custom palettes and effect flags.</summary>
+    public void Save(
+        string? currentId,
+        IEnumerable<UamTheme> customThemes,
+        bool solidSurfaces = false,
+        bool reducedMotion = false)
     {
         CurrentId = string.IsNullOrWhiteSpace(currentId) ? null : currentId;
+        SolidSurfaces = solidSurfaces;
+        ReducedMotion = reducedMotion;
 
         _customThemes.Clear();
 
@@ -91,6 +107,18 @@ public sealed class ThemePreferences
                 CurrentId = current.GetString();
             }
 
+            if (root.TryGetProperty("solidSurfaces", out var solid) &&
+                solid.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            {
+                SolidSurfaces = solid.GetBoolean();
+            }
+
+            if (root.TryGetProperty("reducedMotion", out var motion) &&
+                motion.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            {
+                ReducedMotion = motion.GetBoolean();
+            }
+
             if (!root.TryGetProperty("customThemes", out var themes) ||
                 themes.ValueKind != JsonValueKind.Array)
             {
@@ -112,6 +140,8 @@ public sealed class ThemePreferences
         {
             // A broken file leaves the built-in defaults in place.
             CurrentId = null;
+            SolidSurfaces = false;
+            ReducedMotion = false;
             _customThemes.Clear();
         }
     }
@@ -130,6 +160,8 @@ public sealed class ThemePreferences
             var document = new StoredThemes
             {
                 CurrentId = CurrentId,
+                SolidSurfaces = SolidSurfaces,
+                ReducedMotion = ReducedMotion,
                 CustomThemes = [.. _customThemes]
             };
 
@@ -169,6 +201,10 @@ public sealed class ThemePreferences
     {
         public string? CurrentId { get; set; }
 
+        public bool SolidSurfaces { get; set; }
+
+        public bool ReducedMotion { get; set; }
+
         public List<UamTheme> CustomThemes { get; set; } = [];
     }
 }
@@ -182,6 +218,7 @@ internal static class ThemeJson
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,
         ReadCommentHandling = JsonCommentHandling.Skip,
-        AllowTrailingCommas = true
+        AllowTrailingCommas = true,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
     };
 }

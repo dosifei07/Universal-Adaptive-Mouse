@@ -27,6 +27,7 @@
                     <TextBlock Classes="muted" TextWrapping="Wrap"
                                Text="Themes restyle the whole application. The selection and any custom palettes are stored beside the local database and never affect analysis, estimates or profiles." />
                     <controls:ThemeSelector MaxWidth="360" HorizontalAlignment="Left" />
+                    <controls:ThemeEffectsControl />
                     <Expander Header="Custom theme colours" HorizontalAlignment="Stretch">
                         <controls:ThemeEditor Margin="0,10,0,0" />
                     </Expander>

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using Avalonia;
+using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Media;
 using Avalonia.Styling;
 using UAM.Application;
@@ -23,6 +24,9 @@ public sealed class ThemeService
 
     private ThemePreferences _preferences = ThemePreferences.CreateInMemory();
 
+    private const string MotionStylesSource =
+        "avares://UAM.Desktop/Theming/GlassMotion.axaml";
+
     private ThemeService()
     {
         Themes = new ReadOnlyObservableCollection<UamTheme>(_themes);
@@ -34,6 +38,12 @@ public sealed class ThemeService
     public ReadOnlyObservableCollection<UamTheme> Themes { get; }
 
     public UamTheme Current { get; private set; }
+
+    /// <summary>Force flat surfaces even on a Liquid Glass theme.</summary>
+    public bool SolidSurfaces { get; private set; }
+
+    /// <summary>Disable glass transitions.</summary>
+    public bool ReducedMotion { get; private set; }
 
     /// <summary>
     /// Raised after a theme is applied or the list of themes changes. Views
@@ -55,6 +65,8 @@ public sealed class ThemeService
         }
 
         _preferences = ThemePreferences.ForDatabase(databasePath);
+        SolidSurfaces = _preferences.SolidSurfaces;
+        ReducedMotion = _preferences.ReducedMotion;
 
         foreach (var theme in _preferences.CustomThemes)
         {
@@ -155,6 +167,34 @@ public sealed class ThemeService
         return Apply(stored);
     }
 
+    /// <summary>Switches the solid-surfaces preference and repaints at once.</summary>
+    public void SetSolidSurfaces(bool value)
+    {
+        if (SolidSurfaces == value)
+        {
+            return;
+        }
+
+        SolidSurfaces = value;
+        ApplyPalette(Current);
+        Persist();
+        ThemeChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Switches the reduced-motion preference and repaints at once.</summary>
+    public void SetReducedMotion(bool value)
+    {
+        if (ReducedMotion == value)
+        {
+            return;
+        }
+
+        ReducedMotion = value;
+        ApplyPalette(Current);
+        Persist();
+        ThemeChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     /// <summary>Deletes a saved palette. Built-in themes cannot be deleted.</summary>
     public bool DeleteCustomTheme(string id)
     {
@@ -235,17 +275,163 @@ public sealed class ThemeService
         application.RequestedThemeVariant = theme.IsDark
             ? ThemeVariant.Dark
             : ThemeVariant.Light;
+
+        ApplyGlassResources(application, theme);
+        ApplyMotion(application);
+    }
+
+    private void ApplyGlassResources(
+        Avalonia.Application application,
+        UamTheme theme)
+    {
+        var glass = theme.Material == ThemeMaterial.LiquidGlass && !SolidSurfaces;
+
+        if (!glass)
+        {
+            // Flat and solid modes keep the original card look exactly: the
+            // glass style classes resolve to the same values as .card,
+            // .chip and .primary.
+            SetColor(application, "GlassCardBrush", theme.Card);
+            SetColor(application, "GlassCardHoverBrush", theme.CardHover);
+            SetColor(application, "GlassSurfaceBrush", theme.Surface);
+            SetColor(application, "GlassBorderBrush", theme.Border);
+            SetColor(application, "GlassPillBrush", theme.AccentSoft);
+            SetColor(application, "GlassPillBorderBrush", "#00000000");
+            SetColor(application, "GlassActionBrush", theme.Accent);
+            SetColor(application, "GlassActionHoverBrush", theme.AccentHover);
+            SetColor(application, "GlassActionBorderBrush", "#00000000");
+            application.Resources["GlassBackdropBrush"] =
+                GlassPalette.BackdropBrush(theme, glass: false);
+            SetShadow(application, "GlassCardShadow", GlassPalette.FlatCardShadow);
+            SetShadow(application, "GlassPillShadow", GlassPalette.NoShadow);
+            SetShadow(application, "GlassChromeShadow", GlassPalette.NoShadow);
+            SetShadow(application, "GlassActionShadow", GlassPalette.NoShadow);
+            SetShadow(application, "GlassDisabledShadow", GlassPalette.NoShadow);
+            SetRadius(application, "GlassCardRadius", 14);
+            SetRadius(application, "GlassPillRadius", 999);
+            SetRadius(application, "GlassNavRadius", 10);
+            SetRadius(application, "GlassInputRadius", 8);
+            SetRadius(application, "GlassActionRadius", 8);
+            SetThickness(application, "GlassPillBorderThickness", 0);
+            SetThickness(application, "GlassActionBorderThickness", 0);
+            SetDouble(application, "GlassActionPressedOpacity", 1d);
+            return;
+        }
+
+        var rim = Color.Parse(GlassPalette.RimHex(theme));
+
+        application.Resources["GlassCardBrush"] =
+            new SolidColorBrush(GlassPalette.CardColor(theme));
+        application.Resources["GlassCardHoverBrush"] =
+            new SolidColorBrush(GlassPalette.CardHoverColor(theme));
+        application.Resources["GlassSurfaceBrush"] =
+            new SolidColorBrush(GlassPalette.SurfaceColor(theme));
+        application.Resources["GlassBorderBrush"] = new SolidColorBrush(rim);
+        application.Resources["GlassPillBrush"] = new SolidColorBrush(
+            GlassPalette.WithAlpha(theme.AccentSoft, 0.90));
+        application.Resources["GlassPillBorderBrush"] = new SolidColorBrush(rim);
+        application.Resources["GlassActionBrush"] = new SolidColorBrush(
+            GlassPalette.WithAlpha(theme.Accent, 0.92));
+        application.Resources["GlassActionHoverBrush"] = new SolidColorBrush(
+            GlassPalette.WithAlpha(theme.AccentHover, 0.96));
+        application.Resources["GlassActionBorderBrush"] =
+            new SolidColorBrush(Color.Parse(GlassPalette.ActionBorderHex(theme)));
+        application.Resources["GlassBackdropBrush"] =
+            GlassPalette.BackdropBrush(theme, glass: true);
+        SetShadow(application, "GlassCardShadow", GlassPalette.CardShadow(theme));
+        SetShadow(application, "GlassPillShadow", GlassPalette.PillShadow(theme));
+        SetShadow(application, "GlassChromeShadow", GlassPalette.ChromeShadow(theme));
+        SetShadow(application, "GlassActionShadow", GlassPalette.ActionShadow(theme));
+        SetShadow(application, "GlassDisabledShadow", GlassPalette.NoShadow);
+        SetRadius(application, "GlassCardRadius", 17);
+        SetRadius(application, "GlassPillRadius", 999);
+        SetRadius(application, "GlassNavRadius", 999);
+        SetRadius(application, "GlassInputRadius", 11);
+        SetRadius(application, "GlassActionRadius", 11);
+        SetThickness(application, "GlassPillBorderThickness", 1);
+        SetThickness(application, "GlassActionBorderThickness", 1);
+        SetDouble(application, "GlassActionPressedOpacity", 0.9d);
+    }
+
+    private void ApplyMotion(Avalonia.Application application)
+    {
+        var existing = application.Styles
+            .OfType<StyleInclude>()
+            .FirstOrDefault(x => string.Equals(
+                x.Source?.ToString(),
+                MotionStylesSource,
+                StringComparison.OrdinalIgnoreCase));
+
+        if (ReducedMotion)
+        {
+            if (existing is not null)
+            {
+                application.Styles.Remove(existing);
+            }
+
+            return;
+        }
+
+        if (existing is null)
+        {
+            application.Styles.Add(new StyleInclude(new Uri("avares://UAM.Desktop/"))
+            {
+                Source = new Uri(MotionStylesSource)
+            });
+        }
     }
 
     private void Persist()
     {
         _preferences.Save(
             Current.Id,
-            _themes.Where(x => x.IsCustom));
+            _themes.Where(x => x.IsCustom),
+            SolidSurfaces,
+            ReducedMotion);
     }
 
     private static void Set(Avalonia.Application application, string key, string hex)
     {
         application.Resources[key] = new SolidColorBrush(Color.Parse(hex));
+    }
+
+    private static void SetColor(
+        Avalonia.Application application,
+        string key,
+        string hex)
+    {
+        application.Resources[key] = new SolidColorBrush(Color.Parse(hex));
+    }
+
+    private static void SetRadius(
+        Avalonia.Application application,
+        string key,
+        double radius)
+    {
+        application.Resources[key] = new CornerRadius(radius);
+    }
+
+    private static void SetShadow(
+        Avalonia.Application application,
+        string key,
+        string value)
+    {
+        application.Resources[key] = BoxShadows.Parse(value);
+    }
+
+    private static void SetThickness(
+        Avalonia.Application application,
+        string key,
+        double thickness)
+    {
+        application.Resources[key] = new Thickness(thickness);
+    }
+
+    private static void SetDouble(
+        Avalonia.Application application,
+        string key,
+        double value)
+    {
+        application.Resources[key] = value;
     }
 }

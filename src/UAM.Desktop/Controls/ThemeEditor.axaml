@@ -21,6 +21,10 @@
                           AutomationProperties.Name="Dark palette"
                           IsCheckedChanged="OnDarkChanged" />
 
+                <CheckBox x:Name="GlassBox" Content="Liquid glass surfaces"
+                          AutomationProperties.Name="Liquid glass surfaces"
+                          IsCheckedChanged="OnGlassChanged" />
+
                 <TextBlock Classes="section" Text="BRAND" Margin="0,4,0,0" />
                 <Grid ColumnDefinitions="*,*" ColumnSpacing="12" RowDefinitions="Auto,Auto"
                       RowSpacing="8">

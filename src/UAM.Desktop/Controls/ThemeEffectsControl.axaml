@@ -1,0 +1,18 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="UAM.Desktop.Controls.ThemeEffectsControl"
+             x:CompileBindings="False">
+
+    <StackPanel Spacing="6">
+        <CheckBox x:Name="SolidSurfacesBox"
+                  Content="Use solid surfaces"
+                  AutomationProperties.Name="Use solid surfaces"
+                  IsCheckedChanged="OnEffectChanged" />
+        <CheckBox x:Name="ReducedMotionBox"
+                  Content="Reduce motion"
+                  AutomationProperties.Name="Reduce motion"
+                  IsCheckedChanged="OnEffectChanged" />
+        <TextBlock Classes="caption" TextWrapping="Wrap"
+                   Text="Liquid glass themes use translucent surfaces, a rim highlight and short transitions. Solid surfaces make them flat; reduced motion removes the transitions. Both settings are stored with the theme." />
+    </StackPanel>
+</UserControl>
