@@ -5,7 +5,7 @@
              x:DataType="vm:InputViewModel"
              x:CompileBindings="False">
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="30,24,30,32" Spacing="14">
 
             <Border Classes="card" IsVisible="{Binding ShowsExperimentalGate}">
@@ -143,7 +143,7 @@
                             <TextBox AutomationProperties.Name="Search running applications"
                                      PlaceholderText="Type part of a process name, for example note or sober"
                                      Text="{Binding BoundarySearchText, Mode=TwoWay}" />
-                            <ScrollViewer MaxHeight="130"
+                            <ScrollViewer x:Name="RunningAppsScroll" MaxHeight="130"
                                           VerticalScrollBarVisibility="Auto">
                                 <ItemsControl ItemsSource="{Binding FilteredRunningApplications}">
                                     <ItemsControl.ItemsPanel>
@@ -153,10 +153,15 @@
                                     </ItemsControl.ItemsPanel>
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Button Content="{Binding Name}" Classes="ghost"
+                                            <Button Classes="ghost"
                                                     AutomationProperties.Name="{Binding Name}"
+                                                    ToolTip.Tip="{Binding Name}"
                                                     Margin="0,0,8,6"
-                                                    Command="{Binding UseCommand}" />
+                                                    Command="{Binding UseCommand}">
+                                                <TextBlock Text="{Binding Name}"
+                                                           MaxWidth="320"
+                                                           TextTrimming="CharacterEllipsis" />
+                                            </Button>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>

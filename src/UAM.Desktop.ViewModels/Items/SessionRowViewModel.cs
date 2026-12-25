@@ -33,7 +33,11 @@ public sealed class SessionRowViewModel
 
     public string StartedText => UamFormat.Date(Session.FirstObservationUtc);
 
-    public string DurationText => UamFormat.Duration(Duration);
+    // A session with one timestamp has no measurable duration. Show a dash
+    // instead of a value that looks like measured time.
+    public string DurationText => Duration <= TimeSpan.Zero
+        ? "—"
+        : UamFormat.Duration(Duration);
 
     public int ObservationCount => Session.ObservationCount;
 

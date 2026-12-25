@@ -72,37 +72,60 @@
                 </StackPanel>
             </Border>
 
+            <!--
+                Fixed column widths plus column spacing keep every header and
+                value apart. At the default window size the table fits the
+                card; on a narrower window it scrolls sideways instead of
+                squeezing columns into each other.
+            -->
             <Border Classes="card flush">
-                <StackPanel>
-                    <Grid ColumnDefinitions="2*,1.4*,1.4*,1.2*,1*,1.2*,1.1*,1.2*" Margin="18,12"
-                          Background="{DynamicResource TableHeaderBrush}">
-                        <TextBlock Classes="caption" Text="SESSION" FontWeight="SemiBold" />
-                        <TextBlock Grid.Column="1" Classes="caption" Text="GAME" FontWeight="SemiBold" />
-                        <TextBlock Grid.Column="2" Classes="caption" Text="SCENARIO" FontWeight="SemiBold" />
-                        <TextBlock Grid.Column="3" Classes="caption" Text="STARTED" FontWeight="SemiBold" />
-                        <TextBlock Grid.Column="4" Classes="caption" Text="DURATION" FontWeight="SemiBold" />
-                        <TextBlock Grid.Column="5" Classes="caption" Text="OBSERVATIONS" FontWeight="SemiBold" />
-                        <TextBlock Grid.Column="6" Classes="caption" Text="ERROR CHANGE" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                        <TextBlock Grid.Column="7" Classes="caption" Text="EXCLUSION" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                    </Grid>
+                <ScrollViewer HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Disabled">
+                    <StackPanel>
+                        <Grid ColumnDefinitions="110,70,98,128,64,96,102,122"
+                              ColumnSpacing="10"
+                              Margin="18,12"
+                              Background="{DynamicResource TableHeaderBrush}">
+                            <TextBlock Classes="caption" Text="SESSION" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="1" Classes="caption" Text="GAME" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="2" Classes="caption" Text="SCENARIO" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="3" Classes="caption" Text="STARTED" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="4" Classes="caption" Text="DURATION" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="5" Classes="caption" Text="OBSERVATIONS" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="6" Classes="caption" Text="ERROR CHANGE" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="7" Classes="caption" Text="EXCLUSION" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        </Grid>
 
-                    <ItemsControl ItemsSource="{Binding Sessions}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Grid ColumnDefinitions="2*,1.4*,1.4*,1.2*,1*,1.2*,1.1*,1.2*" Margin="18,10">
-                                    <TextBlock Text="{Binding SessionId}" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Grid.Column="1" Text="{Binding GameId}" />
-                                    <TextBlock Grid.Column="2" Text="{Binding ScenarioId}" />
-                                    <TextBlock Grid.Column="3" Text="{Binding StartedText}" />
-                                    <TextBlock Grid.Column="4" Text="{Binding DurationText}" />
-                                    <TextBlock Grid.Column="5" Text="{Binding ObservationCountText}" />
-                                    <TextBlock Grid.Column="6" Text="{Binding ErrorChangeText}" />
-                                    <TextBlock Grid.Column="7" Text="{Binding ExclusionStatusText}" />
-                                </Grid>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </StackPanel>
+                        <ItemsControl ItemsSource="{Binding Sessions}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid ColumnDefinitions="110,70,98,128,64,96,102,122"
+                                          ColumnSpacing="10" Margin="18,10">
+                                        <TextBlock Text="{Binding SessionId}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   ToolTip.Tip="{Binding SessionId}" />
+                                        <TextBlock Grid.Column="1" Text="{Binding GameId}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Grid.Column="2" Text="{Binding ScenarioId}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   ToolTip.Tip="{Binding ScenarioId}" />
+                                        <TextBlock Grid.Column="3" Text="{Binding StartedText}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Grid.Column="4" Text="{Binding DurationText}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Grid.Column="5" Text="{Binding ObservationCountText}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Grid.Column="6" Text="{Binding ErrorChangeText}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Grid.Column="7" Text="{Binding ExclusionStatusText}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   ToolTip.Tip="{Binding ExclusionStatusText}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
             </Border>
 
             <TextBlock Text="{Binding ErrorMessage}" Classes="error"

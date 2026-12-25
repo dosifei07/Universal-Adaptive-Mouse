@@ -318,7 +318,8 @@ public sealed class IntegrationsViewModel : PageViewModelBase
     public string Notice =>
         "Only providers with permitted terms and real code are importable. " +
         "UAM does not read game telemetry. The optional input transformation " +
-        "in Settings is off by default and only runs when explicitly started.";
+        "on the Input page is off by default and only runs when explicitly " +
+        "started.";
 
     public bool HasAvailableProvider => Providers.Any(x => x.IsAvailable);
 

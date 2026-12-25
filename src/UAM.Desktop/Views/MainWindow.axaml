@@ -73,6 +73,10 @@
         <Style Selector="Button.nav.selected controls|AppIcon">
             <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
         </Style>
+        <!-- Compact rows so all thirteen destinations fit at 1240x800. -->
+        <Style Selector="Button.nav">
+            <Setter Property="Padding" Value="12,6" />
+        </Style>
     </Window.Styles>
 
     <Grid ColumnDefinitions="276,*">
@@ -104,11 +108,11 @@
                     is compact here so it never crowds this block on a short
                     window; the Settings page keeps the full picker.
                 -->
-                <StackPanel DockPanel.Dock="Bottom" Spacing="10" Margin="2,12,2,0">
+                <StackPanel DockPanel.Dock="Bottom" Spacing="8" Margin="2,8,2,0">
                     <Border Height="1" Background="{DynamicResource DividerBrush}" />
                     <controls:ThemeSelector Compact="True" />
                     <Border Background="{DynamicResource AppBackgroundBrush}"
-                            CornerRadius="10" Padding="10,8">
+                            CornerRadius="10" Padding="10,6">
                         <StackPanel Spacing="3">
                             <TextBlock Text="SAFETY STATUS"
                                        FontSize="10" FontWeight="SemiBold" LetterSpacing="0.9"
@@ -119,8 +123,10 @@
                     </Border>
                 </StackPanel>
 
-                <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,14,0,0">
-                    <ItemsControl ItemsSource="{Binding NavigationItems}">
+                <ScrollViewer x:Name="NavScroll"
+                              VerticalScrollBarVisibility="Auto" Margin="0,10,0,0"
+                              PointerWheelChanged="OnNavPointerWheel">
+                    <ItemsControl x:Name="NavList" ItemsSource="{Binding NavigationItems}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="vm:NavigationItemViewModel">
                                 <StackPanel>
@@ -128,14 +134,14 @@
                                                IsVisible="{Binding ShowSectionHeader}"
                                                FontSize="10" FontWeight="SemiBold" LetterSpacing="0.9"
                                                Foreground="{DynamicResource TextMutedBrush}"
-                                               Margin="9,12,0,4" />
+                                               Margin="9,8,0,2" />
                                     <Button Classes="nav glass-pill"
                                             Classes.selected="{Binding IsSelected}"
                                             ToolTip.Tip="{Binding TooltipText}"
                                             AutomationProperties.Name="{Binding Title}"
                                             AutomationProperties.HelpText="{Binding TooltipText}"
                                             AutomationProperties.AcceleratorKey="{Binding Shortcut}"
-                                            Margin="0,2"
+                                            Margin="0,1"
                                             Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                             CommandParameter="{Binding Key}">
                                         <Grid ColumnDefinitions="3,Auto,*">

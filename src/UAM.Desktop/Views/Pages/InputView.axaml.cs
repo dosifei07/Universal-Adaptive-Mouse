@@ -1,5 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using UAM.Desktop.ViewModels;
 
@@ -21,6 +23,14 @@ public partial class InputView : UserControl
     {
         InitializeComponent();
         _stateTimer.Tick += (_, _) => ViewModel?.RefreshTransformationState();
+
+        // The running-app list is a small scroll area inside the page scroll.
+        // When the list cannot move further in the wheel direction, pass the
+        // wheel to the page so it never traps the wheel.
+        RunningAppsScroll.AddHandler(
+            PointerWheelChangedEvent,
+            OnRunningAppsPointerWheel,
+            RoutingStrategies.Tunnel);
     }
 
     protected override void OnAttachedToVisualTree(
@@ -64,6 +74,35 @@ public partial class InputView : UserControl
     private void OnTransformationControlsRequested(object? sender, EventArgs e)
     {
         TransformationCard.BringIntoView();
+    }
+
+    private void OnRunningAppsPointerWheel(object? sender, PointerWheelEventArgs e)
+    {
+        var delta = e.Delta.Y;
+
+        if (delta == 0)
+        {
+            return;
+        }
+
+        var maxInside = Math.Max(
+            0,
+            RunningAppsScroll.Extent.Height - RunningAppsScroll.Viewport.Height);
+        var canScrollInside = delta > 0
+            ? RunningAppsScroll.Offset.Y > 0.5
+            : RunningAppsScroll.Offset.Y < maxInside - 0.5;
+
+        if (canScrollInside)
+        {
+            return;
+        }
+
+        var maxPage = Math.Max(
+            0,
+            PageScroll.Extent.Height - PageScroll.Viewport.Height);
+        var target = Math.Clamp(PageScroll.Offset.Y - delta * 48, 0, maxPage);
+        PageScroll.Offset = PageScroll.Offset.WithY(target);
+        e.Handled = true;
     }
 
     private InputViewModel? ViewModel => DataContext as InputViewModel;

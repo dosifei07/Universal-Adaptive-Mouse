@@ -183,8 +183,8 @@ public sealed class TransformationRunsViewModel : PageViewModelBase
 
     public string EmptyStateText =>
         "No transformation run summaries are stored. A summary appears here " +
-        "only when you turn on \"Save a private summary of this run\" in " +
-        "Settings before starting a transformation.";
+        "only when you turn on \"Save a private summary of this run\" on the " +
+        "Input page before starting a transformation.";
 
     public TransformationRunRowViewModel? SelectedRun
     {

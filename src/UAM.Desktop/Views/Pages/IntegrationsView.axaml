@@ -9,6 +9,13 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="30,24,30,32" Spacing="14">
 
+            <!--
+                While a Lab session runs, only the canvas and its side panel
+                stay on the page: the 640 px canvas then sits at the top and
+                its counters and Abort button stay beside it.
+            -->
+            <StackPanel Spacing="14" IsVisible="{Binding !Lab.IsRunning}">
+
             <Border Classes="highlight">
                 <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" />
             </Border>
@@ -181,14 +188,18 @@
                 </StackPanel>
             </Border>
 
+            </StackPanel>
+
             <!--
                 The 640 px canvas is fixed so the recorded coordinates stay
-                comparable, so the controls stack above it instead of sitting
-                beside it. Below ~1100 px the old two-column layout squeezed
-                the controls to zero width.
+                comparable. While idle, the controls stack above it instead of
+                sitting beside it: below ~1100 px a two-column layout squeezed
+                the controls to zero width. While a session runs, the controls
+                collapse and the canvas moves to the top, with the counters
+                and Abort button in a narrow panel beside it.
             -->
             <StackPanel Spacing="14">
-                <StackPanel Spacing="12">
+                <StackPanel Spacing="12" IsVisible="{Binding !Lab.IsRunning}">
                     <TextBlock Text="UAM Lab · 2D flick grid" FontSize="17" FontWeight="SemiBold" />
                     <TextBlock Classes="muted" TextWrapping="Wrap"
                                Text="{Binding Lab.Description}" />
@@ -200,14 +211,8 @@
                                 IsEnabled="{Binding Lab.CanStart}" Margin="0,0,8,0" />
                         <Button Content="Save &amp; import" Classes="ghost" AutomationProperties.Name="Save and import Lab session" Command="{Binding Lab.CompleteCommand}"
                                 IsEnabled="{Binding Lab.CanComplete}" Margin="0,0,8,0" />
-                        <Button Content="Reset" Classes="ghost" AutomationProperties.Name="Reset Lab session" Command="{Binding Lab.ResetCommand}" Margin="0,0,8,0" />
-                        <Button Content="Abort" Classes="ghost" AutomationProperties.Name="Abort Lab session" Command="{Binding Lab.AbortCommand}"
-                                IsVisible="{Binding Lab.IsRunning}" />
+                        <Button Content="Reset" Classes="ghost" AutomationProperties.Name="Reset Lab session" Command="{Binding Lab.ResetCommand}" />
                     </WrapPanel>
-
-                    <TextBlock Classes="muted"
-                               Text="{Binding Lab.AbortHint}"
-                               IsVisible="{Binding Lab.IsRunning}" />
 
                     <Border Classes="card">
                         <StackPanel Spacing="8">
@@ -267,10 +272,11 @@
                                IsVisible="{Binding Lab.HasError}" TextWrapping="Wrap" />
                 </StackPanel>
 
-                <Border Classes="card" Padding="8" VerticalAlignment="Top"
-                        HorizontalAlignment="Left">
-                    <ScrollViewer HorizontalScrollBarVisibility="Auto"
-                                  VerticalScrollBarVisibility="Disabled">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16">
+                    <Border Grid.Column="0" Classes="card" Padding="8" VerticalAlignment="Top"
+                            HorizontalAlignment="Left">
+                        <ScrollViewer HorizontalScrollBarVisibility="Auto"
+                                      VerticalScrollBarVisibility="Disabled">
                     <Panel Width="{Binding Lab.SurfaceWidth}"
                            Height="{Binding Lab.SurfaceHeight}">
                         <Canvas Width="{Binding Lab.SurfaceWidth}"
@@ -292,12 +298,52 @@
                         </Canvas>
                         <controls:LabCanvasControl x:Name="LabCanvas"
                                                    Crosshair="{Binding Lab.Crosshair}" />
-                    </Panel>
-                    </ScrollViewer>
-                </Border>
+                        </Panel>
+                        </ScrollViewer>
+                    </Border>
+
+                    <!-- Counters and Abort stay beside the canvas while it runs. -->
+                    <StackPanel Grid.Column="1" Spacing="10" VerticalAlignment="Top"
+                                IsVisible="{Binding Lab.IsRunning}">
+                        <TextBlock Text="UAM Lab session" FontSize="15" FontWeight="SemiBold" />
+                        <Button Content="Abort" Classes="ghost"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                AutomationProperties.Name="Abort Lab session"
+                                Command="{Binding Lab.AbortCommand}" />
+                        <TextBlock Classes="muted" TextWrapping="Wrap"
+                                   IsVisible="{Binding Lab.IsRunning}"
+                                   Text="{Binding Lab.AbortHint}" />
+                        <Border Classes="card" Padding="14">
+                            <StackPanel Spacing="10">
+                                <StackPanel Spacing="1">
+                                    <TextBlock Classes="caption" Text="PROGRESS" />
+                                    <TextBlock FontWeight="SemiBold" Text="{Binding Lab.ProgressText}" />
+                                </StackPanel>
+                                <StackPanel Spacing="1">
+                                    <TextBlock Classes="caption" Text="TRIALS" />
+                                    <TextBlock FontWeight="SemiBold" Text="{Binding Lab.TrialCount}" />
+                                </StackPanel>
+                                <StackPanel Spacing="1">
+                                    <TextBlock Classes="caption" Text="HIT RATE" />
+                                    <TextBlock FontWeight="SemiBold" Text="{Binding Lab.HitRateText}" />
+                                </StackPanel>
+                                <StackPanel Spacing="1">
+                                    <TextBlock Classes="caption" Text="SESSION" />
+                                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                                               Text="{Binding Lab.SessionId}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Text="{Binding Lab.StatusMessage}" Classes="success"
+                                   IsVisible="{Binding Lab.HasStatusMessage}" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding Lab.ErrorMessage}" Classes="error"
+                                   IsVisible="{Binding Lab.HasError}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Grid>
             </StackPanel>
 
             <TextBlock Classes="muted" TextWrapping="Wrap"
+                       IsVisible="{Binding !Lab.IsRunning}"
                        Text="The desktop app also watches the imports folder. Dropping a canonical training document there imports it automatically; re-dropping the same file creates no duplicates." />
 
             <!--
@@ -306,7 +352,8 @@
                 internal specs to anyone importing a session, so they stay
                 collapsed until asked for.
             -->
-            <Expander Header="Research &amp; developer tools" HorizontalAlignment="Stretch">
+            <Expander Header="Research &amp; developer tools" HorizontalAlignment="Stretch"
+                      IsVisible="{Binding !Lab.IsRunning}">
                 <StackPanel Spacing="14" Margin="0,10,0,0">
                     <TextBlock Classes="muted" TextWrapping="Wrap"
                                Text="The v0.4 study protocol, participant attestation and the provider authorization audit live here. Nothing in this section connects to a game, reads game telemetry, or changes mouse behavior. Items that say 'not permitted' or 'not connected' are recorded so the boundary is visible, not because a workflow exists behind them." />
