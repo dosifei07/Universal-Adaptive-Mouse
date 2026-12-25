@@ -1,5 +1,31 @@
 # Release notes
 
+## v1.3.2 — Linux app detection and desktop layout polish
+
+Released 2026-12-25.
+
+- **Running applications on Linux.** The Input page now lists running
+  applications by reading `/proc` directly, using each process's short name
+  and skipping kernel threads, UAM itself and skipped system processes. Long
+  names trim in the suggestion button with the full name in a tooltip, and the
+  running-app list passes the mouse wheel to the page when it cannot scroll.
+- **Sidebar navigation.** Navigation rows are more compact so all thirteen
+  destinations fit at the default 1240×800 window, and the wheel moves between
+  destinations and section headings without cutting a heading in half.
+- **Training History table.** Fixed column widths keep headers and values
+  aligned; narrower windows scroll the table sideways instead of squeezing
+  columns together. A session with no measurable duration shows a dash.
+- **UAM Lab session layout.** While a session runs, the setup controls collapse
+  and the canvas moves to the top with the counters and Abort button beside
+  it. The idle layout keeps the controls stacked above the canvas.
+- **Copy and contrast.** Theme muted and input-label colours gain contrast in
+  Graphite, Arctic, Obsidian and Aurora; the tutorial steps are renumbered; and
+  notices point to the Input page for transformation settings.
+- **Compatibility.** There is no database schema change; `uam.db` and
+  `uam.themes.json` from v1.3.1 work unchanged.
+- Full suite: 1245 tests (96 engine, 31 CLI, 903 desktop, 135 research, 80
+  input).
+
 ## v1.3.1 — Gentler Liquid Glass navigation highlight
 
 Released 2026-12-24.
