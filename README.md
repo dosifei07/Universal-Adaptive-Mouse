@@ -49,21 +49,21 @@ that are not shipped with the app.
 <a id="download"></a>
 
 <!-- release-artifacts:start -->
-## Download and install (v1.3.1)
+## Download and install (v1.3.2)
 
-The v1.3.1 desktop binaries are published at
-**[github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.3.1](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.3.1)**:
+The v1.3.2 desktop binaries are published at
+**[github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.3.2](https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.3.2)**:
 
 | Platform | Asset | Size |
 | --- | --- | --- |
-| Windows 10/11 x64 | `UAM-1.3.1-win-x64.exe` | 52 MB |
-| Linux x64 (Debian/Ubuntu/Kali) | `uam_1.3.1_amd64.deb` | 62 MB |
-| Windows CLI x64 | `UAM-Cli-1.3.1-win-x64.zip` | 34 MB |
+| Windows 10/11 x64 | `UAM-1.3.2-win-x64.exe` | 52 MB |
+| Linux x64 (Debian/Ubuntu/Kali) | `uam_1.3.2_amd64.deb` | 62 MB |
+| Windows CLI x64 | `UAM-Cli-1.3.2-win-x64.zip` | 34 MB |
 
 `SHA256SUMS.txt` ships beside them and checks out on the published files:
 
 ```bash
-sha256sum -c SHA256SUMS.txt   # b29ffb53… UAM-1.3.1-win-x64.exe, 6898fab6… uam_1.3.1_amd64.deb, 2e148fc0… UAM-Cli-1.3.1-win-x64.zip
+sha256sum -c SHA256SUMS.txt   # cc57ca6b… UAM-1.3.2-win-x64.exe, 76106385… uam_1.3.2_amd64.deb, 81ee1f5a… UAM-Cli-1.3.2-win-x64.zip
 ```
 <!-- release-artifacts:end -->
 
@@ -86,8 +86,8 @@ third-party notices**, and the release also attaches `LICENSE` and
 ### Linux (Debian/Ubuntu/Kali)
 
 ```bash
-sudo apt install ./uam_1.3.1_amd64.deb
-# or: sudo dpkg -i uam_1.3.1_amd64.deb
+sudo apt install ./uam_1.3.2_amd64.deb
+# or: sudo dpkg -i uam_1.3.2_amd64.deb
 
 uam                # or launch "Universal Adaptive Mouse" from the menu
 uam-cli --help     # command-line pipeline (same tool as the Windows CLI zip)
@@ -121,7 +121,7 @@ replaces the database and keeps the replaced file as
 
 No macOS build is published. The binaries are unsigned and have no
 auto-update. The research tools (`UAM.Research`) are built from source. The
-v1.3.1 artifacts were built from the `v1.3.1` tag by the release workflow. See
+v1.3.2 artifacts were built from the `v1.3.2` tag by the release workflow. See
 [`docs/release-readiness.md`](docs/release-readiness.md) for what was verified.
 
 </details>

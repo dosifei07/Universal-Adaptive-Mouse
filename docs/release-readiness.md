@@ -1,15 +1,58 @@
 # Release readiness review
 
-Date: 2026-12-24 (refreshed for the v1.3.1 release)
-Reviewer: v1.3.1 Liquid Glass navigation highlight patch, on top of the v1.3.0 review
-Scope: the v1.3.1 tree on branch `release/v1.2.1`, the `Release` build and
+Date: 2026-12-25 (refreshed for the v1.3.2 release)
+Reviewer: v1.3.2 desktop patch, on top of the v1.3.1 review
+Scope: the v1.3.2 tree on branch `release/v1.2.1`, the `Release` build and
 tests run locally, and the artifacts built by the release workflow, on top of
-the v1.3.0 review and earlier reviews below.
+the v1.3.1 review and earlier reviews below.
 
 This document evaluates UAM for a **stable release**. It records only what was
 actually executed or read; nothing here is a claim of experimentally validated
 quality. The v0.4 study is still a draft and no study data exists, so no
 release claim about aim improvement is possible or intended.
+
+## Verdict for v1.3.2
+
+**The v1.3.2 tree builds with 0 warnings and 0 errors and passes 1245 tests.**
+The full suite reported **1245 passed, 0 failed, 0 skipped** (96 engine, 31 CLI,
+903 desktop, 135 research, 80 input), and `UAM.Cli --version` printed
+`UAM v1.3.2`. This is a patch release: on Linux the Input page reads running
+applications directly from `/proc`; the sidebar, Training History table and
+UAM Lab session layout are tightened for the default window; muted and
+input-label colours gain contrast in Graphite, Arctic, Obsidian and Aurora;
+tutorial steps are renumbered; and notices point to the Input page for
+transformation settings. There is no database schema or theme-file change.
+
+### Published v1.3.2 artifacts
+
+Release: <https://github.com/dosifei07/Universal-Adaptive-Mouse/releases/tag/v1.3.2>
+(tag `v1.3.2`, draft `false`, prerelease `false`, commit `e83fa39`).
+
+| Asset | Bytes | SHA-256 | What it is |
+| --- | --- | --- | --- |
+| `UAM-1.3.2-win-x64.exe` | 54,165,656 | `cc57ca6bf3ce4280520ddcf6639956bf85258c4925477610547e831da3647ff6` | Windows 10/11 x64 single-file, self-contained (.NET 10 bundled, no `.pdb`) |
+| `uam_1.3.2_amd64.deb` | 64,630,132 | `76106385438f79107d6706ed2f3372bce731bbe8504100b7ec92452b8ab64b3f` | Debian `amd64` package `uam` 1.3.2: `/opt/uam`, `/usr/bin/uam`, `/usr/bin/uam-cli`, desktop entry, icon, udev rule, licence, third-party notices and icon licence under `/usr/share/doc/uam` |
+| `UAM-Cli-1.3.2-win-x64.zip` | 35,759,487 | `81ee1f5a83cc99361874ef355febae6547e914340de6efb0266658406f654ed3` | Windows CLI archive (`UAM.Cli.exe`) |
+| `SHA256SUMS.txt` | 266 | `1f0abaa038ef5427c5335829457c4a44545de6b4ea08ce4511fe5d78166caa17` | Checksums for the three files above |
+| `LICENSE`, `THIRD-PARTY-NOTICES.md` | 1,066 / 856 | see the release | Licence and third-party notices attached beside the binaries |
+
+`dpkg-deb -I` reports `Version: 1.3.2`, `Architecture: amd64` and
+`Installed-Size: 206936`. `release-provenance.json` names commit `e83fa39`,
+.NET SDK 10.0.405 and the release workflow files.
+
+### v1.3.2 verification
+
+| Check | Result |
+| --- | --- |
+| Build | `dotnet build UAM.slnx -c Release`: **0 warnings, 0 errors** |
+| Tests | `dotnet test UAM.slnx -c Release --no-build --filter "Category!=Performance"`: **1245 passed, 0 failed, 0 skipped** (96 engine, 31 CLI, 903 desktop, 135 research, 80 input) |
+| Version | `UAM.Cli --version` → `UAM v1.3.2` |
+| Main CI | `build` workflow on `e83fa39` (main and tag): passed |
+| Release workflow | `release.yml` on the `v1.3.2` tag: package and Linux smoke, Windows executable smoke, and publish jobs all passed |
+| Packaged app, Linux | `xvfb-run` `--self-test` on the extracted `.deb` and packaged `uam-cli --version`: passed |
+| Packaged app, Windows | `UAM-1.3.2-win-x64.exe --self-test`: passed, exit code 0 |
+| Downloads | `sha256sum -c SHA256SUMS.txt` → three `OK`; `UAM_REQUIRE_PROVENANCE=1 scripts/verify-release.sh` → artifact hashes match |
+| README numbers | `scripts/update-readme-artifacts.sh`: "Updated README artifact block for v1.3.2 (52 MB, 62 MB)" |
 
 ## Verdict for v1.3.1
 
